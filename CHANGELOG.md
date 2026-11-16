@@ -6,6 +6,9 @@ Each release is also named after a place in Kenya, in alphabetical order (see [d
 
 ## [Unreleased]
 
+### Fixed
+- The home page services section is shorter: the photo panel fits four pillars instead of eight services, the heading sits on two lines beside its introduction, and the label and link over the photo are easier to read.
+
 ## [1.5.0] "Fourteen Falls" - 2026-11-16
 
 ### Changed
