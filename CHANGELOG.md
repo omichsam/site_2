@@ -16,13 +16,16 @@ Each release is also named after a place in Kenya, in alphabetical order (see [d
 - The careers buttons on the home page and the Careers page stay side by side. On phones they read "View Jobs" and "Submit CV", and "Submit CV" and "Opportunities". Paired buttons on phones are equal widths.
 - On phones How We Work shows its four stages as a compact two-by-two grid, and the Why Avenyra Global list puts each number beside its title with the text full width below, so both sections take far less scrolling.
 - On phones the home hero has a lighter look: soft orange and purple glows with a faint dot grid, "in Kenya." in an orange-to-purple gradient, and the "Serving businesses, institutions, NGOs and people seeking work" line in a frosted pill. Who We Are has a shorter photo, and its three principles sit in one grouped card.
-- Every button has bold white text: brand orange for the main action and deep indigo for the second one, in the header, the menu, the pages and the forms.
+- Buttons are a minimal pair: flat brand orange with white text for the main action, and a translucent button with a thin night-purple outline for the second. No shadows.
+- The header has one button, Request a Consultation. Contact Us is a menu link, in the header and the phone menu.
+- On the Careers page the jump links are quiet text tabs that stay under the header while you scroll, underlining the section in view.
 - The Careers page puts jobs first. Jump links under the opening lead to Jobs, Register your CV, How it works and Career fields. Each vacancy is a card with its field, location, employment type, closing date and an Apply button; while none are published, a clear notice points to CV registration. Vacancies are added in `src/content/jobs.ts`. On phones the opening photo and the CV form photo are left out so the jobs come up sooner, and the career fields sit in two columns.
 - On phones the home page drops photos that only repeat the text beside them: the small inset photo in Who We Are, the small photo and "One partner" card beside the team photo, and the careers photo collage. "More about Avenyra Global" is a full-width bar under the principles.
 - On phones the "People. Potential. Progress." strip shows its four areas as a two-by-two set of chips instead of a dotted line that wrapped unevenly.
 - Section labels are marked with a small orange dot instead of a short line, and the home page label reads "Human Capital · Workforce · Technology Advisory · Kenya".
 
 ### Fixed
+- The header stays at the top of the screen while scrolling, as intended. A page-wide overflow setting had been stopping it from sticking.
 - Industry descriptions are no longer cut off when they appear on hover, and the "One partner" card beside the team photo grows to fit its text on small phones.
 - The home page services section is shorter: the photo panel fits four pillars instead of eight services, the heading sits on two lines beside its introduction, and the label and link over the photo are easier to read.
 

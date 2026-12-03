@@ -26,7 +26,9 @@
   color: var(--ink);
   font-family: var(--sans);
   -webkit-font-smoothing: antialiased;
-  overflow-x: hidden;
+  /* clip, not hidden: hidden makes .page a scroll container, which stops the
+     sticky header and the Careers tabs from sticking. */
+  overflow-x: clip;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1569,16 +1571,19 @@
    Flat signal orange with white, bold type; a slightly lower button. */
 .page a.btn { font-weight: 700; font-size: 16px; letter-spacing: -.005em; padding: 12px 22px; border-radius: 11px; }
 .page .heroCtas { gap: 12px; }
-/* Every button has white text: orange for the main action, deep indigo for
-   the second one. Hover turns both a shade of purple. */
+/* Minimal pair: flat orange with white text for the main action; a translucent
+   button with a thin night-purple outline for the second. No shadows. */
 .page a.btnPrimary, .page button.btnPrimary, .page a.navBtnPrimary {
-  color: var(--white); background: var(--orange); text-shadow: 0 1px 1px rgba(54, 17, 92, .18);
+  color: var(--white); background: var(--orange); border: 1px solid var(--orange); box-shadow: none; text-shadow: none;
 }
-.page a.btnPrimary:hover, .page button.btnPrimary:hover, .page a.navBtnPrimary:hover { color: var(--white); background: var(--nightPurple); text-shadow: none; }
+.page a.btnPrimary:hover, .page button.btnPrimary:hover, .page a.navBtnPrimary:hover { color: var(--white); background: var(--nightPurple); border-color: var(--nightPurple); }
 .page a.btnGhost, .page button.btnGhost, .page a.navBtnGhost {
-  color: var(--white); background: var(--indigo); border: 1.5px solid var(--indigo);
+  color: var(--nightPurple); background: rgba(255, 255, 255, .55); border: 1px solid var(--nightPurple);
+  backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); box-shadow: none;
 }
-.page a.btnGhost:hover, .page button.btnGhost:hover, .page a.navBtnGhost:hover { color: var(--white); background: var(--periwinkle); border-color: var(--periwinkle); }
+.page a.btnGhost:hover, .page button.btnGhost:hover, .page a.navBtnGhost:hover { color: var(--white); background: var(--nightPurple); border-color: var(--nightPurple); }
+.page a.btn { font-weight: 600; border-radius: 10px; }
+
 @media (max-width: 720px) {
   .page .heroCtasRow .btn { min-height: 46px; padding-top: 11px; padding-bottom: 11px; }
 }
@@ -1630,18 +1635,36 @@
 }
 
 /* ---------- Careers: jobs first (CareersPage.tsx, content/jobs.ts) ---------- */
-/* On this page: a row of quick jumps under the hero. */
-.jumpNav { border-bottom: 1px solid var(--line); background: var(--white); }
-.jumpNav .wrap { display: flex; gap: 8px; overflow-x: auto; padding-top: 12px; padding-bottom: 12px; scrollbar-width: none; }
+/* On this page: quiet text tabs that stick under the header (JumpTabs.tsx). */
+.jumpNav {
+  position: sticky; z-index: 40;
+  border-bottom: 1px solid var(--line);
+  background: rgba(250, 248, 251, .94); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+}
+.jumpNav .wrap { display: flex; gap: 28px; overflow-x: auto; scrollbar-width: none; }
 .jumpNav .wrap::-webkit-scrollbar { display: none; }
 .page .jumpNav a {
-  flex: none; display: inline-flex; align-items: center; min-height: 40px; padding: 8px 16px;
-  border-radius: 999px; border: 1px solid var(--indigo); background: var(--indigo);
-  font-size: 14px; font-weight: 600; color: var(--white); white-space: nowrap;
-  transition: background .2s ease, border-color .2s ease, color .2s ease;
+  position: relative; flex: none; display: inline-flex; align-items: center; min-height: 50px;
+  font-size: 14.5px; font-weight: 600; color: var(--inkSoft); white-space: nowrap;
+  transition: color .2s ease;
 }
-.page .jumpNav a:first-child { background: var(--orange); border-color: var(--orange); }
-.page .jumpNav a:hover, .page .jumpNav a:first-child:hover { background: var(--periwinkle); border-color: var(--periwinkle); color: var(--white); }
+.page .jumpNav a::after {
+  content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 2.5px; border-radius: 2px;
+  background: var(--orange); transform: scaleX(0); transition: transform .25s ease;
+}
+.page .jumpNav a:hover { color: var(--ink); }
+.page .jumpNav a[aria-current="true"] { color: var(--ink); }
+.page .jumpNav a[aria-current="true"]::after { transform: scaleX(1); }
+/* Section anchors land below both the header and the tabs. */
+.page .jumpNav ~ section[id] { scroll-margin-top: 140px; }
+@media (max-width: 720px) {
+  .jumpNav .wrap { gap: 22px; }
+  .page .jumpNav a { min-height: 46px; font-size: 14px; }
+  .page .jumpNav ~ section[id] { scroll-margin-top: 120px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .page .jumpNav a::after { transition: none; }
+}
 
 /* Job cards */
 .page .jobList { display: grid; gap: 14px; }
@@ -1672,7 +1695,6 @@
 .jobPromises li { font-size: 14px; color: var(--inkSoft); }
 
 @media (max-width: 720px) {
-  .jumpNav .wrap { padding-top: 10px; padding-bottom: 10px; }
   .jobCard { flex-direction: column; align-items: stretch; gap: 16px; padding: 18px; }
   .jobCard > .btn { justify-content: center; }
   .jobEmpty { flex-direction: column; gap: 14px; padding: 22px 20px; }
@@ -1693,4 +1715,13 @@
   .fieldIcon { width: 38px; height: 38px; margin-bottom: 6px; border-radius: 11px; }
   .fieldCard b { font-size: 16px; }
   .fieldCard small { font-size: 13px; line-height: 1.45; }
+}
+
+/* Header menu: labels never wrap; tighter spacing just above the burger breakpoint. */
+.navlinks a { white-space: nowrap; }
+@media (min-width: 901px) and (max-width: 1000px) {
+  .nav { gap: 14px; }
+  .navlinks { gap: 14px; }
+  .navlinks a { font-size: 13.5px; }
+  .navBtnPrimary { padding: 8px 12px; font-size: 13px; }
 }

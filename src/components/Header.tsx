@@ -4,10 +4,11 @@ import styles from '../styles/site.module.css'
 import { ArrowRightIcon, EnvelopeIcon, LogoMark, PhoneIcon } from './icons'
 import { CONTACT, nav } from '../content/company'
 
-// Home is reached through the logo, so the desktop menu lists the other pages.
-const LINKS = nav.filter((link) => link.href !== '/' && link.href !== '/contact')
-// The drawer lists Home too; Contact Us is a button at its foot.
-const DRAWER_LINKS = nav.filter((link) => link.href !== '/contact')
+// Home is reached through the logo, so the desktop menu lists the other pages,
+// Contact Us included. The one button is Request a Consultation.
+const LINKS = nav.filter((link) => link.href !== '/')
+// The drawer lists every page, Home included.
+const DRAWER_LINKS = nav
 
 export default function Header() {
   const [menuOpen, setMenuOpen] = useState(false)
@@ -79,7 +80,6 @@ export default function Header() {
             </ul>
 
             <div className={styles.navcta}>
-              <Link to="/contact" className={styles.navBtnGhost}>Contact Us</Link>
               <Link to="/contact?enquiry=consultation" className={styles.navBtnPrimary}>Request a Consultation</Link>
             </div>
 
@@ -141,7 +141,6 @@ export default function Header() {
         </nav>
 
         <div className={styles.drawerFoot}>
-          <Link to="/contact" onClick={close} className={`${styles.btn} ${styles.btnGhost}`}>Contact Us</Link>
           <Link to="/contact?enquiry=consultation" onClick={close} className={`${styles.btn} ${styles.btnPrimary}`}>
             Request a Consultation
           </Link>

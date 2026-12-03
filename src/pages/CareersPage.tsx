@@ -10,6 +10,7 @@ import { CONTACT, employmentTypes } from '../content/company'
 import { jobs } from '../content/jobs'
 import { longDate } from '../lib/format'
 import Photo from '../components/Photo'
+import JumpTabs from '../components/JumpTabs'
 
 const FIELDS: { title: string; roles: string; icon: ReactNode }[] = [
   { title: 'Human Resources', roles: 'HR officers, generalists, assistants and administrators.', icon: <path d="M9 7.5a3 3 0 1 0 6 0 3 3 0 0 0-6 0ZM4 20c.7-3.8 3.9-6 8-6s7.3 2.2 8 6" /> },
@@ -64,14 +65,8 @@ export default function CareersPage() {
         </div>
       </PageHero>
 
-      {/* On this page: quick jumps to each part. */}
-      <nav className={styles.jumpNav} aria-label="On this page">
-        <div className={styles.wrap}>
-          {ON_THIS_PAGE.map((item) => (
-            <a key={item.href} href={item.href}>{item.label}</a>
-          ))}
-        </div>
-      </nav>
+      {/* On this page: tabs that stay under the header while scrolling. */}
+      <JumpTabs items={ON_THIS_PAGE} />
 
       {/* 1. Jobs */}
       <section id="opportunities" className={styles.section}>
