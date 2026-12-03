@@ -1469,3 +1469,36 @@
   .page .articleCompact a.audienceLink:hover { transform: none; }
 }
 .industrySlides { position: relative; }
+
+/* ---------- How We Work on phones: a compact 2 x 2 grid instead of a long vertical timeline ---------- */
+@media (max-width: 600px) {
+  .processBand { padding: 44px 0 40px; }
+  .processHead { gap: 10px; margin-bottom: 24px; }
+  .page .processHead h2 { font-size: 25px; }
+  .processHead > p { font-size: 14.5px; line-height: 1.55; }
+  .timelineTrack { display: none; }
+  .page .timelineSteps { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+  .timelineStep {
+    display: grid; grid-template-columns: 30px minmax(0, 1fr); align-items: center; column-gap: 10px; row-gap: 8px;
+    padding: 14px; border-radius: 14px; background: rgba(255, 255, 255, .06); border: 1px solid rgba(255, 255, 255, .12);
+  }
+  .timelineNode { grid-row: auto; width: 30px; height: 30px; font-size: 11.5px; box-shadow: none; }
+  .page .timelineStep h3 { margin: 0; font-size: 16px; line-height: 1.2; }
+  .timelineStep p { grid-column: 1 / -1; font-size: 13.5px; line-height: 1.5; }
+}
+@media (max-width: 360px) {
+  .page .timelineSteps { gap: 10px; }
+  .timelineStep { grid-template-columns: 26px minmax(0, 1fr); column-gap: 8px; padding: 12px 11px; }
+  .timelineNode { width: 26px; height: 26px; font-size: 10.5px; }
+  .page .timelineStep h3 { font-size: 14.5px; }
+}
+
+/* ---------- Why Avenyra on phones: number beside the title, text full width below ---------- */
+@media (max-width: 600px) {
+  .whyList { margin-top: 8px; }
+  .whyItem { display: grid; grid-template-columns: 30px minmax(0, 1fr); align-items: center; column-gap: 12px; row-gap: 6px; padding: 16px 0; }
+  .whyItem > div:last-child { display: contents; }
+  .whyItem .whyItemNum { width: 30px; height: 30px; border-radius: 9px; font-size: 11.5px; }
+  .page .whyItem h3 { margin: 0; font-size: 16.5px; line-height: 1.25; }
+  .whyItem p { grid-column: 1 / -1; font-size: 14px; line-height: 1.55; }
+}

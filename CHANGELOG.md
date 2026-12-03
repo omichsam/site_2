@@ -14,6 +14,7 @@ Each release is also named after a place in Kenya, in alphabetical order (see [d
 - On tablets and phones the home page industries are a slideshow: swipe through them or use the arrows, with dots showing where you are. Each slide shows its full description. Desktop keeps the photo grid.
 - On phones the home page shows the latest insight as a full card and the next two as compact rows.
 - The careers buttons on the home page and the Careers page stay side by side. On phones they read "View Jobs" and "Submit CV", and "Submit CV" and "Opportunities". Paired buttons on phones are equal widths.
+- On phones How We Work shows its four stages as a compact two-by-two grid, and the Why Avenyra Global list puts each number beside its title with the text full width below, so both sections take far less scrolling.
 - Section labels are marked with a small orange diamond instead of a short line, and the home page label reads "Human Capital · Workforce · Technology Advisory · Kenya".
 
 ### Fixed
