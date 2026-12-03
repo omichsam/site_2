@@ -19,3 +19,35 @@ button { cursor: pointer; }
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
 }
+
+/* ---------- Phone collapse (components/MobileCollapse.tsx) ---------- */
+.m-collapse-toggle { display: none; }
+.m-collapse--contents, .m-collapse--contents > .m-collapse-body { display: contents; }
+
+@media (max-width: 720px) {
+  .m-collapse--contents { display: block; grid-column: 1 / -1; }
+  .m-collapse--contents > .m-collapse-body { display: grid; gap: 10px; margin-top: 10px; }
+  .m-collapse-toggle {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%;
+    min-height: 48px; padding: 12px 16px; border: 1px solid var(--line); border-radius: 12px;
+    background: white; color: var(--indigo); font: inherit; font-size: 15px; font-weight: 600; text-align: left; cursor: pointer;
+  }
+  .m-collapse-chevron { flex: none; transition: transform .2s ease; }
+  .m-collapse[data-open="true"] .m-collapse-chevron { transform: rotate(180deg); }
+  .m-collapse:not([data-open="true"]):not(.m-collapse--peek) > .m-collapse-body { display: none; }
+  .m-collapse--section[data-open="true"] > .m-collapse-body { margin-top: 12px; }
+
+  /* Peek: the first 3 list items stay; the button sits under the list. */
+  .m-collapse--peek:not([data-open="true"]) > .m-collapse-body :is(ol, ul) > li:nth-child(n + 4) { display: none; }
+  .m-collapse--peek > .m-collapse-toggle { justify-content: center; min-height: 44px; margin-top: 10px; border-style: dashed; font-size: 14px; }
+
+  /* Dark backgrounds (footer). */
+  .m-collapse--dark > .m-collapse-toggle {
+    padding: 14px 0; border: 0; border-bottom: 1px solid rgba(255, 255, 255, .14); border-radius: 0;
+    background: none; color: white; font-size: 13px; letter-spacing: .12em; text-transform: uppercase;
+  }
+  .m-collapse--dark[data-open="true"] > .m-collapse-body { margin-top: 14px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .m-collapse-chevron { transition: none; }
+}

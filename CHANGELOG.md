@@ -6,6 +6,12 @@ Each release is also named after a place in Kenya, in alphabetical order (see [d
 
 ## [Unreleased]
 
+### Changed
+- Phone and tablet menu: a drawer slides in from the left over a dimmed page, with the pages, Contact Us and Request a Consultation, and the phone number and email. The X, a tap outside, Escape or any link closes it. Keyboard focus moves into the drawer and stays there until it closes, and the page behind does not scroll.
+- The two home page hero buttons stay side by side at every width. On phones and small laptops they read "Discuss Your Needs" and "Our Solutions".
+- On tablets and phones the home page services card can be swiped left or right to change pillar. A "2 / 4" counter with previous and next buttons sits in its corner, and the tab row above scrolls to keep the selected pillar in the middle.
+- On phones the footer's Services and Company lists fold under their headings. Get in Touch stays open.
+
 ### Fixed
 - The home page services section is shorter: the photo panel fits four pillars instead of eight services, the heading sits on two lines beside its introduction, and the label and link over the photo are easier to read.
 

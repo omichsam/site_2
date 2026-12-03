@@ -4,6 +4,7 @@ import { LogoMark, ArrowRightIcon, PinIcon, PhoneIcon, EnvelopeIcon } from './ic
 import { pillars } from '../content/pillars'
 import { company, CONTACT } from '../content/company'
 import { currentRelease } from '../content/releases'
+import MobileCollapse from './MobileCollapse'
 
 const ArrowUpIcon = () => (
   <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
@@ -44,26 +45,31 @@ export default function Footer() {
             <p className={styles.footMotto}>{company.tagline}</p>
           </div>
 
+          {/* On phones these two link lists fold under their headings. */}
           <nav className={styles.footCol} aria-label="Services">
-            <h2>Services</h2>
-            <ul>
-              {pillars.map((pillar) => (
-                <li key={pillar.slug}><Link to={`/services/${pillar.slug}`}>{pillar.title}</Link></li>
-              ))}
-              <li><Link to="/services/recruitment-talent-acquisition">Recruitment</Link></li>
-              <li><Link to="/services">All services</Link></li>
-            </ul>
+            <h2 className={styles.footColTitle}>Services</h2>
+            <MobileCollapse label="Services" tone="dark">
+              <ul>
+                {pillars.map((pillar) => (
+                  <li key={pillar.slug}><Link to={`/services/${pillar.slug}`}>{pillar.title}</Link></li>
+                ))}
+                <li><Link to="/services/recruitment-talent-acquisition">Recruitment</Link></li>
+                <li><Link to="/services">All services</Link></li>
+              </ul>
+            </MobileCollapse>
           </nav>
 
           <nav className={styles.footCol} aria-label="Company">
-            <h2>Company</h2>
-            <ul>
-              <li><Link to="/about">About Us</Link></li>
-              <li><Link to="/industries">Industries</Link></li>
-              <li><Link to="/careers">Careers</Link></li>
-              <li><Link to="/insights">Insights</Link></li>
-              <li><Link to="/contact">Contact Us</Link></li>
-            </ul>
+            <h2 className={styles.footColTitle}>Company</h2>
+            <MobileCollapse label="Company" tone="dark">
+              <ul>
+                <li><Link to="/about">About Us</Link></li>
+                <li><Link to="/industries">Industries</Link></li>
+                <li><Link to="/careers">Careers</Link></li>
+                <li><Link to="/insights">Insights</Link></li>
+                <li><Link to="/contact">Contact Us</Link></li>
+              </ul>
+            </MobileCollapse>
           </nav>
 
           <div className={styles.footCol}>

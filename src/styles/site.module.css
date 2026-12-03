@@ -30,7 +30,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .mobileMenu { transition: none; }
+  .drawer, .drawerBackdrop, .drawerNav a svg { transition: none; }
   .btn { transition: none; }
 }
 
@@ -176,47 +176,48 @@
 .burger { display: none; width: 44px; height: 44px; flex-shrink: 0; background: none; border: 1px solid var(--line); border-radius: 10px; cursor: pointer; padding: 8px; }
 .burger span { display: block; width: 22px; height: 2px; background: var(--indigo); margin: 5px 0; transition: .3s; }
 
-.mobileMenu {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  max-height: 0;
-  overflow: hidden;
-  padding: 0;
-  border-top: 0 solid transparent;
-  opacity: 0;
+/* Phone/tablet menu: drawer sliding in from the left (Header.tsx). */
+.drawerBackdrop {
+  position: fixed; inset: 0; z-index: 90;
+  background: rgba(20, 15, 56, .45);
+  opacity: 0; visibility: hidden;
+  /* visibility flips at once on open, and only after the slide on close. */
+  transition: opacity .3s ease, visibility 0s linear .3s;
+}
+.drawer {
+  position: fixed; top: 0; bottom: 0; left: 0; z-index: 100;
+  display: flex; flex-direction: column;
+  width: min(86vw, 360px);
+  background: var(--offwhite);
+  box-shadow: 24px 0 60px -24px rgba(29, 22, 80, .45);
+  transform: translateX(-100%);
   visibility: hidden;
-  pointer-events: none;
-  transition: max-height .35s ease, opacity .2s ease, padding .35s ease, border-width .2s ease, visibility .2s;
+  overflow-y: auto; overscroll-behavior: contain;
+  transition: transform .32s cubic-bezier(.2, .7, .2, 1), visibility 0s linear .32s;
 }
-.mobileMenu a {
-  padding: 14px 4px;
-  font-size: 15.5px;
-  font-weight: 500;
-  color: var(--indigo);
-  border-bottom: 1px solid var(--line);
+.drawerOpen { opacity: 1; visibility: visible; transition-delay: 0s; }
+.drawer.drawerOpen { transform: none; }
+.drawerHead { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 16px 14px 20px; border-bottom: 1px solid var(--line); }
+.drawerClose {
+  display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; flex: none;
+  border: 1px solid var(--line); border-radius: 10px; background: var(--white); color: var(--indigo); cursor: pointer;
 }
-.mobileMenu a:last-child {
-  margin-top: 8px;
-  padding: 13px 16px;
-  border: 0;
-  border-radius: 9px;
-  background: var(--orange);
-  color: var(--nightPurple);
-  color: var(--white);
-  text-align: center;
-  font-weight: 700;
+.drawerClose:hover, .drawerClose:focus-visible { border-color: var(--indigo); outline: none; }
+.drawerNav { display: flex; flex-direction: column; padding: 10px 12px; }
+.page .drawerNav a {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  min-height: 50px; padding: 0 12px; border-radius: 10px;
+  color: var(--indigo); font-size: 16px; font-weight: 600;
 }
-.mobileMenu a:last-child:hover { background: var(--nightPurple); }
-.mobileMenuOpen {
-  max-height: 560px;
-  padding: 8px 0 20px;
-  border-top-width: 1px;
-  border-top-color: var(--line);
-  opacity: 1;
-  visibility: visible;
-  pointer-events: auto;
-}
+.drawerNav a svg { color: var(--orange); opacity: .55; transition: transform .2s ease, opacity .2s ease; }
+.drawerNav a:hover, .drawerNav a:focus-visible { background: rgba(113, 73, 204, .08); outline: none; }
+.drawerNav a:hover svg, .drawerNav a:focus-visible svg { opacity: 1; transform: translateX(3px); }
+.page .drawerNav a[aria-current="page"] { background: rgba(223, 110, 40, .1); color: var(--orangeText); }
+.drawerFoot { display: grid; gap: 10px; margin-top: auto; padding: 18px 20px 24px; border-top: 1px solid var(--line); }
+.drawerFoot .btn { justify-content: center; width: 100%; padding: 13px 16px; font-size: 15px; }
+.drawerContact { display: grid; gap: 8px; margin-top: 6px; }
+.page .drawerContact a { display: inline-flex; align-items: center; gap: 10px; color: var(--inkSoft); font-size: 14px; }
+.drawerContact svg { color: var(--orange); flex: none; }
 
 /* ---------- AVENUE LINE (single restrained use: hero only) ---------- */
 .avenueLine { stroke: var(--orange); stroke-width: 2; fill: none; }
@@ -873,7 +874,7 @@
   .burger { display: block; }
 }
 @media (min-width: 901px) {
-  .mobileMenu { display: none !important; }
+  .drawer, .drawerBackdrop { display: none !important; }
 }
 
 @media (max-width: 720px) {
@@ -1331,3 +1332,69 @@
 
 /* People photos in tiles and thumbnails: frame a little above centre so faces stay in view. */
 .industryTile img, .industryPhoto img, .sectorThumb img, .sectorJumpItem img, .audienceMedia img, .miniCard img { object-position: center 28%; }
+
+/* ---------- Hero buttons: one row at every width (HomePage.tsx) ---------- */
+.labelShort { display: none; }
+@media (max-width: 720px) {
+  /* Beats the small-phone rule above that stacks them in a column. */
+  .page .heroCtas { flex-direction: row; flex-wrap: nowrap; align-items: stretch; gap: 10px; }
+  .page .heroCtas .btn { flex: 1 1 auto; min-width: 0; min-height: 48px; justify-content: center; padding: 13px 14px; white-space: nowrap; }
+}
+@media (max-width: 540px) {
+  .labelLong { display: none; }
+  .labelShort { display: inline; }
+  .page .heroCtas .btn { gap: 6px; padding: 13px 10px; font-size: 15px; }
+}
+
+/* ---------- Services: swipeable on tablets and phones (ServicesTabs.tsx) ---------- */
+.solutionPager { display: none; }
+@media (max-width: 980px) {
+  /* The card takes horizontal swipes; vertical drags still scroll the page. */
+  .solutionPanel { touch-action: pan-y; user-select: none; -webkit-user-select: none; }
+  /* Room above the text for the pager. */
+  .page .solutionBody { padding-top: 70px; }
+  .solutionPager {
+    position: absolute; top: 14px; right: 14px; z-index: 2;
+    display: flex; align-items: center; gap: 4px; padding: 4px;
+    border-radius: 999px; background: rgba(29, 22, 80, .55); border: 1px solid rgba(255, 255, 255, .2);
+    backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+    color: var(--white); font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums;
+  }
+  .solutionPager span { min-width: 38px; text-align: center; }
+  .solutionPager button {
+    display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px;
+    border: 0; border-radius: 999px; background: rgba(255, 255, 255, .14); color: var(--white); cursor: pointer;
+  }
+  .solutionPager button:hover, .solutionPager button:focus-visible { background: var(--orange); outline: none; }
+  .solutionPagerPrev { transform: rotate(180deg); }
+  /* Tab row: runs to the screen edges, with soft edges that hint it scrolls sideways. */
+  .solutionTabs {
+    margin: 0 -32px; padding: 2px 32px 6px; scroll-padding: 0 32px;
+    -webkit-mask-image: linear-gradient(90deg, transparent, #000 20px, #000 calc(100% - 28px), transparent);
+    mask-image: linear-gradient(90deg, transparent, #000 20px, #000 calc(100% - 28px), transparent);
+  }
+}
+@media (max-width: 720px) {
+  .solutionTabs { margin: 0 -20px; padding: 2px 20px 6px; scroll-padding: 0 20px; }
+}
+@media (max-width: 420px) {
+  .solutionTabs { margin: 0 -16px; padding: 2px 16px 6px; scroll-padding: 0 16px; }
+}
+
+/* ---------- Footer: link lists fold on phones (Footer.tsx, MobileCollapse.tsx) ---------- */
+@media (max-width: 720px) {
+  .footTop { gap: 0; }
+  .footBrand { margin-bottom: 18px; }
+  .footColTitle { display: none; }
+  .footTop > .footCol:last-child { margin-top: 30px; }
+  .footCol :global(.m-collapse-toggle) { font-family: var(--label); }
+  .footCol :global(.m-collapse-body) ul { margin-bottom: 6px; }
+}
+
+/* Small laptops: the hero splits into two columns and the text column is too
+   narrow for both full labels, so use the short ones to keep one row. */
+@media (min-width: 981px) and (max-width: 1160px) {
+  .heroCtas { flex-wrap: nowrap; }
+  .labelLong { display: none; }
+  .labelShort { display: inline; }
+}

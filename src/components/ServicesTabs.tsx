@@ -1,4 +1,4 @@
-import { useRef, useState, type KeyboardEvent } from 'react'
+import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
 import { Link } from 'react-router-dom'
 import styles from '../styles/site.module.css'
 import { ArrowRightIcon } from './icons'
@@ -40,11 +40,41 @@ export default function ServicesTabs() {
     tabRefs.current[next]?.focus()
   }
 
+  const count = pillars.length
+  const go = (step: number) => setActive((current) => (current + step + count) % count)
+
+  // On tablets and phones the tabs are one sideways-scrolling row: keep the
+  // active tab centred in it (scrolling only the row, never the page).
+  const stripRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const strip = stripRef.current
+    const tab = tabRefs.current[active]
+    if (!strip || !tab || strip.scrollWidth <= strip.clientWidth) return
+    const left = tab.getBoundingClientRect().left - strip.getBoundingClientRect().left + strip.scrollLeft
+    strip.scrollTo({ left: left - (strip.clientWidth - tab.offsetWidth) / 2, behavior: 'smooth' })
+  }, [active])
+
+  // Swipe the photo card left or right to change pillar. The card has
+  // touch-action: pan-y (CSS), so vertical page scrolling is left to the browser.
+  const swipeStart = useRef<{ x: number; y: number } | null>(null)
+  const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
+    if (event.pointerType === 'mouse') return
+    swipeStart.current = { x: event.clientX, y: event.clientY }
+  }
+  const onPointerUp = (event: PointerEvent<HTMLDivElement>) => {
+    const start = swipeStart.current
+    swipeStart.current = null
+    if (!start) return
+    const dx = event.clientX - start.x
+    const dy = event.clientY - start.y
+    if (Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(dy) * 1.5) go(dx < 0 ? 1 : -1)
+  }
+
   const pillar = pillars[active]
 
   return (
     <div className={`${styles.solutions} ${styles.solutionsCompact}`}>
-      <div className={styles.solutionTabs} role="tablist" aria-label="Our service pillars" aria-orientation="vertical">
+      <div ref={stripRef} className={styles.solutionTabs} role="tablist" aria-label="Our service pillars" aria-orientation="vertical">
         {pillars.map((item, i) => (
           <button
             key={item.slug}
@@ -69,7 +99,25 @@ export default function ServicesTabs() {
         ))}
       </div>
 
-      <div id="service-panel" role="tabpanel" aria-labelledby={`tab-${pillar.slug}`} className={styles.solutionPanel}>
+      <div
+        id="service-panel"
+        role="tabpanel"
+        aria-labelledby={`tab-${pillar.slug}`}
+        className={styles.solutionPanel}
+        onPointerDown={onPointerDown}
+        onPointerUp={onPointerUp}
+        onPointerCancel={() => { swipeStart.current = null }}
+      >
+        {/* Tablet and phone only (CSS): shows the card can be swiped. */}
+        <div className={styles.solutionPager}>
+          <button type="button" onClick={() => go(-1)} aria-label="Previous">
+            <ArrowRightIcon size={16} className={styles.solutionPagerPrev} />
+          </button>
+          <span aria-live="polite">{active + 1} / {count}</span>
+          <button type="button" onClick={() => go(1)} aria-label="Next">
+            <ArrowRightIcon size={16} />
+          </button>
+        </div>
         <div className={styles.solutionMedia}>
           {pillars.map((item, i) => (
             <Photo

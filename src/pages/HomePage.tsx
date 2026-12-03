@@ -26,10 +26,13 @@ export default function HomePage() {
             <p className={styles.lede}>{company.hero}</p>
             <div className={styles.heroCtas}>
               <Link to="/contact?enquiry=consultation" className={`${styles.btn} ${styles.btnPrimary}`}>
-                Discuss Your Workforce Needs
+                <span className={styles.labelLong}>Discuss Your Workforce Needs</span>
+                <span className={styles.labelShort}>Discuss Your Needs</span>
               </Link>
               <Link to="/services" className={`${styles.btn} ${styles.btnGhost}`}>
-                Explore Our Solutions <ArrowRightIcon />
+                <span className={styles.labelLong}>Explore Our Solutions</span>
+                <span className={styles.labelShort}>Our Solutions</span>
+                <ArrowRightIcon />
               </Link>
             </div>
             <div className={styles.heroPeople}>
