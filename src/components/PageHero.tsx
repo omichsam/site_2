@@ -16,6 +16,7 @@ export default function PageHero({
   badge,
   crumbs,
   children,
+  hidePhotoOnPhone,
 }: {
   eyebrow: string
   title: string
@@ -25,6 +26,8 @@ export default function PageHero({
   badge?: { icon: ReactNode; title: string; detail: string }
   crumbs?: Crumb[]
   children?: ReactNode
+  /** Phones skip the photo so the page's main content comes up sooner. */
+  hidePhotoOnPhone?: boolean
 }) {
   return (
     <section className={styles.pageHero}>
@@ -46,7 +49,7 @@ export default function PageHero({
           <p className={styles.lede}>{lede}</p>
           {children}
         </div>
-        <div className={styles.workforceMedia}>
+        <div className={`${styles.workforceMedia} ${hidePhotoOnPhone ? styles.phoneHide : ''}`}>
           <div className={`${styles.workforcePhoto} ${styles.pageHeroPhoto}`}>
             <Photo src={image} alt={imageAlt} priority sizes="(max-width: 980px) 100vw, 560px" />
           </div>

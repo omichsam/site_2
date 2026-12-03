@@ -1,11 +1,14 @@
 import type { ReactNode } from 'react'
+import { Link } from 'react-router-dom'
 import styles from '../styles/site.module.css'
 import Layout from '../components/Layout'
 import Reveal from '../components/Reveal'
 import PageHero from '../components/PageHero'
 import EnquiryForm from '../components/EnquiryForm'
-import { CheckIcon, TeamIcon } from '../components/icons'
-import { employmentTypes } from '../content/company'
+import { ArrowRightIcon, CheckIcon, PinIcon, TeamIcon } from '../components/icons'
+import { CONTACT, employmentTypes } from '../content/company'
+import { jobs } from '../content/jobs'
+import { longDate } from '../lib/format'
 import Photo from '../components/Photo'
 
 const FIELDS: { title: string; roles: string; icon: ReactNode }[] = [
@@ -24,8 +27,19 @@ const STEPS = [
   { step: '04', title: 'Interview and feedback', text: 'Shortlisted candidates are invited to interview. People formally assessed receive feedback.' },
 ]
 
-export default function CareersPage() {
+const ON_THIS_PAGE = [
+  { href: '#opportunities', label: `Jobs (${jobs.length})` },
+  { href: '#submit-cv', label: 'Register your CV' },
+  { href: '#how-it-works', label: 'How it works' },
+  { href: '#career-fields', label: 'Career fields' },
+]
 
+const applyLink = (title: string) =>
+  `mailto:${CONTACT.email}?subject=${encodeURIComponent(`Application: ${title}`)}&body=${encodeURIComponent('Please attach your CV (PDF or DOCX) before sending.')}`
+
+// Careers: open jobs first, then CV registration, then how the process works
+// and the fields we recruit for. Vacancies come from content/jobs.ts.
+export default function CareersPage() {
   return (
     <Layout>
       <PageHero
@@ -36,71 +50,110 @@ export default function CareersPage() {
         image="/images/smiling-portrait.jpg"
         imageAlt="A smiling professional in an office"
         badge={{ icon: <TeamIcon />, title: 'Register your CV', detail: 'Stored privately, never published' }}
+        hidePhotoOnPhone
       >
         <div className={`${styles.heroCtas} ${styles.heroCtasRow}`}>
-          <a href="#submit-cv" className={`${styles.btn} ${styles.btnPrimary}`}>
+          <a href="#opportunities" className={`${styles.btn} ${styles.btnPrimary}`}>
+            <span className={styles.labelLong}>View Current Jobs</span>
+            <span className={styles.labelShort}>View Jobs</span>
+          </a>
+          <a href="#submit-cv" className={`${styles.btn} ${styles.btnGhost}`}>
             <span className={styles.labelLong}>Submit Your CV</span>
             <span className={styles.labelShort}>Submit CV</span>
-          </a>
-          <a href="#opportunities" className={`${styles.btn} ${styles.btnGhost}`}>
-            <span className={styles.labelLong}>Current Opportunities</span>
-            <span className={styles.labelShort}>Opportunities</span>
           </a>
         </div>
       </PageHero>
 
-      {/* Career fields */}
-      <section className={styles.section}>
+      {/* On this page: quick jumps to each part. */}
+      <nav className={styles.jumpNav} aria-label="On this page">
+        <div className={styles.wrap}>
+          {ON_THIS_PAGE.map((item) => (
+            <a key={item.href} href={item.href}>{item.label}</a>
+          ))}
+        </div>
+      </nav>
+
+      {/* 1. Jobs */}
+      <section id="opportunities" className={styles.section}>
         <div className={styles.wrap}>
           <Reveal className={`${styles.secHead} ${styles.secHeadRow}`}>
             <div>
-              <div className={styles.eyebrow}>Career Fields</div>
-              <h2>Where we place people.</h2>
+              <div className={styles.eyebrow}>Current Opportunities</div>
+              <h2>{jobs.length ? `${jobs.length} open ${jobs.length === 1 ? 'role' : 'roles'}.` : 'Open roles.'}</h2>
             </div>
-            <p>
-              Employment types: {employmentTypes.join(', ').replace(/, ([^,]*)$/, ' and $1')}.
-            </p>
+            <p>Every vacancy states its duties, location, employment type and closing date. Temporary roles are always described as temporary.</p>
           </Reveal>
-          <div className={styles.fieldGrid}>
-            {FIELDS.map((field, i) => (
-              <Reveal key={field.title} delay={(i % 3) * 90} className={styles.fieldCard}>
-                <span className={styles.fieldIcon}>
-                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{field.icon}</svg>
-                </span>
-                <b>{field.title}</b>
-                <small>{field.roles}</small>
-              </Reveal>
-            ))}
+
+          {jobs.length > 0 ? (
+            <ul className={styles.jobList}>
+              {jobs.map((job) => (
+                <li key={job.slug} className={styles.jobCard}>
+                  <div className={styles.jobMain}>
+                    <span className={styles.jobField}>{job.field}</span>
+                    <h3>{job.title}</h3>
+                    <p>{job.summary}</p>
+                    <div className={styles.jobMeta}>
+                      <span><PinIcon size={14} /> {job.location}</span>
+                      <span>{job.employmentType}</span>
+                      <span>Closes {longDate(job.closingDate)}</span>
+                    </div>
+                  </div>
+                  <a href={applyLink(job.title)} className={`${styles.btn} ${styles.btnPrimary}`}>Apply <ArrowRightIcon /></a>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <Reveal className={styles.jobEmpty}>
+              <span className={styles.jobEmptyIcon} aria-hidden="true">
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+                  <rect x="3.5" y="7" width="17" height="12.5" rx="2.5" /><path d="M9 7V5.5A1.5 1.5 0 0 1 10.5 4h3A1.5 1.5 0 0 1 15 5.5V7M3.5 12.5h17" />
+                </svg>
+              </span>
+              <div>
+                <h3>No vacancies are published right now.</h3>
+                <p>
+                  Vacancies appear here once the hiring organisation approves them. Register your CV and we will
+                  contact you when a suitable role opens.
+                </p>
+                <div className={styles.jobEmptyActions}>
+                  <a href="#submit-cv" className={`${styles.btn} ${styles.btnPrimary}`}>Register Your CV</a>
+                  <Link to="/insights/how-to-read-an-opportunity" className={styles.workforceLink}>
+                    How to read an opportunity <ArrowRightIcon />
+                  </Link>
+                </div>
+              </div>
+            </Reveal>
+          )}
+
+          <ul className={`${styles.checkList} ${styles.jobPromises}`}>
+            <li><CheckIcon size={16} /> Only roles approved for publication are listed</li>
+            <li><CheckIcon size={16} /> Your CV is never shown on a public page</li>
+          </ul>
+        </div>
+      </section>
+
+      {/* 2. CV form */}
+      <section id="submit-cv" className={`${styles.section} ${styles.sectionAlt}`}>
+        <div className={`${styles.wrap} ${styles.contactGrid}`}>
+          <Reveal className={styles.contactIntro}>
+            <div className={styles.eyebrow}>Submit Your CV</div>
+            <h2>Register for future opportunities.</h2>
+            <p className={styles.contactLede}>
+              Share a few details about yourself and the work you are looking for. PDF and DOCX files are accepted.
+              Your CV is kept private and is used only for recruitment follow-up.
+            </p>
+            <div className={`${styles.contactPhoto} ${styles.phoneHide}`}>
+              <Photo src="/images/laptop-floor.jpg" alt="A professional working on her laptop" />
+            </div>
+          </Reveal>
+          <div className={styles.contactFormCard}>
+            <EnquiryForm kind="cv" />
           </div>
         </div>
       </section>
 
-      {/* Opportunities */}
-      <section id="opportunities" className={`${styles.section} ${styles.sectionAlt}`}>
-        <div className={`${styles.wrap} ${styles.workforceSplit}`}>
-          <Reveal className={styles.workforceText}>
-            <div className={styles.eyebrow}>Current Opportunities</div>
-            <h2>No vacancies are published right now.</h2>
-            <p className={styles.workforceLede}>
-              Vacancies appear here only once the hiring organisation has approved them for publication. Register
-              your CV below and we will contact you when a suitable role opens.
-            </p>
-            <ul className={styles.checkList}>
-              <li><CheckIcon size={16} /> Every vacancy states its duties, location and employment type</li>
-              <li><CheckIcon size={16} /> Temporary roles are always described as temporary</li>
-              <li><CheckIcon size={16} /> Your CV is never shown on a public page</li>
-            </ul>
-          </Reveal>
-          <Reveal className={styles.workforceMedia}>
-            <div className={styles.workforcePhoto}>
-              <Photo src="/images/document-review.jpg" alt="A professional reading through a document" />
-            </div>
-          </Reveal>
-        </div>
-      </section>
-
-      {/* How recruitment works */}
-      <section className={styles.processBand}>
+      {/* 3. How recruitment works */}
+      <section id="how-it-works" className={styles.processBand}>
         <div className={styles.wrap}>
           <Reveal className={styles.processHead}>
             <div>
@@ -124,22 +177,28 @@ export default function CareersPage() {
         </div>
       </section>
 
-      {/* CV form */}
-      <section id="submit-cv" className={styles.section}>
-        <div className={`${styles.wrap} ${styles.contactGrid}`}>
-          <Reveal className={styles.contactIntro}>
-            <div className={styles.eyebrow}>Submit Your CV</div>
-            <h2>Register for future opportunities.</h2>
-            <p className={styles.contactLede}>
-              Share a few details about yourself and the work you are looking for. PDF and DOCX files are accepted.
-              Your CV is kept private and is used only for recruitment follow-up.
-            </p>
-            <div className={styles.contactPhoto}>
-              <Photo src="/images/laptop-floor.jpg" alt="A professional working on her laptop" />
+      {/* 4. Career fields */}
+      <section id="career-fields" className={styles.section}>
+        <div className={styles.wrap}>
+          <Reveal className={`${styles.secHead} ${styles.secHeadRow}`}>
+            <div>
+              <div className={styles.eyebrow}>Career Fields</div>
+              <h2>Where we place people.</h2>
             </div>
+            <p>
+              Employment types: {employmentTypes.join(', ').replace(/, ([^,]*)$/, ' and $1')}.
+            </p>
           </Reveal>
-          <div className={styles.contactFormCard}>
-            <EnquiryForm kind="cv" />
+          <div className={styles.fieldGrid}>
+            {FIELDS.map((field, i) => (
+              <Reveal key={field.title} delay={(i % 3) * 90} className={styles.fieldCard}>
+                <span className={styles.fieldIcon}>
+                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{field.icon}</svg>
+                </span>
+                <b>{field.title}</b>
+                <small>{field.roles}</small>
+              </Reveal>
+            ))}
           </div>
         </div>
       </section>

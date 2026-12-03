@@ -68,15 +68,14 @@
   margin-bottom: 18px;
 }
 /* A short rule leads each section label, level with the first line when the label wraps. */
-/* A small diamond marks each label, level with its first line. */
+/* A small dot marks each label, level with its first line. */
 .eyebrow::before {
   content: "";
   width: 7px;
   height: 7px;
-  margin: calc(.8em - 3.5px) 2px 0;
-  border-radius: 1.5px;
+  margin: calc(.8em - 3.5px) 1px 0 0;
+  border-radius: 50%;
   background: var(--orange);
-  transform: rotate(45deg);
   display: inline-block;
   flex-shrink: 0;
 }
@@ -1570,10 +1569,16 @@
    Flat signal orange with white, bold type; a slightly lower button. */
 .page a.btn { font-weight: 700; font-size: 16px; letter-spacing: -.005em; padding: 12px 22px; border-radius: 11px; }
 .page .heroCtas { gap: 12px; }
-.page a.btnPrimary { color: var(--white); background: var(--orange); text-shadow: 0 1px 1px rgba(54, 17, 92, .18); }
-.page a.btnPrimary:hover { color: var(--white); background: var(--nightPurple); text-shadow: none; }
-.page a.btnGhost { color: var(--indigo); background: var(--white); border: 1.5px solid rgba(39, 30, 96, .22); }
-.page a.btnGhost:hover { border-color: var(--indigo); }
+/* Every button has white text: orange for the main action, deep indigo for
+   the second one. Hover turns both a shade of purple. */
+.page a.btnPrimary, .page button.btnPrimary, .page a.navBtnPrimary {
+  color: var(--white); background: var(--orange); text-shadow: 0 1px 1px rgba(54, 17, 92, .18);
+}
+.page a.btnPrimary:hover, .page button.btnPrimary:hover, .page a.navBtnPrimary:hover { color: var(--white); background: var(--nightPurple); text-shadow: none; }
+.page a.btnGhost, .page button.btnGhost, .page a.navBtnGhost {
+  color: var(--white); background: var(--indigo); border: 1.5px solid var(--indigo);
+}
+.page a.btnGhost:hover, .page button.btnGhost:hover, .page a.navBtnGhost:hover { color: var(--white); background: var(--periwinkle); border-color: var(--periwinkle); }
 @media (max-width: 720px) {
   .page .heroCtasRow .btn { min-height: 46px; padding-top: 11px; padding-bottom: 11px; }
 }
@@ -1622,4 +1627,70 @@
 }
 @media (max-width: 360px) {
   .stripItems span { font-size: 13px; padding: 8px 6px; }
+}
+
+/* ---------- Careers: jobs first (CareersPage.tsx, content/jobs.ts) ---------- */
+/* On this page: a row of quick jumps under the hero. */
+.jumpNav { border-bottom: 1px solid var(--line); background: var(--white); }
+.jumpNav .wrap { display: flex; gap: 8px; overflow-x: auto; padding-top: 12px; padding-bottom: 12px; scrollbar-width: none; }
+.jumpNav .wrap::-webkit-scrollbar { display: none; }
+.page .jumpNav a {
+  flex: none; display: inline-flex; align-items: center; min-height: 40px; padding: 8px 16px;
+  border-radius: 999px; border: 1px solid var(--indigo); background: var(--indigo);
+  font-size: 14px; font-weight: 600; color: var(--white); white-space: nowrap;
+  transition: background .2s ease, border-color .2s ease, color .2s ease;
+}
+.page .jumpNav a:first-child { background: var(--orange); border-color: var(--orange); }
+.page .jumpNav a:hover, .page .jumpNav a:first-child:hover { background: var(--periwinkle); border-color: var(--periwinkle); color: var(--white); }
+
+/* Job cards */
+.page .jobList { display: grid; gap: 14px; }
+.jobCard {
+  display: flex; align-items: center; justify-content: space-between; gap: 24px;
+  padding: 22px 24px; border-radius: 18px; background: var(--white); border: 1px solid var(--line);
+  transition: border-color .25s ease, box-shadow .25s ease;
+}
+.jobCard:hover { border-color: rgba(113, 73, 204, .4); box-shadow: 0 18px 36px -26px rgba(39, 30, 96, .45); }
+.jobMain { min-width: 0; }
+.jobField { font-family: var(--label); font-weight: 600; font-size: 11.5px; letter-spacing: .1em; text-transform: uppercase; color: var(--periwinkle); }
+.page .jobMain h3 { margin: 6px 0 6px; font-size: 20px; }
+.jobMain p { margin: 0 0 12px; color: var(--inkSoft); font-size: 14.5px; line-height: 1.6; }
+.jobMeta { display: flex; flex-wrap: wrap; gap: 8px; }
+.jobMeta span { display: inline-flex; align-items: center; gap: 5px; padding: 5px 10px; border-radius: 999px; background: rgba(113, 73, 204, .08); font-size: 13px; color: var(--indigo); }
+.jobCard > .btn { flex: none; }
+
+/* No vacancies yet */
+.jobEmpty {
+  display: flex; gap: 20px; align-items: flex-start; padding: 28px; border-radius: 20px;
+  background: var(--white); border: 1px dashed rgba(113, 73, 204, .4);
+}
+.jobEmptyIcon { display: inline-flex; align-items: center; justify-content: center; width: 52px; height: 52px; flex: none; border-radius: 14px; background: rgba(223, 110, 40, .1); color: var(--orange); }
+.page .jobEmpty h3 { margin: 4px 0 8px; font-size: 21px; }
+.jobEmpty p { margin: 0 0 18px; max-width: 560px; color: var(--inkSoft); font-size: 15px; line-height: 1.65; }
+.jobEmptyActions { display: flex; align-items: center; flex-wrap: wrap; gap: 14px 22px; }
+.page .jobPromises { flex-direction: row; flex-wrap: wrap; gap: 10px 24px; margin: 22px 0 0; }
+.jobPromises li { font-size: 14px; color: var(--inkSoft); }
+
+@media (max-width: 720px) {
+  .jumpNav .wrap { padding-top: 10px; padding-bottom: 10px; }
+  .jobCard { flex-direction: column; align-items: stretch; gap: 16px; padding: 18px; }
+  .jobCard > .btn { justify-content: center; }
+  .jobEmpty { flex-direction: column; gap: 14px; padding: 22px 20px; }
+  .jobEmptyIcon { width: 44px; height: 44px; }
+  .page .jobEmpty h3 { font-size: 19px; }
+  .jobEmptyActions { flex-direction: column; align-items: stretch; }
+  .jobEmptyActions .btn { justify-content: center; }
+  .page .jobEmptyActions a.workforceLink { justify-content: center; }
+  .page .jobPromises { flex-direction: column; }
+  /* Career fields: a compact two-column grid on phones. */
+  .fieldGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .fieldCard { padding: 16px; border-radius: 16px; }
+}
+@media (max-width: 360px) {
+  .fieldGrid { grid-template-columns: 1fr; }
+}
+@media (max-width: 720px) {
+  .fieldIcon { width: 38px; height: 38px; margin-bottom: 6px; border-radius: 11px; }
+  .fieldCard b { font-size: 16px; }
+  .fieldCard small { font-size: 13px; line-height: 1.45; }
 }
