@@ -105,7 +105,7 @@ export default function HomePage() {
                 </li>
               ))}
             </ul>
-            <Link to="/about" className={styles.workforceLink}>
+            <Link to="/about" className={`${styles.workforceLink} ${styles.moreLink}`}>
               More about Avenyra Global <ArrowRightIcon />
             </Link>
           </Reveal>
@@ -245,7 +245,7 @@ export default function HomePage() {
               </Link>
             </div>
           </Reveal>
-          <Reveal className={styles.collage}>
+          <Reveal className={`${styles.collage} ${styles.phoneHide}`}>
             <Photo src="/images/cafe-paperwork.jpg" className={styles.collageA} sizes="(max-width: 980px) 50vw, 320px" alt="A professional reviewing paperwork at a table" />
             <Photo src="/images/phone-smile.jpg" className={styles.collageB} sizes="(max-width: 980px) 50vw, 320px" alt="A young professional smiling at her phone" />
             <Photo src="/images/remote-work.jpg" className={styles.collageC} sizes="(max-width: 980px) 50vw, 320px" alt="A professional smiling at her laptop" />

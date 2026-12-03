@@ -1584,3 +1584,25 @@
   .page .heroCtasRow { gap: 8px; }
   .page .heroCtasRow a.btn { padding: 11px 6px; font-size: 14px; gap: 4px; }
 }
+
+/* ---------- Home on phones: fewer decorative photos, less scrolling ---------- */
+@media (max-width: 720px) {
+  /* Decorative photos that repeat what the text beside them says. */
+  .phoneHide, .workforceInset { display: none; }
+  /* Why Avenyra: keep the team photo and its message; the small photo and
+     "One partner" card repeat the list beside them. */
+  .mosaic { grid-template-columns: minmax(0, 1fr); grid-template-rows: 240px; }
+  .mosaicMain { grid-column: auto; }
+  .mosaicTile:not(.mosaicMain) { display: none; }
+  .careersSplit { gap: 0; }
+
+  /* "More about Avenyra Global": a full-width tappable bar under the principles card. */
+  .page a.moreLink {
+    display: flex; justify-content: space-between; width: 100%; min-height: 50px; padding: 13px 18px;
+    border-radius: 14px; background: rgba(113, 73, 204, .09); border: 1px solid rgba(113, 73, 204, .18);
+    font-size: 15px; color: var(--periwinkle);
+  }
+  .page a.moreLink:hover, .page a.moreLink:focus-visible { gap: 8px; background: rgba(113, 73, 204, .14); }
+  .moreLink svg { flex: none; transition: transform .2s ease; }
+  .page a.moreLink:hover svg { transform: translateX(3px); }
+}
