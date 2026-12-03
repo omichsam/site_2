@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import styles from '../styles/site.module.css'
 import { CONTACT, enquiryTypes } from '../content/company'
@@ -44,29 +44,81 @@ const FORMS: Record<'enquiry' | 'cv', { subject: (data: FormData) => string; fie
   },
 }
 
-// Enquiry and CV forms. With no backend yet, both open a pre-filled email
-// draft addressed to Avenyra Global.
+// Enquiry and CV forms. The Contact form posts to the Avenyra CRM (crm/) when
+// VITE_CRM_API is set: the enquiry is saved, the team is emailed and the visitor
+// gets a confirmation with a reference. Otherwise, and for the CV form, the
+// form opens a pre-filled email draft addressed to Avenyra Global.
+const CRM_API = (import.meta.env.VITE_CRM_API ?? '').replace(/\/$/, '')
+const TURNSTILE_SITEKEY = import.meta.env.VITE_TURNSTILE_SITEKEY ?? ''
+
+type Sent = { state: 'idle' } | { state: 'sending' } | { state: 'sent'; ref: string } | { state: 'error'; message: string; mailto: string }
 export default function EnquiryForm({ kind = 'enquiry', defaultType, defaultSolution }: { kind?: 'enquiry' | 'cv'; defaultType?: string; defaultSolution?: string }) {
   const defaults: Record<string, string | undefined> = { enquiryType: defaultType, solution: defaultSolution }
   const config = FORMS[kind]
   const [mailto, setMailto] = useState<string | null>(null)
+  const [sent, setSent] = useState<Sent>({ state: 'idle' })
+  const useCrm = kind === 'enquiry' && !!CRM_API
 
-  function onSubmit(event: FormEvent<HTMLFormElement>) {
+  // Cloudflare Turnstile spam check, only when the CRM and a site key are configured.
+  useEffect(() => {
+    if (!useCrm || !TURNSTILE_SITEKEY || document.querySelector('script[data-turnstile]')) return
+    const script = document.createElement('script')
+    script.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js'
+    script.async = true
+    script.dataset.turnstile = ''
+    document.head.append(script)
+  }, [useCrm])
+
+  async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    const data = new FormData(event.currentTarget)
+    const form = event.currentTarget
+    const data = new FormData(form)
     const body = config.fields.map((f) => `${f.label}: ${data.get(f.name) || 'Not provided'}`).join('\n')
     const link = `mailto:${CONTACT.email}?subject=${encodeURIComponent(config.subject(data))}&body=${encodeURIComponent(body)}`
-    setMailto(link)
     // Count the submission. Only the chosen category is recorded, never personal details.
     const detail = kind === 'cv'
       ? String(data.get('category') || 'No field chosen')
       : [data.get('enquiryType'), data.get('solution')].filter(Boolean).join(' · ') || 'No type chosen'
-    trackEvent(kind === 'cv' ? 'form-cv-submitted' : 'form-enquiry-submitted', detail)
-    window.location.href = link
+
+    if (!useCrm) {
+      setMailto(link)
+      trackEvent(kind === 'cv' ? 'form-cv-submitted' : 'form-enquiry-submitted', detail)
+      window.location.href = link
+      return
+    }
+
+    setSent({ state: 'sending' })
+    try {
+      const payload: Record<string, unknown> = Object.fromEntries(config.fields.map((f) => [f.name, String(data.get(f.name) ?? '')]))
+      payload.consent = true
+      payload.website = String(data.get('website') ?? '')
+      payload.turnstile = String(data.get('cf-turnstile-response') ?? '')
+      payload.page = window.location.pathname + window.location.search
+      const res = await fetch(`${CRM_API}/api/enquiries`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload) })
+      const result = (await res.json().catch(() => ({}))) as { ok?: boolean; ref?: string; error?: string }
+      if (!res.ok || !result.ok || !result.ref) throw new Error(result.error || 'The enquiry could not be sent.')
+      setSent({ state: 'sent', ref: result.ref })
+      trackEvent('form-enquiry-submitted', detail)
+      form.reset()
+    } catch (err) {
+      setSent({ state: 'error', message: err instanceof Error ? err.message : 'The enquiry could not be sent.', mailto: link })
+    }
   }
 
   return (
     <form className={styles.form} onSubmit={onSubmit}>
+      {sent.state === 'sent' && (
+        <div className={styles.formNotice} role="status">
+          <strong>Thank you. Your enquiry has been sent.</strong>
+          <span>Your reference is <b>{sent.ref}</b>. We have emailed you a confirmation and will reply within one working day.</span>
+        </div>
+      )}
+      {sent.state === 'error' && (
+        <div className={`${styles.formNotice} ${styles.formNoticeError}`} role="alert">
+          <strong>{sent.message}</strong>
+          <span>You can try again, or <a href={sent.mailto}>send it by email instead</a>.</span>
+        </div>
+      )}
       {mailto && (
         <div className={styles.formNotice} role="status">
           <strong>Almost done. Please send the email draft.</strong>
@@ -91,6 +143,13 @@ export default function EnquiryForm({ kind = 'enquiry', defaultType, defaultSolu
           </label>
         ))}
       </div>
+      {useCrm && (
+        // Left empty by people; bots that fill every field are ignored.
+        <label className={styles.visuallyHidden} aria-hidden="true">
+          Leave this empty <input name="website" tabIndex={-1} autoComplete="off" />
+        </label>
+      )}
+      {useCrm && TURNSTILE_SITEKEY && <div className="cf-turnstile" data-sitekey={TURNSTILE_SITEKEY} />}
       <label className={styles.consentField}>
         <input type="checkbox" required />
         <span>
@@ -98,8 +157,12 @@ export default function EnquiryForm({ kind = 'enquiry', defaultType, defaultSolu
           <Link to="/privacy">Privacy Policy</Link>.
         </span>
       </label>
-      <button type="submit" className={`${styles.btn} ${styles.btnPrimary}`}>{config.button}</button>
-      <p className={styles.formFootnote}>{config.note}</p>
+      <button type="submit" className={`${styles.btn} ${styles.btnPrimary}`} disabled={sent.state === 'sending'}>
+        {useCrm ? (sent.state === 'sending' ? 'Sending…' : 'Send enquiry') : config.button}
+      </button>
+      <p className={styles.formFootnote}>
+        {useCrm ? 'Your enquiry goes straight to our team. You will receive a confirmation email with your reference.' : config.note}
+      </p>
     </form>
   )
 }

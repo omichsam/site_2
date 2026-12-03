@@ -1,0 +1,47 @@
+# Avenyra Global CRM: one Cloudflare Worker (free plan) that
+#  - receives Contact form enquiries from the website   POST /api/enquiries
+#  - serves the CRM dashboard                          /  (public/)
+#  - receives visitors' email replies                  email() via Cloudflare Email Routing
+#  - sends a daily digest of enquiries needing action  scheduled() via the cron below
+# Setup and deployment: see README.md.
+name = "avenyra-crm"
+main = "src/index.ts"
+compatibility_date = "2025-11-01"
+compatibility_flags = ["nodejs_compat"]
+
+[assets]
+directory = "./public"
+binding = "ASSETS"
+# API routes reach the Worker; everything else is the dashboard.
+run_worker_first = ["/api/*"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "avenyra-crm"
+# Replace with the id printed by `npx wrangler d1 create avenyra-crm`.
+database_id = "00000000-0000-0000-0000-000000000000"
+migrations_dir = "migrations"
+
+[triggers]
+# 05:00 UTC = 08:00 in Nairobi, every day.
+crons = ["0 5 * * *"]
+
+[vars]
+# Where the website lives (allowed to post the Contact form). Comma-separate several.
+SITE_ORIGIN = "https://avenyraglobal.com,https://www.avenyraglobal.com,https://omichsam.github.io"
+# Public address of this dashboard, used in links inside emails.
+CRM_URL = "https://crm.avenyraglobal.com"
+# Sender shown on every email. The domain must be verified with the mail provider.
+MAIL_FROM = "Avenyra Global <hello@avenyraglobal.com>"
+# Replies go to reply+<token>@REPLY_DOMAIN and come back into the CRM thread.
+# A subdomain, so any mailbox already on avenyraglobal.com is not affected.
+REPLY_DOMAIN = "reply.avenyraglobal.com"
+# Who gets new-enquiry and new-reply alerts, and the daily digest. Comma-separate several.
+TEAM_EMAIL = "info@avenyraglobal.com"
+# "resend" or "brevo" in production; "log" only records emails in the CRM (local testing).
+MAIL_PROVIDER = "resend"
+# Secrets (set with `npx wrangler secret put NAME`, never in this file):
+#   ADMIN_PASSWORD   password for the dashboard
+#   SESSION_SECRET   any long random string, signs the login cookie
+#   RESEND_API_KEY   or BREVO_API_KEY, matching MAIL_PROVIDER
+#   TURNSTILE_SECRET optional: Cloudflare Turnstile spam check for the form

@@ -25,6 +25,8 @@ Each release is also named after a place in Kenya, in alphabetical order (see [d
 - Section labels are marked with a small orange dot instead of a short line, and the home page label reads "Human Capital · Workforce · Technology Advisory · Kenya".
 
 ### Added
+- Avenyra CRM (`crm/`), a free Cloudflare Worker for the Contact form. Each enquiry is saved with a reference (AVG-1042), the visitor gets a confirmation email and the team an alert. The team answers from the dashboard or by replying to the alert in their own mailbox; the visitor's replies come back into the same thread. Statuses, owners, follow-up dates, internal notes, a daily digest and CSV export. Setup in `crm/README.md`.
+- The Contact form sends to the CRM when the site is built with `VITE_CRM_API`, showing the reference on the page; until then it keeps opening an email draft. The privacy policy describes how enquiries are stored.
 - Search and AI visibility: `llms.txt`, a plain summary of the services, industries, careers and insights for AI assistants; a robots file that names the main search and AI crawlers as welcome; and sitemap dates that follow each article's own date.
 - Structured data for the About, Industries, Careers and Insights pages; vacancies are marked up as job postings for Google's job search; services, articles and the website point to one organisation record with its contact details and service catalogue.
 

@@ -1,0 +1,83 @@
+export interface Env {
+  DB: D1Database
+  ASSETS: Fetcher
+  SITE_ORIGIN: string
+  CRM_URL: string
+  MAIL_FROM: string
+  REPLY_DOMAIN: string
+  TEAM_EMAIL: string
+  MAIL_PROVIDER: 'resend' | 'brevo' | 'log'
+  ADMIN_PASSWORD?: string
+  SESSION_SECRET?: string
+  RESEND_API_KEY?: string
+  BREVO_API_KEY?: string
+  TURNSTILE_SECRET?: string
+}
+
+export const STATUSES = ['new', 'contacted', 'in_progress', 'won', 'lost', 'closed'] as const
+export type Status = (typeof STATUSES)[number]
+export const STATUS_LABEL: Record<Status, string> = {
+  new: 'New',
+  contacted: 'Contacted',
+  in_progress: 'In progress',
+  won: 'Won',
+  lost: 'Lost',
+  closed: 'Closed',
+}
+/** Statuses that need no further action. */
+export const DONE: Status[] = ['won', 'lost', 'closed']
+
+export const nowIso = () => new Date().toISOString()
+
+export function json(data: unknown, status = 200, headers: HeadersInit = {}) {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...headers },
+  })
+}
+
+export const fail = (message: string, status = 400, headers: HeadersInit = {}) => json({ ok: false, error: message }, status, headers)
+
+export function randomHex(bytes = 16) {
+  const a = crypto.getRandomValues(new Uint8Array(bytes))
+  return [...a].map((b) => b.toString(16).padStart(2, '0')).join('')
+}
+
+export const list = (value: string | undefined) => (value ?? '').split(',').map((s) => s.trim()).filter(Boolean)
+
+/** Text from a form field: trimmed, single line unless multiline, cut to max length. */
+export function clean(value: unknown, max: number, multiline = false) {
+  if (typeof value !== 'string') return ''
+  let s = value.replace(/\u0000/g, '').trim()
+  if (!multiline) s = s.replace(/[\r\n\t]+/g, ' ')
+  return s.slice(0, max)
+}
+
+export const isEmail = (s: string) => s.length <= 254 && /^[^\s@<>()",;:]+@[^\s@<>()",;:]+\.[^\s@<>()",;:]{2,}$/.test(s)
+
+/** "Name <a@b.c>" → { name, email } */
+export function parseAddress(value: string) {
+  const m = value.match(/^\s*(.*?)\s*<([^>]+)>\s*$/)
+  return m ? { name: m[1].replace(/^"|"$/g, ''), email: m[2].trim() } : { name: '', email: value.trim() }
+}
+
+export function escapeHtml(s: string) {
+  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;')
+}
+
+export const replyAddress = (env: Env, token: string) => `reply+${token}@${env.REPLY_DOMAIN}`
+
+/** Fixed-window counter in D1. Returns true when the caller is over the limit. */
+export async function overLimit(env: Env, key: string, max: number, windowSeconds: number) {
+  const now = Math.floor(Date.now() / 1000)
+  const row = await env.DB.prepare('SELECT window_start, count FROM rate_limits WHERE key = ?').bind(key).first<{ window_start: number; count: number }>()
+  if (!row || now - row.window_start >= windowSeconds) {
+    await env.DB.prepare('INSERT INTO rate_limits (key, window_start, count) VALUES (?, ?, 1) ON CONFLICT(key) DO UPDATE SET window_start = excluded.window_start, count = 1').bind(key, now).run()
+    return false
+  }
+  if (row.count >= max) return true
+  await env.DB.prepare('UPDATE rate_limits SET count = count + 1 WHERE key = ?').bind(key).run()
+  return false
+}
+
+export const clientIp = (req: Request) => req.headers.get('cf-connecting-ip') ?? 'local'

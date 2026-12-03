@@ -1,0 +1,7 @@
+# Copy to .dev.vars for local testing (npm run dev). Never commit .dev.vars.
+ADMIN_PASSWORD=choose-a-local-password
+SESSION_SECRET=any-long-random-string-at-least-16-chars
+MAIL_PROVIDER=log
+SITE_ORIGIN=http://localhost:5180
+CRM_URL=http://localhost:8787
+TEAM_EMAIL=info@avenyraglobal.com
