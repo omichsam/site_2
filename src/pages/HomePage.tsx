@@ -12,6 +12,11 @@ import { longDate } from '../lib/format'
 import Photo from '../components/Photo'
 import IndustrySlides from '../components/IndustrySlides'
 
+// The last two words of the headline ("in Kenya.") carry the accent on phones.
+const HEADLINE_WORDS = company.headline.split(' ')
+const HEADLINE_LEAD = HEADLINE_WORDS.slice(0, -2).join(' ')
+const HEADLINE_ACCENT = HEADLINE_WORDS.slice(-2).join(' ')
+
 const PRINCIPLE_ICONS = [<TeamIcon key="t" />, <CompassIcon key="c" />, <CheckIcon key="k" />]
 
 export default function HomePage() {
@@ -23,7 +28,10 @@ export default function HomePage() {
         <div className={`${styles.wrap} ${styles.heroGrid}`}>
           <div>
             <div className={styles.eyebrow}>{company.eyebrow}</div>
-            <h1>{company.headline}</h1>
+            <h1>
+              {HEADLINE_LEAD}{' '}
+              <span className={styles.heroAccent}>{HEADLINE_ACCENT}</span>
+            </h1>
             <p className={styles.lede}>{company.hero}</p>
             <div className={`${styles.heroCtas} ${styles.heroCtasRow}`}>
               <Link to="/contact?enquiry=consultation" className={`${styles.btn} ${styles.btnPrimary}`}>
@@ -60,7 +68,7 @@ export default function HomePage() {
       </div>
 
       {/* ================= BETTER WORKPLACES ================= */}
-      <section className={styles.section} style={{ paddingTop: 88 }}>
+      <section className={`${styles.section} ${styles.workforceSection}`}>
         <div className={`${styles.wrap} ${styles.workforceSplit}`}>
           <Reveal className={styles.workforceMedia}>
             <div className={styles.workforcePhoto}>

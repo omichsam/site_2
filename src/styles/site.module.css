@@ -1502,3 +1502,85 @@
   .page .whyItem h3 { margin: 0; font-size: 16.5px; line-height: 1.25; }
   .whyItem p { grid-column: 1 / -1; font-size: 14px; line-height: 1.55; }
 }
+
+/* ---------- Home hero on phones: a lighter, more modern treatment ---------- */
+.workforceSection { padding-top: 88px; }
+@media (max-width: 720px) {
+  .hero {
+    padding-top: 34px;
+    background:
+      radial-gradient(circle at 92% 6%, rgba(223, 110, 40, .16), transparent 42%),
+      radial-gradient(circle at 0% 58%, rgba(113, 73, 204, .14), transparent 48%),
+      var(--offwhite);
+  }
+  /* A faint dot grid that fades out towards the bottom. */
+  .hero::before {
+    content: ""; position: absolute; inset: 0; z-index: 0; pointer-events: none;
+    background-image: radial-gradient(rgba(39, 30, 96, .11) 1px, transparent 1.2px);
+    background-size: 18px 18px;
+    -webkit-mask-image: linear-gradient(180deg, #000, transparent 55%);
+    mask-image: linear-gradient(180deg, #000, transparent 55%);
+  }
+  .hero .eyebrow { font-size: 11.5px; letter-spacing: .12em; margin-bottom: 14px; }
+  .page .hero h1 { font-size: clamp(31px, 8.6vw, 38px); line-height: 1.1; letter-spacing: -.015em; }
+  .heroAccent {
+    background: linear-gradient(90deg, var(--orangeText), var(--periwinkle));
+    -webkit-background-clip: text; background-clip: text;
+    -webkit-text-fill-color: transparent; color: var(--orangeText);
+  }
+  .hero .lede { font-size: 15.5px; line-height: 1.6; margin: 14px 0 22px; }
+  .heroPeople {
+    margin-top: 18px; padding: 8px 14px 8px 8px; gap: 12px; width: fit-content; max-width: 100%;
+    border: 1px solid var(--line); border-radius: 999px;
+    background: rgba(255, 255, 255, .7); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+    font-size: 13px; line-height: 1.4;
+  }
+  .heroPeopleIcon { width: 34px; height: 34px; border-radius: 999px; }
+  .heroPeople .brWide { display: none; }
+
+  /* ---------- Who We Are on phones: shorter photo, one grouped card for the principles ---------- */
+  .workforceSection { padding-top: 48px; }
+  .workforceSplit { gap: 34px; }
+  .workforcePhoto { aspect-ratio: 16 / 11; }
+  .page .workforceText h2 { font-size: 26px; line-height: 1.2; margin-bottom: 12px; }
+  .workforceLede { font-size: 15px; line-height: 1.6; margin-bottom: 20px; }
+  .workforceList {
+    gap: 0; margin-bottom: 20px; overflow: hidden;
+    border: 1px solid var(--line); border-radius: 18px; background: var(--white);
+    box-shadow: 0 18px 36px -28px rgba(39, 30, 96, .4);
+  }
+  .workforceList li {
+    display: grid; grid-template-columns: 34px minmax(0, 1fr); align-items: center; column-gap: 12px; row-gap: 6px;
+    padding: 14px 16px; border: 0; border-radius: 0; background: none;
+  }
+  .workforceList li + li { border-top: 1px solid var(--line); }
+  .workforceList li:hover { transform: none; box-shadow: none; }
+  .workforceList li > span:last-child { display: contents; }
+  .workforceListIcon { width: 34px; height: 34px; border-radius: 10px; }
+  .workforceList b { margin: 0; font-size: 16px; }
+  .workforceList li > span:last-child > span { grid-column: 1 / -1; font-size: 14px; line-height: 1.55; }
+}
+@media (max-width: 360px) {
+  .page .hero .heroCtasRow { gap: 8px; }
+  .page .hero .heroCtasRow .btn { padding: 12px 8px; font-size: 14px; gap: 5px; }
+}
+
+/* ---------- Buttons: clearer labels, same brand orange ---------- */
+/* Link buttons only: form buttons (contact, CV) keep their own look.
+   Flat signal orange with white, bold type; a slightly lower button. */
+.page a.btn { font-weight: 700; font-size: 16px; letter-spacing: -.005em; padding: 12px 22px; border-radius: 11px; }
+.page .heroCtas { gap: 12px; }
+.page a.btnPrimary { color: var(--white); background: var(--orange); text-shadow: 0 1px 1px rgba(54, 17, 92, .18); }
+.page a.btnPrimary:hover { color: var(--white); background: var(--nightPurple); text-shadow: none; }
+.page a.btnGhost { color: var(--indigo); background: var(--white); border: 1.5px solid rgba(39, 30, 96, .22); }
+.page a.btnGhost:hover { border-color: var(--indigo); }
+@media (max-width: 720px) {
+  .page .heroCtasRow .btn { min-height: 46px; padding-top: 11px; padding-bottom: 11px; }
+}
+@media (max-width: 540px) {
+  .page .heroCtasRow .btn { font-size: 15.5px; }
+}
+@media (max-width: 360px) {
+  .page .heroCtasRow { gap: 8px; }
+  .page .heroCtasRow a.btn { padding: 11px 6px; font-size: 14px; gap: 4px; }
+}

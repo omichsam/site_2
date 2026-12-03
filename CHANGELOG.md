@@ -15,6 +15,8 @@ Each release is also named after a place in Kenya, in alphabetical order (see [d
 - On phones the home page shows the latest insight as a full card and the next two as compact rows.
 - The careers buttons on the home page and the Careers page stay side by side. On phones they read "View Jobs" and "Submit CV", and "Submit CV" and "Opportunities". Paired buttons on phones are equal widths.
 - On phones How We Work shows its four stages as a compact two-by-two grid, and the Why Avenyra Global list puts each number beside its title with the text full width below, so both sections take far less scrolling.
+- On phones the home hero has a lighter look: soft orange and purple glows with a faint dot grid, "in Kenya." in an orange-to-purple gradient, and the "Serving businesses, institutions, NGOs and people seeking work" line in a frosted pill. Who We Are has a shorter photo, and its three principles sit in one grouped card.
+- Link buttons have bold labels. Orange buttons use white text on the same flat brand orange, and outline buttons have a white fill and a clearer border. Form buttons are unchanged.
 - Section labels are marked with a small orange diamond instead of a short line, and the home page label reads "Human Capital · Workforce · Technology Advisory · Kenya".
 
 ### Fixed
