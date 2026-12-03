@@ -1606,3 +1606,20 @@
   .moreLink svg { flex: none; transition: transform .2s ease; }
   .page a.moreLink:hover svg { transform: translateX(3px); }
 }
+
+/* ---------- Tagline strip on phones: the four areas as a tidy 2 x 2 set of chips ---------- */
+@media (max-width: 720px) {
+  .strip { padding: 18px 0; background: linear-gradient(180deg, var(--white), var(--offwhite)); }
+  .strip .wrap { flex-direction: column; gap: 12px; }
+  .stripLabel { font-size: 11.5px; letter-spacing: .16em; color: var(--orangeText); }
+  .stripItems { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; width: 100%; }
+  .stripItems span + span::before { content: none; }
+  .stripItems span {
+    display: flex; align-items: center; justify-content: center; min-height: 40px; padding: 8px 10px;
+    border-radius: 12px; background: var(--white); border: 1px solid var(--line);
+    font-size: 14px; line-height: 1.2; text-align: center; opacity: 1;
+  }
+}
+@media (max-width: 360px) {
+  .stripItems span { font-size: 13px; padding: 8px 6px; }
+}
