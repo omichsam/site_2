@@ -10,6 +10,8 @@ export {
   canonicalUrl,
   fullTitle,
   getPageMeta,
+  lastModified,
+  llmsTxt,
   ogImageSpecs,
   ogImageUrl,
   PRERENDER_ROUTES,

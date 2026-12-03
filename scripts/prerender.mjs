@@ -15,7 +15,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const dist = path.join(root, 'dist')
 const server = await import(pathToFileURL(path.join(root, 'dist-server', 'entry-server.js')).href)
-const { render, PRERENDER_ROUTES, getPageMeta, structuredData, fullTitle, canonicalUrl, ogImageUrl, SITE_URL } = server
+const { render, PRERENDER_ROUTES, getPageMeta, structuredData, fullTitle, canonicalUrl, ogImageUrl, SITE_URL, lastModified, llmsTxt } = server
 
 const template = await fs.readFile(path.join(dist, 'index.html'), 'utf8')
 const ROOT_DIV = '<div id="root"></div>'
@@ -72,7 +72,14 @@ for (const pathname of PRERENDER_ROUTES) {
 await writePage('/__not-found__', path.join(dist, '404.html'))
 
 const today = new Date().toISOString().slice(0, 10)
-const urls = PRERENDER_ROUTES.map((p) => `  <url><loc>${canonicalUrl(p)}</loc><lastmod>${today}</lastmod></url>`).join('\n')
+const urls = PRERENDER_ROUTES.map((p) => `  <url><loc>${canonicalUrl(p)}</loc><lastmod>${lastModified(p, today)}</lastmod></url>`).join('\n')
 await fs.writeFile(path.join(dist, 'sitemap.xml'), `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls}\n</urlset>\n`)
-await fs.writeFile(path.join(dist, 'robots.txt'), `User-agent: *\nAllow: /\n\nSitemap: ${SITE_URL}/sitemap.xml\n`)
+// Search engines and AI assistants are all welcome; named so their owners see it explicitly.
+const crawlers = ['Googlebot', 'Bingbot', 'GPTBot', 'OAI-SearchBot', 'ChatGPT-User', 'ClaudeBot', 'Claude-SearchBot', 'PerplexityBot', 'Google-Extended', 'Applebot-Extended']
+await fs.writeFile(
+  path.join(dist, 'robots.txt'),
+  `User-agent: *\nAllow: /\n\n${crawlers.map((c) => `User-agent: ${c}\nAllow: /`).join('\n\n')}\n\nSitemap: ${SITE_URL}/sitemap.xml\n`,
+)
+// A plain summary of the site for AI assistants (llmstxt.org).
+await fs.writeFile(path.join(dist, 'llms.txt'), llmsTxt())
 console.log(`sitemap.xml: ${PRERENDER_ROUTES.length} URLs on ${SITE_URL}`)

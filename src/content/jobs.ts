@@ -9,6 +9,7 @@
 //   field: 'Finance & Payroll',
 //   location: 'Nairobi',
 //   employmentType: 'Permanent',
+//   datePosted: '2026-12-10',
 //   closingDate: '2027-01-31',
 //   summary: 'Run the monthly payroll for a 120-person manufacturer, from inputs to statutory returns.',
 // },
@@ -20,6 +21,8 @@ export type Job = {
   field: string
   location: string
   employmentType: string
+  /** ISO date (YYYY-MM-DD) the vacancy was published. */
+  datePosted: string
   /** ISO date (YYYY-MM-DD). */
   closingDate: string
   summary: string

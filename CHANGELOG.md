@@ -24,7 +24,12 @@ Each release is also named after a place in Kenya, in alphabetical order (see [d
 - On phones the "People. Potential. Progress." strip shows its four areas as a two-by-two set of chips instead of a dotted line that wrapped unevenly.
 - Section labels are marked with a small orange dot instead of a short line, and the home page label reads "Human Capital · Workforce · Technology Advisory · Kenya".
 
+### Added
+- Search and AI visibility: `llms.txt`, a plain summary of the services, industries, careers and insights for AI assistants; a robots file that names the main search and AI crawlers as welcome; and sitemap dates that follow each article's own date.
+- Structured data for the About, Industries, Careers and Insights pages; vacancies are marked up as job postings for Google's job search; services, articles and the website point to one organisation record with its contact details and service catalogue.
+
 ### Fixed
+- Long article titles no longer get cut off in search results (the site name is left off when a title would pass 60 characters), and the Terms and "page not found" descriptions are full sentences.
 - The header stays at the top of the screen while scrolling, as intended. A page-wide overflow setting had been stopping it from sticking.
 - Industry descriptions are no longer cut off when they appear on hover, and the "One partner" card beside the team photo grows to fit its text on small phones.
 - The home page services section is shorter: the photo panel fits four pillars instead of eight services, the heading sits on two lines beside its introduction, and the label and link over the photo are easier to read.
