@@ -68,12 +68,15 @@
   margin-bottom: 18px;
 }
 /* A short rule leads each section label, level with the first line when the label wraps. */
+/* A small diamond marks each label, level with its first line. */
 .eyebrow::before {
   content: "";
-  width: 22px;
-  height: 1.5px;
-  margin-top: calc(.8em - .75px);
+  width: 7px;
+  height: 7px;
+  margin: calc(.8em - 3.5px) 2px 0;
+  border-radius: 1.5px;
   background: var(--orange);
+  transform: rotate(45deg);
   display: inline-block;
   flex-shrink: 0;
 }
@@ -1333,17 +1336,20 @@
 /* People photos in tiles and thumbnails: frame a little above centre so faces stay in view. */
 .industryTile img, .industryPhoto img, .sectorThumb img, .sectorJumpItem img, .audienceMedia img, .miniCard img { object-position: center 28%; }
 
-/* ---------- Hero buttons: one row at every width (HomePage.tsx) ---------- */
+/* ---------- Button pairs: one row at every width (.heroCtasRow) ---------- */
+/* Used by the home hero, the home careers block and the Careers page hero.
+   Each button has a long and a short label. */
 .labelShort { display: none; }
 @media (max-width: 720px) {
-  /* Beats the small-phone rule above that stacks them in a column. */
-  .page .heroCtas { flex-direction: row; flex-wrap: nowrap; align-items: stretch; gap: 10px; }
-  .page .heroCtas .btn { flex: 1 1 auto; min-width: 0; min-height: 48px; justify-content: center; padding: 13px 14px; white-space: nowrap; }
+  /* Beats the small-phone rule above that stacks .heroCtas in a column.
+     Equal widths, so the pair reads as one balanced row. */
+  .page .heroCtasRow { flex-direction: row; flex-wrap: nowrap; align-items: stretch; gap: 10px; }
+  .page .heroCtasRow .btn { flex: 1 1 0; min-width: 0; min-height: 50px; justify-content: center; padding: 13px 14px; white-space: nowrap; }
 }
 @media (max-width: 540px) {
-  .labelLong { display: none; }
-  .labelShort { display: inline; }
-  .page .heroCtas .btn { gap: 6px; padding: 13px 10px; font-size: 15px; }
+  .heroCtasRow .labelLong { display: none; }
+  .heroCtasRow .labelShort { display: inline; }
+  .page .heroCtasRow .btn { gap: 6px; padding: 13px 10px; font-size: 15px; }
 }
 
 /* ---------- Services: swipeable on tablets and phones (ServicesTabs.tsx) ---------- */
@@ -1391,10 +1397,75 @@
   .footCol :global(.m-collapse-body) ul { margin-bottom: 6px; }
 }
 
-/* Small laptops: the hero splits into two columns and the text column is too
-   narrow for both full labels, so use the short ones to keep one row. */
+/* Small laptops: the hero and careers blocks split into two columns and the
+   text column is too narrow for both full labels, so use the short ones. */
 @media (min-width: 981px) and (max-width: 1160px) {
-  .heroCtas { flex-wrap: nowrap; }
-  .labelLong { display: none; }
-  .labelShort { display: inline; }
+  .heroCtasRow { flex-wrap: nowrap; }
+  .heroCtasRow .labelLong { display: none; }
+  .heroCtasRow .labelShort { display: inline; }
 }
+
+/* ---------- Industries: grid on desktop, slideshow on tablets and phones (IndustrySlides.tsx) ---------- */
+/* Desktop hover reveal: room for the longest description. */
+.industryTile:hover small, .industryTile:focus-visible small { max-height: 160px; }
+.slideControls { display: none; }
+@media (max-width: 980px) {
+  .industryTiles {
+    display: flex; gap: 14px; overflow-x: auto; overscroll-behavior-x: contain;
+    scroll-snap-type: x mandatory; scrollbar-width: none;
+    margin: 0 -32px; padding: 4px 32px 8px; scroll-padding: 0 32px;
+  }
+  .industryTiles::-webkit-scrollbar { display: none; }
+  .industryTiles > div { flex: 0 0 min(46%, 380px); scroll-snap-align: start; }
+  /* Tiles grow with their text (no hover on touch screens, so it always shows). */
+  .page a.industryTile { display: flex; flex-direction: column; justify-content: flex-end; min-height: 360px; }
+  .industryTileBody { position: relative; padding: 140px 22px 22px; }
+  .industryTileBody small, .industryTile:hover small { max-height: none; opacity: 1; margin-top: 8px; }
+  .industryTile::after { background: linear-gradient(180deg, rgba(29, 22, 80, .05) 20%, rgba(29, 22, 80, .9) 62%); }
+
+  .slideControls { display: flex; align-items: center; justify-content: center; gap: 14px; margin-top: 18px; }
+  .slideControls button {
+    display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; flex: none;
+    border: 1px solid var(--line); border-radius: 999px; background: var(--white); color: var(--indigo); cursor: pointer;
+    transition: background .2s ease, border-color .2s ease, color .2s ease;
+  }
+  .slideControls button:hover, .slideControls button:focus-visible { background: var(--indigo); border-color: var(--indigo); color: var(--white); outline: none; }
+  .slidePrev { transform: rotate(180deg); }
+  .slideDots { display: flex; align-items: center; gap: 6px; }
+  .slideDots span { width: 7px; height: 7px; border-radius: 999px; background: var(--softPeriwinkle); opacity: .6; transition: width .25s ease, background .25s ease, opacity .25s ease; }
+  .slideDots .slideDotActive { width: 22px; background: var(--orange); opacity: 1; }
+  .slideCount { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+}
+@media (max-width: 720px) {
+  .industryTiles { margin: 0 -20px; padding: 4px 20px 8px; scroll-padding: 0 20px; }
+  .industryTiles > div { flex-basis: 84%; }
+  .page a.industryTile { min-height: 340px; }
+}
+@media (max-width: 420px) {
+  .industryTiles { margin: 0 -16px; padding: 4px 16px 8px; scroll-padding: 0 16px; }
+  .industryTiles > div { flex-basis: 86%; }
+  .industryTileBody { padding: 120px 20px 20px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .slideDots span { transition: none; }
+}
+
+/* ---------- Mosaic: the small cards grow with their text on phones ---------- */
+@media (max-width: 720px) {
+  .mosaic { grid-template-rows: 300px minmax(150px, auto); }
+}
+
+/* ---------- Home insights on phones: one full card, then compact rows ---------- */
+@media (max-width: 720px) {
+  .articleGrid { gap: 12px; }
+  .page .articleCompact a.audienceLink { flex-direction: row; align-items: stretch; border-radius: 16px; }
+  .articleCompact .audienceMedia { flex: 0 0 104px; aspect-ratio: auto; min-height: 104px; }
+  .articleCompact .audienceMedia img { position: absolute; inset: 0; }
+  .articleCompact .audienceTag, .articleCompact .audienceBody p { display: none; }
+  .articleCompact .audienceBody { justify-content: center; padding: 14px 16px; }
+  .articleCompact .articleDate { margin-bottom: 4px; }
+  .page .articleCompact .audienceBody h3 { margin: 0 0 6px; font-size: 16.5px; line-height: 1.3; }
+  .articleCompact .audienceCta { margin-top: 0; font-size: 13.5px; }
+  .page .articleCompact a.audienceLink:hover { transform: none; }
+}
+.industrySlides { position: relative; }

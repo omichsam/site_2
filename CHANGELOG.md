@@ -11,8 +11,13 @@ Each release is also named after a place in Kenya, in alphabetical order (see [d
 - The two home page hero buttons stay side by side at every width. On phones and small laptops they read "Discuss Your Needs" and "Our Solutions".
 - On tablets and phones the home page services card can be swiped left or right to change pillar. A "2 / 4" counter with previous and next buttons sits in its corner, and the tab row above scrolls to keep the selected pillar in the middle.
 - On phones the footer's Services and Company lists fold under their headings. Get in Touch stays open.
+- On tablets and phones the home page industries are a slideshow: swipe through them or use the arrows, with dots showing where you are. Each slide shows its full description. Desktop keeps the photo grid.
+- On phones the home page shows the latest insight as a full card and the next two as compact rows.
+- The careers buttons on the home page and the Careers page stay side by side. On phones they read "View Jobs" and "Submit CV", and "Submit CV" and "Opportunities". Paired buttons on phones are equal widths.
+- Section labels are marked with a small orange diamond instead of a short line, and the home page label reads "Human Capital · Workforce · Technology Advisory · Kenya".
 
 ### Fixed
+- Industry descriptions are no longer cut off when they appear on hover, and the "One partner" card beside the team photo grows to fit its text on small phones.
 - The home page services section is shorter: the photo panel fits four pillars instead of eight services, the heading sits on two lines beside its introduction, and the label and link over the photo are easier to read.
 
 ## [1.5.0] "Fourteen Falls" - 2026-11-16

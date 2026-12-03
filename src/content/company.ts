@@ -1,7 +1,7 @@
 export const company = {
   name: "Avenyra Global",
   tagline: "People. Potential. Progress.",
-  eyebrow: "Human Capital · Workforce · Technology Advisory — Kenya",
+  eyebrow: "Human Capital · Workforce · Technology Advisory · Kenya",
   headline: "Build and manage high-performing teams in Kenya.",
   hero:
     "Avenyra helps Kenyan and international organizations recruit, support and manage Kenyan talent through recruitment, remote staffing, HR outsourcing, payroll coordination and partner-enabled EOR support.",

@@ -37,9 +37,15 @@ export default function CareersPage() {
         imageAlt="A smiling professional in an office"
         badge={{ icon: <TeamIcon />, title: 'Register your CV', detail: 'Stored privately, never published' }}
       >
-        <div className={styles.heroCtas}>
-          <a href="#submit-cv" className={`${styles.btn} ${styles.btnPrimary}`}>Submit Your CV</a>
-          <a href="#opportunities" className={`${styles.btn} ${styles.btnGhost}`}>Current Opportunities</a>
+        <div className={`${styles.heroCtas} ${styles.heroCtasRow}`}>
+          <a href="#submit-cv" className={`${styles.btn} ${styles.btnPrimary}`}>
+            <span className={styles.labelLong}>Submit Your CV</span>
+            <span className={styles.labelShort}>Submit CV</span>
+          </a>
+          <a href="#opportunities" className={`${styles.btn} ${styles.btnGhost}`}>
+            <span className={styles.labelLong}>Current Opportunities</span>
+            <span className={styles.labelShort}>Opportunities</span>
+          </a>
         </div>
       </PageHero>
 

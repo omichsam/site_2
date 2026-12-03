@@ -10,6 +10,7 @@ import { industries } from '../content/industries'
 import { articles } from '../content/insights'
 import { longDate } from '../lib/format'
 import Photo from '../components/Photo'
+import IndustrySlides from '../components/IndustrySlides'
 
 const PRINCIPLE_ICONS = [<TeamIcon key="t" />, <CompassIcon key="c" />, <CheckIcon key="k" />]
 
@@ -24,7 +25,7 @@ export default function HomePage() {
             <div className={styles.eyebrow}>{company.eyebrow}</div>
             <h1>{company.headline}</h1>
             <p className={styles.lede}>{company.hero}</p>
-            <div className={styles.heroCtas}>
+            <div className={`${styles.heroCtas} ${styles.heroCtasRow}`}>
               <Link to="/contact?enquiry=consultation" className={`${styles.btn} ${styles.btnPrimary}`}>
                 <span className={styles.labelLong}>Discuss Your Workforce Needs</span>
                 <span className={styles.labelShort}>Discuss Your Needs</span>
@@ -168,7 +169,7 @@ export default function HomePage() {
             </div>
             <p>Workforce support for the shifts, sites, projects and procedures each sector runs on.</p>
           </Reveal>
-          <div className={styles.industryTiles}>
+          <IndustrySlides>
             {industries.map((industry, i) => (
               <Reveal key={industry.slug} delay={(i % 4) * 90} className={[0, 3, 4, 7].includes(i) ? styles.industryTileWide : undefined}>
                 <Link to={`/industries#${industry.slug}`} className={styles.industryTile}>
@@ -181,7 +182,7 @@ export default function HomePage() {
                 </Link>
               </Reveal>
             ))}
-          </div>
+          </IndustrySlides>
         </div>
       </section>
 
@@ -224,9 +225,16 @@ export default function HomePage() {
               professionals. Register your CV and we will be in touch when a suitable role is approved for
               publication.
             </p>
-            <div className={styles.heroCtas}>
-              <Link to="/careers" className={`${styles.btn} ${styles.btnPrimary}`}>Explore Job Opportunities</Link>
-              <Link to="/careers#submit-cv" className={`${styles.btn} ${styles.btnGhost}`}>Submit Your CV <ArrowRightIcon /></Link>
+            <div className={`${styles.heroCtas} ${styles.heroCtasRow}`}>
+              <Link to="/careers" className={`${styles.btn} ${styles.btnPrimary}`}>
+                <span className={styles.labelLong}>Explore Job Opportunities</span>
+                <span className={styles.labelShort}>View Jobs</span>
+              </Link>
+              <Link to="/careers#submit-cv" className={`${styles.btn} ${styles.btnGhost}`}>
+                <span className={styles.labelLong}>Submit Your CV</span>
+                <span className={styles.labelShort}>Submit CV</span>
+                <ArrowRightIcon />
+              </Link>
             </div>
           </Reveal>
           <Reveal className={styles.collage}>
@@ -250,7 +258,7 @@ export default function HomePage() {
           </Reveal>
           <div className={styles.articleGrid}>
             {articles.slice(0, 3).map((article, i) => (
-              <Reveal key={article.slug} delay={i * 110} className={styles.audienceCard}>
+              <Reveal key={article.slug} delay={i * 110} className={`${styles.audienceCard} ${i > 0 ? styles.articleCompact : ''}`}>
                 <Link to={`/insights/${article.slug}`} className={styles.audienceLink}>
                   <div className={styles.audienceMedia}>
                     <Photo src={article.image} alt={article.imageAlt} sizes="(max-width: 720px) 100vw, 380px" />
