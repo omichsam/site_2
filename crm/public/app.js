@@ -51,6 +51,8 @@ const ICONS = {
   chart: 'M4 20V10M10 20V4M16 20v-7M22 20H2',
   gear: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z',
   rocket: 'M5 15c-1.5 1.3-2 5-2 5s3.7-.5 5-2c.7-.8.7-2.1-.1-2.9a2.2 2.2 0 0 0-2.9-.1zM12 15l-3-3a22 22 0 0 1 2-3.9A12.9 12.9 0 0 1 22 2c0 2.7-.8 7.5-6 11a22.4 22.4 0 0 1-4 2zM9 12H4s.6-3 2-4c1.6-1.1 5 0 5 0M12 15v5s3-.6 4-2c1.1-1.6 0-5 0-5',
+  briefcase: 'M4 8h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1zM9 8V6a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2M3 13h18',
+  sidebar: 'M4 4h16a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM9 4v16',
   users: 'M16 19v-1a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v1M9 10a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM22 19v-1a4 4 0 0 0-3-3.9M16 4.1a3 3 0 0 1 0 5.8',
 }
 function icon(name) {
@@ -293,13 +295,17 @@ async function start() {
   else renderLogin()
 }
 
+async function loadTeam() {
+  try { state.team = (await call('/api/team')).team } catch { state.team = [] }
+}
+
 async function loadSettings() {
   try { state.settings = await call('/api/settings') } catch { /* templates simply stay empty */ }
 }
 
 async function signedIn(user, message) {
   state.user = user
-  await loadSettings()
+  await Promise.all([loadSettings(), loadTeam(), loadJobs()])
   if (!state.provider) state.provider = (await call('/api/me').catch(() => ({}))).provider
   renderFrame()
   if (state.after) { const to = state.after; state.after = null; history.replaceState(null, '', to) }
@@ -316,9 +322,11 @@ function parseHash() {
   const params = new URLSearchParams(query)
   if (/^(AVG|CV)-\d+$/.test(path)) return { page: 'inbox', ref: path }
   if (path === 'inbox' || path === 'contact' || path === 'cvs') {
-    return { page: 'inbox', ref: null, form: path === 'contact' ? 'enquiry' : path === 'cvs' ? 'cv' : '', view: params.get('view'), type: params.get('type') }
+    return { page: 'inbox', ref: null, form: path === 'contact' ? 'enquiry' : path === 'cvs' ? 'cv' : '', view: params.get('view'), type: params.get('type'), owner: params.get('owner'), job: params.get('job') }
   }
-  if (['users', 'account', 'settings', 'roadmap'].includes(path)) return { page: path }
+  const job = path.match(/^jobs\/(new|\d+)$/)
+  if (job) return { page: 'job', id: job[1] }
+  if (['users', 'account', 'settings', 'roadmap', 'jobs', 'analytics'].includes(path)) return { page: path }
   return { page: 'overview' }
 }
 
@@ -327,22 +335,30 @@ async function route() {
   const r = parseHash()
   const pageChanged = r.page !== state.page
   state.page = r.page
+  state.selectedRefs = state.selectedRefs || new Set()
   if (r.page === 'inbox' && 'form' in r) {
-    if (r.form !== state.form) state.type = ''
+    if (r.form !== state.form) { state.type = ''; state.job = '' }
     state.form = r.form
-    if (r.view) state.view = r.view
-    if (r.type != null) state.type = r.type
+    state.view = r.view || 'open'
+    state.type = r.type || ''
+    state.owner = r.owner || ''
+    state.job = r.job || ''
+    state.selectedRefs.clear()
   }
   state.selected = r.ref ?? null
   // Opened from a link (an email, the Overview): if it belongs to another form, show all submissions.
   const refForm = r.ref ? (r.ref.startsWith('CV-') ? 'cv' : 'enquiry') : null
-  if (refForm && state.form && state.form !== refForm) { state.form = ''; state.type = '' }
+  if (refForm && state.form && state.form !== refForm) { state.form = ''; state.type = ''; state.job = '' }
   updateNav()
+  closeMenus()
   if (r.page === 'overview') { await loadOverview(); return }
   if (r.page === 'users') { await renderUsers(); return }
   if (r.page === 'account') { renderAccount(); return }
   if (r.page === 'settings') { await renderSettings(); return }
   if (r.page === 'roadmap') { renderRoadmap(); return }
+  if (r.page === 'jobs') { await renderJobs(); return }
+  if (r.page === 'job') { await renderJobEditor(r.id); return }
+  if (r.page === 'analytics') { await renderAnalytics(); return }
   if (pageChanged || !document.getElementById('rows')) renderInbox()
   document.getElementById('inbox')?.classList.toggle('has-detail', !!state.selected)
   await refresh()
@@ -358,56 +374,92 @@ window.addEventListener('hashchange', () => {
 })
 const inboxHash = (form = state.form) => (form === 'enquiry' ? '#/contact' : form === 'cv' ? '#/cvs' : '#/inbox')
 
-// ---------- frame ----------
+// ---------- frame: side menu, top bar, phone tabs ----------
+const PAGE_TITLES = { overview: 'Overview', users: 'Users', account: 'My account', settings: 'Settings', roadmap: 'Coming next', jobs: 'Jobs', job: 'Jobs', analytics: 'Analytics' }
+
+function closeMenus() { document.querySelectorAll('.menu-pop').forEach((m) => { m.hidden = true }); document.querySelectorAll('[aria-expanded="true"].menu-btn').forEach((b) => b.setAttribute('aria-expanded', 'false')) }
+document.addEventListener('click', (e) => { if (!e.target.closest?.('.menu-wrap')) closeMenus() })
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') closeMenus()
+  // "/" jumps to search, as in many web apps, unless you are already typing.
+  if (e.key === '/' && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || '')) {
+    const s = document.querySelector('.search input'); if (s) { e.preventDefault(); s.focus() }
+  }
+})
+
 function renderFrame() {
-  const navItem = (key, href, ic, text) => h('a', { class: 'nav', href, 'data-nav': key, title: text }, icon(ic), h('span', { class: 'lbl', text }), h('span', { class: 'n', 'data-count': key, hidden: true }))
   const admin = state.user?.role === 'admin'
-  app.replaceChildren(h('div', { class: 'app' },
-    h('aside', { class: 'side' },
-      h('div', { class: 'logo' }, h('span', { class: 'logo-mark', text: 'A' }), h('span', { class: 'logo-text' }, 'Avenyra Portal', h('small', { text: 'Website forms' }))),
-      navItem('overview', '#/', 'home', 'Overview'),
-      navItem('inbox', '#/inbox', 'inbox', 'All submissions'),
-      h('div', { class: 'nav-label', text: 'Forms' }),
-      navItem('enquiry', '#/contact', 'mail', 'Contact form'),
-      navItem('cv', '#/cvs', 'file', 'CV submissions'),
-      h('div', { class: 'nav-label', text: 'Coming soon' }),
-      ...[['Job postings', 'file'], ['Insights editor', 'mail'], ['Funnel analytics', 'chart']].map(([text, ic]) =>
-        h('a', { class: 'nav soon', href: '#/roadmap', title: `${text}: coming soon` }, icon(ic), h('span', { class: 'lbl', text }), h('span', { class: 'n soon-tag', text: 'Soon' }))),
-      navItem('roadmap', '#/roadmap', 'rocket', 'Coming next'),
-      admin ? h('div', { class: 'nav-label', text: 'Team' }) : null,
-      admin ? navItem('users', '#/users', 'users', 'Users') : null,
-      admin ? navItem('settings', '#/settings', 'gear', 'Settings') : null,
+  const collapsed = localStorage.getItem('crm-nav') === 'mini'
+  const item = (key, href, ic, text, sub = false) => h('a', { class: `nav${sub ? ' sub' : ''}`, href, 'data-nav': key, title: text },
+    sub ? h('span', { class: 'sub-dot', 'aria-hidden': 'true' }) : icon(ic), h('span', { class: 'lbl', text }), h('span', { class: 'n', 'data-count': key, hidden: true }))
+  const menuBtn = h('button', { class: 'menu-btn me-chip', type: 'button', 'aria-haspopup': 'menu', 'aria-expanded': 'false', onclick: (e) => {
+    e.stopPropagation()
+    const pop = e.currentTarget.nextElementSibling
+    const open = pop.hidden
+    closeMenus()
+    pop.hidden = !open
+    e.currentTarget.setAttribute('aria-expanded', String(open))
+    if (open) pop.querySelector('a, button')?.focus()
+  } }, h('span', { class: 'avatar xs', text: initials(me()) }), h('span', { class: 'me-name', text: firstName(me()) }), h('span', { class: 'caret', 'aria-hidden': 'true', text: '▾' }))
+  const menu = h('div', { class: 'menu-pop', role: 'menu', hidden: true },
+    h('div', { class: 'menu-head' }, h('b', { text: me() }), h('span', { text: `${state.user.email} · ${admin ? 'Admin' : 'Staff'}` })),
+    h('a', { role: 'menuitem', href: '#/account' }, icon('users'), 'My account'),
+    admin ? h('a', { role: 'menuitem', href: '#/settings' }, icon('gear'), 'Settings') : null,
+    h('a', { role: 'menuitem', href: '#/roadmap' }, icon('rocket'), 'Coming next'),
+    h('a', { role: 'menuitem', href: '/api/export.csv' }, icon('download'), 'Export CSV'),
+    h('hr'),
+    h('button', { role: 'menuitem', type: 'button', onclick: signOut }, icon('logout'), 'Sign out'),
+  )
+
+  app.replaceChildren(h('div', { class: `app${collapsed ? ' mini' : ''}`, id: 'app-shell' },
+    h('aside', { class: 'side', 'aria-label': 'Main menu' },
+      h('div', { class: 'side-top' },
+        h('a', { class: 'logo', href: '#/' }, h('span', { class: 'logo-mark', text: 'A' }), h('span', { class: 'logo-text' }, 'Avenyra', h('small', { text: 'Portal' }))),
+        h('button', { class: 'collapse', type: 'button', title: collapsed ? 'Expand menu' : 'Collapse menu', 'aria-label': collapsed ? 'Expand menu' : 'Collapse menu', onclick: () => {
+          localStorage.setItem('crm-nav', document.getElementById('app-shell').classList.toggle('mini') ? 'mini' : 'full')
+        } }, icon('sidebar')),
+      ),
+      h('nav', { class: 'nav-list' },
+        item('overview', '#/', 'home', 'Overview'),
+        item('inbox', '#/inbox', 'inbox', 'Inbox'),
+        item('enquiry', '#/contact', '', 'Contact form', true),
+        item('cv', '#/cvs', '', 'CVs', true),
+        item('jobs', '#/jobs', 'briefcase', 'Jobs'),
+        item('analytics', '#/analytics', 'chart', 'Analytics'),
+        admin ? h('div', { class: 'nav-label', text: 'Admin' }) : null,
+        admin ? item('users', '#/users', 'users', 'Users') : null,
+        admin ? item('settings', '#/settings', 'gear', 'Settings') : null,
+      ),
       h('div', { class: 'side-foot' },
-        h('a', { class: 'nav export', href: '/api/export.csv', title: 'Export CSV' }, icon('download'), h('span', { class: 'lbl', text: 'Export CSV' })),
-        h('div', { class: 'who' },
-          h('a', { class: 'who-link', href: '#/account', 'data-nav': 'account', title: 'My account' },
-            h('span', { class: 'avatar sm', text: initials(me()) }),
-            h('div', {}, h('b', { text: me() }), h('span', { text: admin ? 'Admin · My account' : 'My account' }))),
-          h('button', { type: 'button', title: 'Sign out', 'aria-label': 'Sign out', onclick: signOut }, icon('logout')),
-        ),
+        item('roadmap', '#/roadmap', 'rocket', 'Coming next'),
+        h('a', { class: 'who-link', href: '#/account', 'data-nav': 'account', title: 'My account' },
+          h('span', { class: 'avatar sm', text: initials(me()) }),
+          h('div', {}, h('b', { text: me() }), h('span', { text: admin ? 'Admin' : 'Staff' }))),
       ),
     ),
     h('div', { class: 'main' },
       h('header', { class: 'topbar' },
-        h('h1', { id: 'title', text: 'Overview' }),
+        h('div', { class: 'crumb' }, h('span', { class: 'crumb-root', text: 'Portal' }), h('span', { class: 'crumb-sep', 'aria-hidden': 'true', text: '/' }), h('h1', { id: 'title', text: 'Overview' })),
         state.provider === 'log' ? h('span', { class: 'pill-test', title: 'MAIL_PROVIDER = log: emails are saved here but not sent', text: 'Test mode' }) : null,
         h('label', { class: 'search' }, icon('search'), h('span', { class: 'visually-hidden', text: 'Search submissions' }),
-          h('input', { type: 'search', placeholder: 'Search name, email, organisation, reference…', value: state.q,
+          h('input', { type: 'search', placeholder: 'Search people, emails, references…', value: state.q,
             oninput: (e) => {
               state.q = e.target.value
               clearTimeout(state.searchT)
               state.searchT = setTimeout(() => { if (state.page !== 'inbox') location.hash = inboxHash(); else refresh() }, 250)
-            } })),
-        h('a', { class: 'mobile-only me-btn', href: '#/account', 'aria-label': 'My account' }, h('span', { class: 'avatar sm', text: initials(me()) })),
+            } }),
+          h('kbd', { 'aria-hidden': 'true', text: '/' })),
+        h('div', { class: 'menu-wrap' }, menuBtn, menu),
       ),
       h('main', { class: 'content', id: 'content' }),
     ),
     h('nav', { class: 'tabbar', 'aria-label': 'Sections' },
-      ...[['overview', '#/', 'home', 'Overview'], ['inbox', '#/inbox', 'inbox', 'All'], ['enquiry', '#/contact', 'mail', 'Contact'], ['cv', '#/cvs', 'file', 'CVs']]
+      ...[['overview', '#/', 'home', 'Overview'], ['inbox', '#/inbox', 'inbox', 'Inbox'], ['jobs', '#/jobs', 'briefcase', 'Jobs'], ['analytics', '#/analytics', 'chart', 'Analytics']]
         .map(([key, href, ic, text]) => h('a', { href, 'data-nav': key }, icon(ic), text, h('span', { class: 'n', 'data-count': key, hidden: true }))),
     ),
   ))
 }
+
 async function signOut() {
   await post('/api/logout', {}).catch(() => {})
   clearInterval(state.timer)
@@ -550,40 +602,6 @@ async function renderUsers() {
   ))
 }
 
-function updateNav() {
-  const key = ['overview', 'users', 'account', 'settings', 'roadmap'].includes(state.page) ? state.page : state.form || 'inbox'
-  document.querySelectorAll('[data-nav]').forEach((a) => a.setAttribute('aria-current', a.dataset.nav === key ? 'page' : 'false'))
-  const title = document.getElementById('title')
-  if (title) title.textContent = state.page === 'overview' ? 'Overview' : state.page === 'users' ? 'Users' : state.page === 'account' ? 'My account' : state.page === 'settings' ? 'Settings' : state.page === 'roadmap' ? 'Coming next' : state.form ? (state.form === 'cv' ? 'CV submissions' : 'Contact form') : 'All submissions'
-  const s = state.stats
-  if (!s) return
-  const counts = { inbox: s.needs_reply, enquiry: s.forms.enquiry.needs_reply, cv: s.forms.cv.needs_reply }
-  document.querySelectorAll('[data-count]').forEach((el) => {
-    const n = counts[el.dataset.count]
-    el.hidden = !n
-    el.textContent = n || ''
-    el.classList.toggle('hot', !!n)
-    el.title = n ? `${n} waiting for a reply` : ''
-  })
-}
-
-async function refresh(showErrors = true) {
-  try {
-    if (state.page === 'overview') {
-      await loadOverview(false)
-      return
-    }
-    if (state.page !== 'inbox') return
-    const params = new URLSearchParams({ view: state.view, q: state.q, form: state.form, type: state.type })
-    const [list, stats] = await Promise.all([call(`/api/enquiries?${params}`), call('/api/stats')])
-    state.items = list.items
-    state.stats = stats
-    updateNav()
-    renderFilters()
-    renderRows()
-  } catch (e) { if (showErrors && e.message !== 'signed out') toast(e.message, true) }
-}
-
 // ---------- overview ----------
 async function loadOverview(spinner = true) {
   const box = document.getElementById('content')
@@ -606,7 +624,6 @@ function renderOverview() {
   const s = state.stats
   const box = document.getElementById('content')
   const r = o.response
-  const top = o.team.find((t) => t.replies > 0)
   const oldest = o.attention[0]
   const rangeStart = o.series[0]?.date
   const prevLabel = `${o.previous} in the ${o.days} days before`
@@ -628,8 +645,6 @@ function renderOverview() {
         h('p', { class: 'muted', text: `${greeting()}, ${firstName(me())}. ${s.needs_reply ? `${s.needs_reply} ${s.needs_reply === 1 ? 'person is' : 'people are'} waiting for a reply.` : 'Everyone has had a reply.'}` }),
       ),
       h('div', { class: 'dash-tools' },
-        h('div', { class: 'people', 'aria-label': 'Team' }, ...o.team.slice(0, 4).map((t) => h('span', { class: 'person', title: t.name }, h('span', { class: 'avatar xs', text: initials(t.name) }), firstName(t.name))),
-          state.user.role === 'admin' ? h('a', { class: 'person add', href: '#/users', title: 'Invite someone', 'aria-label': 'Invite someone', text: '+' }) : null),
         rangeCtl,
         h('a', { class: 'icon-btn', href: '/api/export.csv', title: 'Export CSV', 'aria-label': 'Export CSV' }, icon('download')),
       ),
@@ -647,10 +662,6 @@ function renderOverview() {
         h('span', { class: 's', text: `${prevLabel} · since ${rangeStart ? shortDate(rangeStart) : ''}` }),
       ),
       h('div', { class: 'tiles' },
-        top
-          ? h('a', { class: 'tile white', href: '#/inbox?view=all' }, h('span', { class: 'k', text: 'Most replies' }), h('span', { class: 'v', text: top.replies }),
-            h('span', { class: 'who-mini' }, h('span', { class: 'avatar xs', text: initials(top.name) }), h('span', { class: 'nm', text: top.name }), h('span', { class: 'go', text: '›' })))
-          : tile('white', 'Most replies', '–', 'No replies yet'),
         oldest
           ? h('a', { class: 'tile dark', href: `#/${oldest.ref}` }, h('span', { class: 'k', text: 'Waiting longest' }), h('span', { class: 'v', text: agoLong(oldest.since) }),
             h('span', { class: 'who-mini' }, h('span', { class: 'nm', text: oldest.name }), h('span', { class: 'go', text: '›' })))
@@ -661,27 +672,17 @@ function renderOverview() {
       ),
     ),
 
-    // Where submissions came from: share of the period
-    o.pages.length ? h('div', { class: 'share-row' },
-      ...o.pages.slice(0, 4).map((p) => h('span', { class: 'share' }, h('span', { class: 'dot-ic', text: p.page === '/' ? '⌂' : p.page.slice(1, 2).toUpperCase() }), h('b', { text: p.page }), h('span', { class: 'n', text: p.n }), h('span', { class: 'p', text: `${pct(p.n, o.total)}%` }))),
-      h('a', { class: 'btn btn-dark', href: '#/inbox?view=all', text: 'All submissions' }),
-    ) : null,
-
     h('div', { class: 'dash-grid' },
       h('div', { class: 'col-left' },
-        h('div', { class: 'pair' },
-          askCard(o),
-          pipelineCard(o),
-        ),
+        needsCard(o),
         trendCard(o),
       ),
       h('div', { class: 'col-right' },
+        askCard(o),
+        pipelineCard(o),
         teamCard(o),
-        needsCard(o),
       ),
     ),
-
-    comingCard(),
   ))
 }
 
@@ -725,19 +726,7 @@ function pipelineCard(o) {
 }
 
 function trendCard(o) {
-  const per = o.days <= 30 ? 'day' : 'week'
-  const avg = o.series.length ? (o.total / o.series.length) : 0
-  const busiest = o.series.reduce((a, d) => (d.enquiry + d.cv > a.enquiry + a.cv ? d : a), o.series[0] || { enquiry: 0, cv: 0 })
-  return h('section', { class: 'panel trend' },
-    h('div', { class: 'accent' },
-      h('span', { class: 'k', text: `Average per ${per}` }),
-      h('div', { class: 'acc-stat' }, h('span', { text: 'Submissions' }), h('b', { text: avg.toFixed(avg < 10 ? 1 : 0) })),
-      h('div', { class: 'acc-stat' }, h('span', { text: 'Contact' }), h('b', { text: o.byForm.enquiry })),
-      h('div', { class: 'acc-stat' }, h('span', { text: 'CVs' }), h('b', { text: o.byForm.cv })),
-      h('div', { class: 'acc-stat' }, h('span', { text: `Busiest ${per}` }), h('b', { text: busiest && busiest.enquiry + busiest.cv ? shortDate(busiest.date) : '–' })),
-    ),
-    renderChart(o.series, per),
-  )
+  return h('section', { class: 'panel trend' }, renderChart(o.series, o.days <= 30 ? 'day' : 'week'))
 }
 
 function renderChart(series, per = 'day') {
@@ -841,18 +830,20 @@ function needsCard(o) {
 
 // ---------- coming next (features being planned) ----------
 const ROADMAP = [
-  { title: 'Job postings', area: 'Content', status: 'Next', text: 'Publish and close vacancies from the portal. Each job gets its own application form and appears in Google’s job search.' },
-  { title: 'Form funnel analytics', area: 'Analytics', status: 'Next', text: 'How many visitors open each form, start typing and send it, and where they give up.' },
-  { title: 'Assignment rules', area: 'Follow-up', status: 'Next', text: 'Give each new submission an owner automatically: by service, by career field or in turn.' },
-  { title: 'Insights editor', area: 'Content', status: 'Planned', text: 'Write, preview and publish articles on the website without a developer.' },
-  { title: 'Reply-time alerts', area: 'Follow-up', status: 'Planned', text: 'Remind the owner by email or WhatsApp before a submission misses the reply target.' },
-  { title: 'Two-step sign-in', area: 'Security', status: 'Planned', text: 'A one-time code at sign-in, for extra protection of the portal.' },
-  { title: 'Bulk actions', area: 'Productivity', status: 'Planned', text: 'Assign, move or close many submissions at once, and export just the filtered list.' },
+  { title: 'Job postings', area: 'Content', status: 'Live', text: 'Publish and close vacancies from the portal. Candidates apply through the CV form with the job chosen.' },
+  { title: 'Form funnel analytics', area: 'Analytics', status: 'Live', text: 'How many visitors see each form, start filling it in and send it.' },
+  { title: 'Assignment rules', area: 'Follow-up', status: 'Live', text: 'New submissions get an owner automatically: by type, service or career field, or in turn.' },
+  { title: 'Bulk actions', area: 'Productivity', status: 'Live', text: 'Assign, move or set follow-ups for many submissions at once.' },
+  { title: 'Insights editor', area: 'Content', status: 'Next', text: 'Write, preview and publish articles on the website without a developer.' },
+  { title: 'Reply-time alerts', area: 'Follow-up', status: 'Next', text: 'Remind the owner by email or WhatsApp before a submission misses the reply target.' },
+  { title: 'Two-step sign-in', area: 'Security', status: 'Next', text: 'A one-time code at sign-in, for extra protection of the portal.' },
+  { title: 'Saved views', area: 'Productivity', status: 'Planned', text: 'Save a filtered list, such as “My open CVs in Finance”, and open it in one click.' },
+  { title: 'Job description on the website', area: 'Content', status: 'Planned', text: 'A page for each job with the full description, ready for Google’s job search at build time.' },
   { title: 'Status page for senders', area: 'Self-service', status: 'Exploring', text: 'Candidates and clients check progress with their reference number, without emailing.' },
   { title: 'Meeting booking', area: 'Follow-up', status: 'Exploring', text: 'A booking link in replies. Booked calls appear on the submission and in the calendar.' },
   { title: 'Monthly report', area: 'Analytics', status: 'Exploring', text: 'A summary of submissions, reply times and wins, emailed to management each month.' },
 ]
-const STATUS_CLASS = { Next: 'st-next', Planned: 'st-planned', Exploring: 'st-exploring' }
+const STATUS_CLASS = { Live: 'st-live', Next: 'st-next', Planned: 'st-planned', Exploring: 'st-exploring' }
 
 function comingCard() {
   return h('section', { class: 'panel coming' },
@@ -872,11 +863,11 @@ function renderRoadmap() {
     h('div', { class: 'dash-head' },
       h('div', {},
         h('h2', { class: 'dash-title', text: 'Coming next' }),
-        h('p', { class: 'muted', text: 'Features planned for the portal, roughly in order. Tell us what would help your team most.' })),
+        h('p', { class: 'muted', text: 'What is ready, what comes next and what is being considered. Tell us what would help your team most.' })),
     ),
-    h('div', { class: 'roadmap' }, ...['Next', 'Planned', 'Exploring'].map((st) => h('section', { class: 'lane' },
+    h('div', { class: 'roadmap' }, ...['Live', 'Next', 'Planned', 'Exploring'].map((st) => h('section', { class: 'lane' },
       h('div', { class: 'lane-h' }, h('span', { class: `st ${STATUS_CLASS[st]}`, text: st }),
-        h('span', { class: 'fine', text: st === 'Next' ? 'Being built next' : st === 'Planned' ? 'Agreed, later' : 'Ideas being looked at' })),
+        h('span', { class: 'fine', text: st === 'Live' ? 'Ready to use' : st === 'Next' ? 'Being built next' : st === 'Planned' ? 'Agreed, later' : 'Ideas being looked at' })),
       ...ROADMAP.filter((f) => f.status === st).map((f) => h('article', { class: 'feature' },
         h('span', { class: 'area', text: f.area }),
         h('b', { text: f.title }),
@@ -1030,6 +1021,8 @@ async function renderSettings() {
       ),
     ),
 
+    assignmentPanel(draft, touch, updatedNote('assignment')),
+
     h('section', { class: 'panel' },
       h('div', { class: 'panel-h' }, h('h3', { text: 'Reply templates' }), tabs(tplForm, 'tplForm', renderSettings)),
       h('div', { class: 'pad stack' },
@@ -1044,11 +1037,50 @@ async function renderSettings() {
   window.onbeforeunload = () => (dirty ? true : undefined)
 }
 
+function updateNav() {
+  const key = state.page === 'inbox' ? state.form || 'inbox' : state.page === 'job' ? 'jobs' : state.page
+  document.querySelectorAll('[data-nav]').forEach((a) => a.setAttribute('aria-current', a.dataset.nav === key ? 'page' : 'false'))
+  const title = document.getElementById('title')
+  if (title) title.textContent = PAGE_TITLES[state.page] || (state.form ? (state.form === 'cv' ? 'CVs' : 'Contact form') : 'Inbox')
+  document.title = `${title?.textContent || 'Portal'} · Avenyra Portal`
+  const s = state.stats
+  if (!s) return
+  const counts = { inbox: s.needs_reply, enquiry: s.forms.enquiry.needs_reply, cv: s.forms.cv.needs_reply }
+  document.querySelectorAll('[data-count]').forEach((el) => {
+    const n = counts[el.dataset.count]
+    el.hidden = !n
+    el.textContent = n || ''
+    el.classList.toggle('hot', !!n)
+    el.title = n ? `${n} waiting for a reply` : ''
+  })
+}
+
+async function refresh(showErrors = true) {
+  try {
+    if (state.page === 'overview') {
+      await loadOverview(false)
+      return
+    }
+    if (state.page !== 'inbox') return
+    const params = new URLSearchParams({ view: state.view, q: state.q, form: state.form, type: state.type, owner: state.owner === 'me' ? me() : state.owner || '', job: state.job || '' })
+    const [list, stats] = await Promise.all([call(`/api/enquiries?${params}`), call('/api/stats')])
+    state.items = list.items
+    state.stats = stats
+    // Forget selections that are no longer in the list.
+    const visible = new Set(state.items.map((e) => e.ref))
+    for (const r of [...state.selectedRefs]) if (!visible.has(r)) state.selectedRefs.delete(r)
+    updateNav()
+    renderFilters()
+    renderRows()
+  } catch (e) { if (showErrors && e.message !== 'signed out') toast(e.message, true) }
+}
+
 // ---------- inbox ----------
 function renderInbox() {
   document.getElementById('content').replaceChildren(h('div', { class: 'inbox', id: 'inbox' },
     h('section', { class: 'card listcol', 'aria-label': 'Submissions' },
       h('div', { class: 'filters', id: 'filters' }),
+      h('div', { class: 'bulk', id: 'bulk', hidden: true }),
       h('div', { class: 'rows', id: 'rows' }),
       h('div', { class: 'list-foot', id: 'list-foot' }),
     ),
@@ -1058,7 +1090,7 @@ function renderInbox() {
 
 function viewCount(key) {
   const s = state.stats
-  if (!s) return null
+  if (!s || state.owner || state.job || state.type) return null
   const f = state.form && s.forms[state.form]
   if (key === 'needs_reply') return f ? f.needs_reply : s.needs_reply
   if (key === 'open') return f ? f.open : s.open
@@ -1067,26 +1099,73 @@ function viewCount(key) {
   return null
 }
 
+function inboxLink(changes) {
+  const cur = { view: state.view, type: state.type, owner: state.owner, job: state.job, ...changes }
+  const p = new URLSearchParams()
+  if (cur.view && cur.view !== 'open') p.set('view', cur.view)
+  if (cur.type) p.set('type', cur.type)
+  if (cur.owner) p.set('owner', cur.owner)
+  if (cur.job) p.set('job', cur.job)
+  return `${inboxHash()}${p.toString() ? `?${p}` : ''}`
+}
+
 function renderFilters() {
   const box = document.getElementById('filters')
   if (!box) return
-  const setHash = (view, type) => {
-    const p = new URLSearchParams()
-    if (view && view !== 'open') p.set('view', view)
-    if (type) p.set('type', type)
-    location.hash = `${inboxHash()}${p.toString() ? `?${p}` : ''}`
-  }
+  const go = (changes) => { location.hash = inboxLink(changes) }
   const isStatus = !VIEWS.some(([k]) => k === state.view)
-  fill(box, 
+  const job = state.job && (state.jobs || []).find((j) => String(j.id) === String(state.job))
+  fill(box,
     h('div', { class: 'seg-ctl', role: 'group', 'aria-label': 'Show' }, ...VIEWS.map(([key, text]) => {
       const n = viewCount(key)
-      return h('button', { type: 'button', 'aria-pressed': String(state.view === key), onclick: () => setHash(key, state.type) },
+      return h('button', { type: 'button', 'aria-pressed': String(state.view === key), onclick: () => go({ view: key }) },
         text, n != null ? h('span', { class: `c${key === 'needs_reply' && n ? ' hot' : ''}`, text: n }) : null)
     })),
-    isStatus ? h('div', { class: 'chips' }, h('button', { type: 'button', 'aria-pressed': 'true', onclick: () => setHash('open', state.type) }, `${label(state.form || 'enquiry', state.view)} ✕`)) : null,
-    state.form ? h('div', { class: 'chips', role: 'group', 'aria-label': state.form === 'cv' ? 'Career field' : 'Enquiry type' },
-      h('button', { type: 'button', 'aria-pressed': String(!state.type), onclick: () => setHash(state.view, ''), text: 'All' }),
-      ...TYPES[state.form].map((t) => h('button', { type: 'button', 'aria-pressed': String(state.type === t), onclick: () => setHash(state.view, t), text: t }))) : null,
+    h('div', { class: 'filter-row' },
+      h('label', { class: 'mini-select' }, h('span', { text: 'Owner' }),
+        h('select', { 'aria-label': 'Owner', onchange: (e) => go({ owner: e.target.value }) },
+          h('option', { value: '', selected: !state.owner ? true : null, text: 'Anyone' }),
+          h('option', { value: 'me', selected: state.owner === 'me' ? true : null, text: 'Me' }),
+          h('option', { value: '-', selected: state.owner === '-' ? true : null, text: 'Unassigned' }),
+          ...(state.team || []).filter((t) => t.name !== me()).map((t) => h('option', { value: t.name, selected: state.owner === t.name ? true : null, text: t.name })))),
+      state.form ? h('label', { class: 'mini-select' }, h('span', { text: state.form === 'cv' ? 'Field' : 'Type' }),
+        h('select', { 'aria-label': state.form === 'cv' ? 'Career field' : 'Enquiry type', onchange: (e) => go({ type: e.target.value }) },
+          h('option', { value: '', text: 'All' }),
+          ...TYPES[state.form].map((t) => h('option', { value: t, selected: state.type === t ? true : null, text: t })))) : null,
+    ),
+    isStatus || job ? h('div', { class: 'chips' },
+      isStatus ? h('button', { type: 'button', 'aria-pressed': 'true', onclick: () => go({ view: 'open' }) }, `${label(state.form || 'enquiry', state.view)} ✕`) : null,
+      job ? h('button', { type: 'button', 'aria-pressed': 'true', onclick: () => go({ job: '' }) }, `Job: ${job.title} ✕`) : null,
+    ) : null,
+  )
+}
+
+function renderBulk() {
+  const bar = document.getElementById('bulk')
+  if (!bar) return
+  const n = state.selectedRefs.size
+  bar.hidden = !n
+  if (!n) return
+  const apply = async (change, message) => {
+    try {
+      const res = await call('/api/enquiries/bulk', { method: 'POST', body: JSON.stringify({ refs: [...state.selectedRefs], ...change }) })
+      toast(`${message} (${res.updated})`)
+      state.selectedRefs.clear()
+      await refresh(false)
+      if (state.selected) await loadDetail(state.selected)
+    } catch (x) { toast(x.message, true) }
+  }
+  const form = state.form || (state.items.find((e) => state.selectedRefs.has(e.ref))?.form ?? 'enquiry')
+  fill(bar,
+    h('span', { class: 'bulk-n', text: `${n} selected` }),
+    h('select', { 'aria-label': 'Assign selected to', onchange: (e) => { const v = e.target.value; e.target.value = ''; if (v) apply({ owner: v === '-' ? '' : v }, v === '-' ? 'Unassigned' : `Assigned to ${v}`) } },
+      h('option', { value: '', text: 'Assign to…' }), h('option', { value: '-', text: 'Nobody (unassign)' }),
+      ...(state.team || []).map((t) => h('option', { value: t.name, text: t.name }))),
+    h('select', { 'aria-label': 'Move selected to', onchange: (e) => { const v = e.target.value; e.target.value = ''; if (v) apply({ status: v }, `Moved to ${label(form, v)}`) } },
+      h('option', { value: '', text: 'Move to…' }), ...[...MAIN_STEPS, ...OUTCOMES].map((st) => h('option', { value: st, text: label(form, st) }))),
+    h('select', { 'aria-label': 'Follow up selected', onchange: (e) => { const v = e.target.value; e.target.value = ''; if (v) apply({ follow_up_on: v === 'clear' ? '' : isoDate(Number(v)) }, v === 'clear' ? 'Follow-up cleared' : 'Follow-up set') } },
+      h('option', { value: '', text: 'Follow up…' }), h('option', { value: '1', text: 'Tomorrow' }), h('option', { value: '3', text: 'In 3 days' }), h('option', { value: '7', text: 'Next week' }), h('option', { value: 'clear', text: 'Clear' })),
+    h('button', { class: 'link-btn', type: 'button', onclick: () => { state.selectedRefs.clear(); renderRows() }, text: 'Clear' }),
   )
 }
 
@@ -1094,33 +1173,47 @@ function renderRows() {
   const rows = document.getElementById('rows')
   if (!rows) return
   const foot = document.getElementById('list-foot')
-  foot.textContent = state.items.length ? `${state.items.length} shown${state.items.length === 200 ? ' (the most recent 200)' : ''}` : ''
+  const all = state.items.length > 0 && state.items.every((e) => state.selectedRefs.has(e.ref))
+  fill(foot,
+    state.items.length ? h('label', { class: 'select-all' }, h('input', { type: 'checkbox', checked: all ? true : null, onchange: (e) => {
+      state.items.forEach((x) => (e.target.checked ? state.selectedRefs.add(x.ref) : state.selectedRefs.delete(x.ref))); renderRows()
+    } }), 'Select all') : null,
+    h('span', { text: state.items.length ? `${state.items.length} shown${state.items.length === 200 ? ' (the most recent 200)' : ''}` : '' }),
+  )
+  renderBulk()
   if (!state.items.length) {
     rows.replaceChildren(h('div', { class: 'empty' }, icon('inbox'), h('span', { text: state.q ? 'Nothing matches your search.' : state.view === 'needs_reply' ? 'No one is waiting for a reply.' : 'Nothing here yet.' })))
     return
   }
-  rows.replaceChildren(...state.items.map((e) => h('button', {
-    class: `row${e.needs_reply ? ' unread' : ''}`, type: 'button', 'aria-current': state.selected === e.ref ? 'true' : null,
-    onclick: () => { location.hash = `#/${e.ref}` },
-  },
-    h('span', { class: `avatar form-${e.form}`, text: initials(e.name) }),
-    h('span', { class: 'body' },
-      h('span', { class: 'l1' },
-        h('span', { class: 'name', text: e.name }),
-        h('span', { class: 'time', title: full(e.last_inbound_at || e.created_at), text: ago(e.last_inbound_at || e.created_at) }),
-      ),
-      h('span', { class: 'l2', text: [e.organisation, e.form === 'cv' ? e.career_field : e.enquiry_type, e.snippet].filter(Boolean).join(' · ') }),
-      h('span', { class: 'l3' },
-        state.form ? null : formTag(e.form),
-        e.needs_reply ? h('span', { class: 'tag tag-hot', text: 'Needs reply' }) : statusTag(e.form, e.status),
-        e.follow_up_on ? h('span', { class: `tag ${e.follow_up_on <= isoDate(0) ? 'tag-due' : ''}`, text: `Follow up ${new Date(`${e.follow_up_on}T12:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}` }) : null,
-        e.has_cv ? h('span', { class: 'tag tag-cv', text: 'CV attached' }) : null,
-        e.owner ? h('span', { class: 'owner', text: `· ${e.owner}` }) : null,
+  rows.replaceChildren(...state.items.map((e) => h('div', { class: `row-item${state.selectedRefs.has(e.ref) ? ' picked' : ''}` },
+    h('label', { class: 'pick', title: 'Select' },
+      h('input', { type: 'checkbox', 'aria-label': `Select ${e.ref}`, checked: state.selectedRefs.has(e.ref) ? true : null, onchange: (ev) => {
+        if (ev.target.checked) state.selectedRefs.add(e.ref); else state.selectedRefs.delete(e.ref)
+        renderRows()
+      } })),
+    h('button', {
+      class: `row${e.needs_reply ? ' unread' : ''}`, type: 'button', 'aria-current': state.selected === e.ref ? 'true' : null,
+      onclick: () => { location.hash = `#/${e.ref}` },
+    },
+      h('span', { class: `avatar form-${e.form}`, text: initials(e.name) }),
+      h('span', { class: 'body' },
+        h('span', { class: 'l1' },
+          h('span', { class: 'name', text: e.name }),
+          h('span', { class: 'time', title: full(e.last_inbound_at || e.created_at), text: ago(e.last_inbound_at || e.created_at) }),
+        ),
+        h('span', { class: 'l2', text: [e.organisation, e.form === 'cv' ? e.career_field : e.enquiry_type, e.snippet].filter(Boolean).join(' · ') }),
+        h('span', { class: 'l3' },
+          state.form ? null : formTag(e.form),
+          e.needs_reply ? h('span', { class: 'tag tag-hot', text: 'Needs reply' }) : statusTag(e.form, e.status),
+          e.follow_up_on ? h('span', { class: `tag ${e.follow_up_on <= isoDate(0) ? 'tag-due' : ''}`, text: `Follow up ${new Date(`${e.follow_up_on}T12:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}` }) : null,
+          e.has_cv ? h('span', { class: 'tag tag-cv', text: 'CV' }) : null,
+          e.owner ? h('span', { class: 'owner', text: `· ${e.owner}` }) : h('span', { class: 'owner muted', text: '· Unassigned' }),
+        ),
       ),
     ),
   )))
   // Keep the chosen row visible inside the list, without scrolling the page.
-  const cur = rows.querySelector('[aria-current="true"]')
+  const cur = rows.querySelector('[aria-current="true"]')?.parentElement
   if (cur && (cur.offsetTop < rows.scrollTop || cur.offsetTop + cur.offsetHeight > rows.scrollTop + rows.clientHeight)) rows.scrollTop = cur.offsetTop - 8
 }
 
@@ -1211,7 +1304,10 @@ function renderDetail() {
   )
 
   // ---- follow-up card ----
-  const owner = h('input', { name: 'owner', value: e.owner || '', placeholder: 'Unassigned', onchange: () => patch(e, { owner: owner.value }) })
+  const teamNames = (state.team || []).map((t) => t.name)
+  const owner = h('select', { name: 'owner', onchange: () => patch(e, { owner: owner.value }, owner.value ? `Assigned to ${owner.value}` : 'Unassigned') },
+    h('option', { value: '', text: 'Unassigned' }),
+    ...[...new Set([...teamNames, ...(e.owner ? [e.owner] : [])])].map((n) => h('option', { value: n, selected: e.owner === n ? true : null, text: n })))
   const follow = h('input', { name: 'follow', type: 'date', value: e.follow_up_on || '', onchange: () => patch(e, { follow_up_on: follow.value }) })
   const quickDate = (text, days) => h('button', { type: 'button', onclick: () => patch(e, { follow_up_on: days == null ? '' : isoDate(days) }, days == null ? 'Follow-up cleared' : 'Follow-up set'), text })
 
@@ -1297,6 +1393,225 @@ function renderMessage(m) {
       m.kind === 'out' && m.delivery ? h('span', { class: `delivery delivery-${m.delivery}`, text: m.delivery === 'sent' ? '✓ Emailed' : m.delivery === 'logged' ? 'Test mode, not emailed' : 'Email failed' }) : null,
     ),
     h('div', { class: 'msg-body', text: m.body }),
+  )
+}
+
+// ---------- jobs ----------
+const JOB_STATUS = { draft: 'Draft', open: 'Open', closed: 'Closed' }
+const EMPLOYMENT = ['Permanent', 'Contract', 'Temporary', 'Internship']
+
+async function loadJobs() {
+  try { state.jobs = (await call('/api/portal/jobs')).jobs } catch (e) { if (e.message !== 'signed out') toast(e.message, true) }
+  return state.jobs || []
+}
+
+function pageHead(title, sub, ...actions) {
+  return h('div', { class: 'page-head' },
+    h('div', {}, h('h2', { text: title }), sub ? h('p', { class: 'muted', text: sub }) : null),
+    actions.length ? h('div', { class: 'btn-row' }, ...actions) : null)
+}
+
+async function renderJobs() {
+  const box = document.getElementById('content')
+  const jobs = await loadJobs()
+  if (state.page !== 'jobs') return
+  const filter = state.jobFilter || 'all'
+  const shown = jobs.filter((j) => filter === 'all' || j.status === filter)
+  const count = (st) => jobs.filter((j) => j.status === st).length
+  fill(box, h('div', { class: 'page' },
+    pageHead('Jobs', 'Vacancies on the Careers page. Open jobs show on the website and accept applications through the CV form.',
+      h('a', { class: 'btn btn-primary', href: '#/jobs/new' }, '+ New job')),
+    h('div', { class: 'seg-ctl range', role: 'group', 'aria-label': 'Show' }, ...[['all', `All ${jobs.length}`], ['open', `Open ${count('open')}`], ['draft', `Drafts ${count('draft')}`], ['closed', `Closed ${count('closed')}`]]
+      .map(([k, t]) => h('button', { type: 'button', 'aria-pressed': String(filter === k), onclick: () => { state.jobFilter = k; renderJobs() } }, t))),
+    shown.length ? h('ul', { class: 'job-list' }, ...shown.map((j) => {
+      const expired = j.status === 'open' && j.closing_date && j.closing_date < isoDate(0)
+      return h('li', { class: 'job-row' },
+        h('a', { class: 'job-main', href: `#/jobs/${j.id}` },
+          h('span', { class: 'job-top' },
+            h('span', { class: `st job-${j.status}`, text: expired ? 'Closed (date passed)' : JOB_STATUS[j.status] }),
+            j.field ? h('span', { class: 'muted', text: j.field }) : null),
+          h('b', { text: j.title }),
+          h('span', { class: 'muted', text: [j.location, j.employment_type, j.closing_date ? `Closes ${shortDate(j.closing_date)}` : 'No closing date'].filter(Boolean).join(' · ') }),
+        ),
+        h('a', { class: 'job-apps', href: `#/cvs?view=all&job=${j.id}`, title: 'See applications' },
+          h('b', { text: j.applications }), h('span', { text: j.applications === 1 ? 'application' : 'applications' }),
+          j.new_applications ? h('span', { class: 'tag tag-hot', text: `${j.new_applications} new` }) : null),
+      )
+    })) : h('div', { class: 'card empty' }, icon('briefcase'),
+      h('span', { text: jobs.length ? 'No jobs in this list.' : 'No jobs yet. Create one, then open it to show it on the Careers page.' }),
+      h('a', { class: 'btn btn-small', href: '#/jobs/new', text: 'Create a job' })),
+  ))
+}
+
+async function renderJobEditor(id) {
+  const box = document.getElementById('content')
+  let job = { title: '', field: '', location: 'Nairobi, Kenya', employment_type: 'Permanent', summary: '', description: '', closing_date: '', status: 'draft' }
+  let apps = []
+  if (id !== 'new') {
+    try { const res = await call(`/api/portal/jobs/${id}`); job = res.job; apps = res.applications } catch (e) { if (e.message !== 'signed out') fill(box, h('div', { class: 'card empty' }, h('span', { text: e.message }))); return }
+  }
+  if (state.page !== 'job') return
+  const f = h('form', { class: 'panel pad stack job-form' })
+  const field = (lbl, el, hint) => h('label', { class: 'field' }, lbl, el, hint ? h('span', { class: 'fine', text: hint }) : null)
+  const title = h('input', { name: 'title', required: true, maxlength: 120, value: job.title, placeholder: 'For example, Payroll Officer' })
+  const cat = h('select', { name: 'field' }, h('option', { value: '', text: 'Choose a field' }), ...TYPES.cv.map((t) => h('option', { value: t, selected: job.field === t ? true : null, text: t })))
+  const loc = h('input', { name: 'location', maxlength: 120, value: job.location || '' })
+  const type = h('select', { name: 'employmentType' }, ...EMPLOYMENT.map((t) => h('option', { value: t, selected: job.employment_type === t ? true : null, text: t })))
+  const close = h('input', { name: 'closingDate', type: 'date', value: job.closing_date || '', min: isoDate(0) })
+  const summary = h('textarea', { name: 'summary', rows: 3, maxlength: 400 }, job.summary || '')
+  const desc = h('textarea', { name: 'description', rows: 10, maxlength: 8000 }, job.description || '')
+  let status = job.status
+  const statusCtl = h('div', { class: 'seg-ctl range', role: 'group', 'aria-label': 'Status' }, ...Object.entries(JOB_STATUS).map(([k, t]) => h('button', {
+    type: 'button', 'aria-pressed': String(status === k), onclick: (e) => {
+      status = k
+      e.currentTarget.parentElement.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b === e.currentTarget)))
+      statusHint.textContent = STATUS_HINT[k]
+    } }, t)))
+  const STATUS_HINT = { draft: 'Only the team can see drafts.', open: 'Shown on the Careers page, and the CV form offers it in “Applying for”.', closed: 'Hidden from the website. Applications stay in the portal.' }
+  const statusHint = h('span', { class: 'fine', text: STATUS_HINT[status] })
+  const err = h('p', { class: 'error', role: 'alert' })
+  f.append(
+    field('Job title', title),
+    h('div', { class: 'grid-form' }, field('Career field', cat), field('Location', loc), field('Employment type', type), field('Closing date', close, 'After this date the job stops showing on the website.')),
+    field('Short summary', summary, 'One or two sentences, shown on the job card. Needed before the job can be opened.'),
+    field('Full description', desc, 'Duties, requirements and how to apply. Shown when someone opens the job.'),
+    h('div', { class: 'field' }, 'Status', statusCtl, statusHint),
+    err,
+    h('div', { class: 'row-between' },
+      h('div', { class: 'btn-row' },
+        h('button', { class: 'btn btn-primary', type: 'submit', text: id === 'new' ? 'Create job' : 'Save changes' }),
+        h('a', { class: 'btn btn-quiet', href: '#/jobs', text: 'Cancel' })),
+      id !== 'new' && !apps.length ? h('button', { class: 'link-btn danger', type: 'button', onclick: async () => {
+        if (!confirm(`Delete “${job.title}”? This can’t be undone.`)) return
+        try { await call(`/api/portal/jobs/${id}`, { method: 'DELETE' }); toast('Job deleted'); location.hash = '#/jobs' } catch (x) { toast(x.message, true) }
+      }, text: 'Delete job' }) : null),
+  )
+  f.addEventListener('submit', async (e) => {
+    e.preventDefault()
+    err.textContent = ''
+    const body = { title: title.value, field: cat.value, location: loc.value, employmentType: type.value, closingDate: close.value, summary: summary.value, description: desc.value, status }
+    try {
+      if (id === 'new') {
+        const res = await call('/api/portal/jobs', { method: 'POST', body: JSON.stringify(body) })
+        toast(status === 'open' ? 'Job created and shown on the website' : 'Job saved as a draft')
+        location.hash = `#/jobs/${res.id}`
+      } else {
+        await call(`/api/portal/jobs/${id}`, { method: 'PUT', body: JSON.stringify(body) })
+        toast('Job saved'); renderJobEditor(id)
+      }
+    } catch (x) { err.textContent = x.message }
+  })
+  fill(box, h('div', { class: 'page' },
+    h('a', { class: 'back-link', href: '#/jobs' }, icon('back'), 'All jobs'),
+    pageHead(id === 'new' ? 'New job' : job.title, id === 'new' ? 'Save it as a draft first if you are not ready to publish.' : `Created by ${job.created_by || 'the team'} · ${JOB_STATUS[job.status]}`),
+    h('div', { class: 'job-layout' },
+      f,
+      id === 'new' ? h('aside', { class: 'panel pad stack' }, h('h3', { text: 'How jobs work' }),
+        h('ol', { class: 'steps-list' },
+          h('li', { text: 'Create the job as a draft and check the wording.' }),
+          h('li', { text: 'Set it to Open. It appears on the Careers page within a minute.' }),
+          h('li', { text: 'Candidates press Apply, which opens the CV form with this job chosen.' }),
+          h('li', { text: 'Applications arrive under CVs, linked to the job.' }),
+          h('li', { text: 'Close the job when it is filled. Its applications stay here.' })))
+        : h('aside', { class: 'panel' },
+          h('div', { class: 'panel-h' }, h('h3', { text: `Applications (${apps.length})` }), apps.length ? h('a', { class: 'fine', href: `#/cvs?view=all&job=${id}`, text: 'Open in CVs' }) : null),
+          apps.length ? h('ul', { class: 'todo' }, ...apps.map((a) => h('li', {}, h('a', { href: `#/${a.ref}` },
+            h('span', { class: 'avatar sm form-cv', text: initials(a.name) }),
+            h('span', { class: 't' }, h('b', { text: a.name }), h('span', { text: `${a.ref} · ${agoLong(a.created_at)}${a.owner ? ` · ${a.owner}` : ''}` })),
+            h('span', { class: 'r' }, statusTag('cv', a.status)),
+          )))) : h('p', { class: 'muted pad', text: job.status === 'open' ? 'No applications yet.' : 'Open the job to start receiving applications.' })),
+    ),
+  ))
+}
+
+// ---------- analytics: the form funnel ----------
+async function renderAnalytics() {
+  const box = document.getElementById('content')
+  let data
+  try { data = await call(`/api/funnel?days=${state.days || 30}`) } catch (e) { if (e.message !== 'signed out') toast(e.message, true); return }
+  if (state.page !== 'analytics') return
+  const rangeCtl = h('div', { class: 'seg-ctl range', role: 'group', 'aria-label': 'Period' },
+    ...[[7, '7 days'], [30, '30 days'], [90, '90 days']].map(([d, text]) => h('button', {
+      type: 'button', 'aria-pressed': String((state.days || 30) === d), onclick: () => { state.days = d; renderAnalytics() } }, text)))
+  const funnelCard = (form) => {
+    const f = data.forms[form]
+    const steps = [['view', 'Saw the form', f.view], ['start', 'Started filling it in', f.start], ['submit', 'Sent it', f.submit]]
+    const top = Math.max(1, f.view, f.start, f.submit)
+    const dropped = f.start ? Math.max(0, f.start - f.submit) : 0
+    return h('section', { class: 'panel' },
+      h('div', { class: 'panel-h' }, h('h3', {}, formTag(form), FORM_NAME[form]), h('span', { class: 'fine', text: f.view ? `${pct(f.submit, f.view)}% of viewers sent it` : 'No data yet' })),
+      h('div', { class: 'pad funnel' }, ...steps.map(([k, text, n], i) => h('div', { class: 'f-step' },
+        h('div', { class: 'f-lbl' }, h('span', { text }), h('b', { text: n }),
+          i ? h('span', { class: 'f-rate', text: steps[i - 1][2] ? `${pct(n, steps[i - 1][2])}% of previous` : '' }) : null),
+        h('div', { class: 'f-track', 'aria-hidden': 'true' }, h('span', { class: `f-fill sw-${form}`, style: `width:${n ? Math.max(3, (n / top) * 100) : 0}%` })),
+      )),
+      f.start ? h('p', { class: 'f-note', text: dropped ? `${dropped} ${dropped === 1 ? 'person' : 'people'} (${pct(dropped, f.start)}%) started but didn’t send. Fewer or clearer questions usually help.` : 'Everyone who started also sent it.' }) : null),
+    )
+  }
+  const anyData = data.pages.length > 0
+  fill(box, h('div', { class: 'page' },
+    pageHead('Analytics', 'How many visitors see each form, start filling it in and send it. Counts only: nothing about the visitor is stored.', rangeCtl),
+    anyData ? null : h('div', { class: 'status-line warn' }, 'No form activity yet. Counting starts once the website is built with VITE_CRM_API pointing at this portal.'),
+    h('div', { class: 'pair' }, funnelCard('enquiry'), funnelCard('cv')),
+    h('section', { class: 'panel' },
+      h('div', { class: 'panel-h' }, h('h3', { text: 'By page' }), h('span', { class: 'fine', text: `Last ${data.days} days` })),
+      anyData ? h('div', { class: 'table-wrap' }, h('table', { class: 'data-table' },
+        h('thead', {}, h('tr', {}, h('th', { text: 'Page' }), h('th', { text: 'Form' }), h('th', { class: 'num', text: 'Saw' }), h('th', { class: 'num', text: 'Started' }), h('th', { class: 'num', text: 'Sent' }), h('th', { class: 'num', text: 'Sent / saw' }))),
+        h('tbody', {}, ...data.pages.map((p) => h('tr', {},
+          h('td', { text: p.page }), h('td', {}, formTag(p.form)), h('td', { class: 'num', text: p.view }), h('td', { class: 'num', text: p.start }), h('td', { class: 'num', text: p.submit }),
+          h('td', { class: 'num', text: p.view ? `${pct(p.submit, p.view)}%` : '–' })))))) : h('p', { class: 'muted pad', text: 'Pages appear here as visitors use the forms.' }),
+    ),
+    h('p', { class: 'fine', text: 'Reply times, sources and the team table are on the Overview.' }),
+  ))
+}
+
+/** Settings → Assignment: rules that give new submissions an owner, and an optional rotation. */
+function assignmentPanel(draft, touch, note) {
+  draft.assignment = draft.assignment || { enabled: false, rules: [], rotate: [], notifyOwner: true }
+  const a = draft.assignment
+  const team = (state.team || []).map((t) => t.name)
+  const MATCH = { enquiry: [['any', 'Any submission'], ['type', 'Enquiry type is'], ['service', 'Service is']], cv: [['any', 'Any CV'], ['career', 'Career field is']] }
+  // The website's four service pillars (src/content/pillars.ts), as offered in the Contact form.
+  const SERVICES = ['Global Workforce Solutions', 'Remote Staffing & Managed Workforce', 'Human Capital & HR Solutions', 'Workforce Technology & Transformation', 'Help me choose']
+  const valuesFor = (r) => (r.match === 'type' ? TYPES.enquiry : r.match === 'career' ? TYPES.cv : r.match === 'service' ? SERVICES : [])
+  const box = h('div', { class: 'rules' })
+  const draw = () => {
+    fill(box, ...a.rules.map((r, i) => {
+      const values = valuesFor(r)
+      return h('div', { class: 'rule' },
+        h('span', { class: 'muted', text: 'When' }),
+        h('select', { 'aria-label': 'Form', onchange: (e) => { r.form = e.target.value; r.match = 'any'; r.value = ''; touch(); draw() } },
+          h('option', { value: 'enquiry', selected: r.form === 'enquiry' ? true : null, text: 'Contact form' }),
+          h('option', { value: 'cv', selected: r.form === 'cv' ? true : null, text: 'CV form' })),
+        h('select', { 'aria-label': 'Condition', onchange: (e) => { r.match = e.target.value; r.value = ''; touch(); draw() } },
+          ...MATCH[r.form].map(([k, t]) => h('option', { value: k, selected: r.match === k ? true : null, text: t }))),
+        r.match === 'any' ? h('span', {}) : h('select', { 'aria-label': 'Value', onchange: (e) => { r.value = e.target.value; touch() } },
+          h('option', { value: '', text: 'Choose…' }), ...values.map((v) => h('option', { value: v, selected: r.value === v ? true : null, text: v }))),
+        h('span', { class: 'muted', text: 'give it to' }),
+        h('select', { 'aria-label': 'Owner', onchange: (e) => { r.owner = e.target.value; touch() } },
+          h('option', { value: '', text: 'Choose a person' }), ...team.map((n) => h('option', { value: n, selected: r.owner === n ? true : null, text: n }))),
+        h('button', { type: 'button', class: 'icon-btn sm', title: 'Remove rule', 'aria-label': 'Remove rule', onclick: () => { a.rules.splice(i, 1); touch(); draw() }, text: '✕' }),
+      )
+    }),
+    h('div', {}, h('button', { type: 'button', class: 'btn btn-quiet btn-small', onclick: () => { a.rules.push({ form: 'enquiry', match: 'any', value: '', owner: '' }); touch(); draw() }, text: '+ Add rule' })))
+  }
+  draw()
+  return h('section', { class: 'panel' },
+    h('div', { class: 'panel-h' }, h('h3', { text: 'Assignment' }), note),
+    h('div', { class: 'pad stack' },
+      h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: a.enabled ? true : null, onchange: (e) => { a.enabled = e.target.checked; touch() } }),
+        h('span', {}, h('b', { text: 'Assign new submissions automatically' }), ': each new enquiry or CV gets an owner as soon as it arrives.')),
+      h('p', { class: 'fine', style: 'margin: 0', text: 'Rules are checked from top to bottom; the first that matches decides the owner.' }),
+      box,
+      h('div', { class: 'field' }, 'When no rule matches, take turns between',
+        team.length ? h('div', { class: 'rotate' }, ...team.map((n) => h('label', {},
+          h('input', { type: 'checkbox', checked: a.rotate.includes(n) ? true : null, onchange: (e) => {
+            a.rotate = e.target.checked ? [...new Set([...a.rotate, n])] : a.rotate.filter((x) => x !== n); touch()
+          } }), n))) : h('span', { class: 'fine', text: 'Invite people under Users first.' }),
+        h('span', { class: 'fine', text: 'Leave everyone unticked to keep unmatched submissions unassigned.' })),
+      h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: a.notifyOwner ? true : null, onchange: (e) => { a.notifyOwner = e.target.checked; touch() } }),
+        h('span', {}, h('b', { text: 'Email the new owner' }), ' as well as the alert list.')),
+    ),
   )
 }
 

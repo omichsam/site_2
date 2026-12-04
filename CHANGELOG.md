@@ -7,6 +7,17 @@ Each release is also named after a place in Kenya, in alphabetical order (see [d
 ## [Unreleased]
 
 ### Changed
+- Fonts: headings, the wordmark and labels use Plus Jakarta Sans, and body text uses Inter. Both are variable fonts bundled with the site, replacing the Lora serif headings.
+- The Careers page shows open jobs published in the portal (when `VITE_CRM_API` is set). Apply opens the CV form with the job chosen, and the application is linked to the job.
+- Both forms report anonymous view, start and send counts to the portal for the form funnel. No personal details are sent.
+- Portal:
+  - A minimal side menu (collapsible), a top bar with search (press `/`) and an account menu, and the same fonts as the site.
+  - Jobs: create, open and close vacancies; see applications per job.
+  - Analytics: a form funnel per form and page.
+  - Automatic assignment rules and taking turns, with an email to the new owner.
+  - Bulk assign, move and follow-up; an owner filter; owners are chosen from the team list.
+  - A simpler Overview.
+  - Names and other one-line fields are stripped of HTML tags when a form arrives.
 - The CV form on the Careers page sends the CV file and details straight to the team when the portal is connected (`VITE_CRM_API`). The candidate gets a reference such as CV-1043 and a confirmation email. Only PDF and Word files up to 5 MB are accepted. Without the portal, the form still opens an email draft.
 - The CRM is now the Avenyra Portal, redesigned around the website forms:
   - An Overview page shows who is waiting for a reply, follow-ups due, typical first-reply time, submissions per day, what people ask about, the pages forms are sent from, and the pipeline for each form.

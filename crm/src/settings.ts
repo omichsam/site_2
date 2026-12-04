@@ -4,6 +4,16 @@
 import { type Env, clean, isEmail, list, parseAddress } from './util'
 
 export interface Template { name: string; body: string }
+/** "When a <form> submission's <match> is <value>, give it to <owner>." */
+export interface AssignRule { form: 'enquiry' | 'cv'; match: 'any' | 'type' | 'service' | 'career'; value: string; owner: string }
+export interface Assignment {
+  enabled: boolean
+  rules: AssignRule[]
+  /** When no rule matches, take turns between these people (empty: leave unassigned). */
+  rotate: string[]
+  /** Email the new owner as well as the alert list. */
+  notifyOwner: boolean
+}
 export interface Settings {
   senderName: string
   senderEmail: string
@@ -22,6 +32,7 @@ export interface Settings {
   confirmContact: { subject: string; body: string }
   confirmCv: { subject: string; body: string }
   templates: { enquiry: Template[]; cv: Template[] }
+  assignment: Assignment
 }
 
 /** Fill-in fields available in confirmation emails and reply templates. */
@@ -48,6 +59,7 @@ export function defaults(env: Env): Settings {
       subject: 'We’ve received your CV ({ref})',
       body: 'Dear {first_name},\n\nThank you for sending your CV to {company}. It is now in our talent pool, and our recruitment team will contact you when a suitable role opens.\n\nYour reference is {ref}. To update your details or add anything, simply reply to this email.',
     },
+    assignment: { enabled: false, rules: [], rotate: [], notifyOwner: true },
     templates: {
       enquiry: [
         { name: 'Suggest a call', body: 'Dear {first_name},\n\nThank you for contacting {company}. I would be glad to discuss this with you. Are you available for a short call this week? Please let me know a day and time that suits you.\n\nKind regards,\n{my_name}' },
@@ -137,7 +149,42 @@ export function validate(env: Env, input: Record<string, unknown>): { ok: true; 
       .filter((x) => x.name && x.body)
     out.templates = { enquiry: one(t.enquiry), cv: one(t.cv) }
   }
+  if ('assignment' in input) {
+    const a = (input.assignment ?? {}) as Record<string, unknown>
+    const rules = (Array.isArray(a.rules) ? a.rules : []).slice(0, 40).map((r) => {
+      const x = r as Record<string, unknown>
+      return {
+        form: x.form === 'cv' ? 'cv' : 'enquiry',
+        match: (['any', 'type', 'service', 'career'] as const).includes(x.match as AssignRule['match']) ? x.match as AssignRule['match'] : 'any',
+        value: clean(x.value, 120),
+        owner: clean(x.owner, 60),
+      } as AssignRule
+    }).filter((r) => r.owner && (r.match === 'any' || r.value))
+    const rotate = [...new Set((Array.isArray(a.rotate) ? a.rotate : []).map((n) => clean(n, 60)).filter(Boolean))].slice(0, 30)
+    out.assignment = { enabled: a.enabled === true, rules, rotate, notifyOwner: a.notifyOwner !== false }
+  }
   return { ok: true, value: out }
+}
+
+/**
+ * The owner for a new submission under the assignment rules, or null.
+ * Rules are checked in order; the first match wins. Otherwise people in the rotation take turns.
+ */
+export async function autoAssign(env: Env, s: Settings, sub: { form: string; enquiry_type?: string; solution?: string; career?: string }) {
+  const a = s.assignment
+  if (!a?.enabled) return null
+  const active = new Set((await env.DB.prepare('SELECT name FROM users WHERE active = 1').all<{ name: string }>()).results.map((u) => u.name))
+  const value = (m: AssignRule['match']) => (m === 'type' ? sub.enquiry_type : m === 'service' ? sub.solution : m === 'career' ? sub.career : '') ?? ''
+  for (const r of a.rules) {
+    if (r.form !== sub.form || !active.has(r.owner)) continue
+    if (r.match === 'any' || value(r.match).toLowerCase() === r.value.toLowerCase()) return { owner: r.owner, how: 'rule' as const }
+  }
+  const pool = a.rotate.filter((n) => active.has(n))
+  if (!pool.length) return null
+  // A shared counter in the settings table, so turns continue across requests.
+  const row = await env.DB.prepare(`INSERT INTO settings (key, value) VALUES ('rotateIndex', '1')
+    ON CONFLICT(key) DO UPDATE SET value = CAST(value AS INTEGER) + 1 RETURNING value`).first<{ value: string }>()
+  return { owner: pool[(Number(row?.value ?? 1) - 1) % pool.length], how: 'rotation' as const }
 }
 
 export async function save(env: Env, value: Partial<Settings>, by: string) {

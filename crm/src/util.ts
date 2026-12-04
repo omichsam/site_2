@@ -65,7 +65,9 @@ export const list = (value: string | undefined) => (value ?? '').split(',').map(
 export function clean(value: unknown, max: number, multiline = false) {
   if (typeof value !== 'string') return ''
   let s = value.replace(/\u0000/g, '').trim()
-  if (!multiline) s = s.replace(/[\r\n\t]+/g, ' ')
+  // One-line fields (names, organisations, titles): drop anything that looks like an HTML tag,
+  // so text such as "<img ...>" never shows up in the portal or in emails.
+  if (!multiline) s = s.replace(/[\r\n\t]+/g, ' ').replace(/<\/?[a-z!][^>]*>/gi, ' ').replace(/\s{2,}/g, ' ').trim()
   return s.slice(0, max)
 }
 

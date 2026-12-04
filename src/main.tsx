@@ -4,15 +4,10 @@ import { BrowserRouter } from 'react-router-dom'
 import App from './App.tsx'
 import { ROUTER_BASENAME } from './lib/asset.ts'
 // Fonts are bundled with the site rather than loaded from Google Fonts.
-import '@fontsource/inter/400.css'
-import '@fontsource/inter/500.css'
-import '@fontsource/inter/600.css'
-import '@fontsource/inter/700.css'
-import '@fontsource/lora/600.css'
-import '@fontsource/lora/700.css'
-import '@fontsource/plus-jakarta-sans/600.css'
-import '@fontsource/plus-jakarta-sans/700.css'
-import '@fontsource/plus-jakarta-sans/800.css'
+// Variable fonts: every weight from one file each. Plus Jakarta Sans for
+// headings, the wordmark and labels; Inter for reading text.
+import '@fontsource-variable/inter/wght.css'
+import '@fontsource-variable/plus-jakarta-sans/wght.css'
 import './index.css'
 
 const app = (

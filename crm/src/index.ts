@@ -1,6 +1,7 @@
 import { accountRoute, publicAccountRoute } from './accounts'
 import { currentUser, type User } from './auth'
 import { createEnquiry, getEnquiry, logEvent, replyToContact, type EnquiryRow, type NewEnquiry } from './enquiries'
+import { funnel, jobsRoute, openJobBySlug, publicEvent, publicJobs } from './features'
 import { handleEmail } from './inbound'
 import { sendMail } from './mail'
 import { defaults, PLACEHOLDERS, save, settings, validate, verifiedDomain } from './settings'
@@ -16,6 +17,8 @@ export default {
       const isPublic = req.method === 'POST' || req.method === 'OPTIONS'
       if (url.pathname === '/api/enquiries' && isPublic) return publicSubmit(req, env, ctx)
       if (url.pathname === '/api/cv' && isPublic) return publicCv(req, env, ctx)
+      if (url.pathname === '/api/jobs' && (req.method === 'GET' || req.method === 'OPTIONS')) return publicJobs(req, env)
+      if (url.pathname === '/api/events' && isPublic) return publicEvent(req, env)
       if (url.pathname.startsWith('/api/')) return api(req, env, url)
       return env.ASSETS.fetch(req)
     } catch (err) {
@@ -138,7 +141,7 @@ async function publicCv(req: Request, env: Env, ctx: ExecutionContext) {
   const fileName = (file.name.replace(/[^\w.\- ()]+/g, '_').slice(-120)) || `cv.${ext}`
   await env.FILES.put(key, file.stream(), { httpMetadata: { contentType: kind.mime }, customMetadata: { name: fileName } })
 
-  const details = Object.fromEntries(([
+  const details: Record<string, string> = Object.fromEntries(([
     ['Location', text('location', 120)],
     ['Career field', text('category', 80)],
     ['Preferred employment type', text('employmentType', 60)],
@@ -146,8 +149,12 @@ async function publicCv(req: Request, env: Env, ctx: ExecutionContext) {
     ['Years of experience', text('experience', 60)],
   ] as const).filter(([, v]) => v))
 
+  // Applying for a specific open job (from its Apply button on the Careers page).
+  const job = await openJobBySlug(env, text('job', 80))
+  if (job) details['Applying for'] = job.title
+
   const ref = await createEnquiry(env, {
-    ...EMPTY, form: 'cv', name, email, phone: text('phone', 40), message: text('message', 5000, true), source_page: text('page', 300),
+    ...EMPTY, form: 'cv', job_id: job?.id ?? null, name, email, phone: text('phone', 40), message: text('message', 5000, true), source_page: text('page', 300),
     details, cv: { key, name: fileName, size: file.size, type: kind.mime },
   }, ctx)
   return json({ ok: true, ref }, 201, cors)
@@ -171,6 +178,13 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
   const account = await accountRoute(req, env, path, me)
   if (account) return account
   if (path.startsWith('/api/settings')) return settingsRoute(req, env, path, me)
+  if (path.startsWith('/api/portal/jobs')) return jobsRoute(req, env, path, me)
+  if (path === '/api/funnel') return json({ ok: true, ...(await funnel(env, Number(url.searchParams.get('days')) || 30)) })
+  if (path === '/api/team') {
+    const rows = await env.DB.prepare('SELECT id, name, email, role FROM users WHERE active = 1 ORDER BY name COLLATE NOCASE').all()
+    return json({ ok: true, team: rows.results })
+  }
+  if (path === '/api/enquiries/bulk' && req.method === 'POST') return bulkUpdate(env, (await req.json().catch(() => ({}))) as Record<string, unknown>, author)
   if (path === '/api/stats') return json({ ok: true, ...(await stats(env)) })
   if (path === '/api/overview') return json({ ok: true, ...(await overview(env, Number(url.searchParams.get('days')) || 30)) })
   if (path === '/api/enquiries' && req.method === 'GET') return json({ ok: true, items: await listEnquiries(env, url) })
@@ -254,6 +268,11 @@ async function listEnquiries(env: Env, url: URL) {
   else if (view === 'done') where.push(`e.status IN ('won','lost','closed')`)
   else if ((STATUSES as readonly string[]).includes(view)) { where.push('e.status = ?'); binds.push(view) }
   if ((FORMS as readonly string[]).includes(form)) { where.push('e.form = ?'); binds.push(form) }
+  const job = Number(url.searchParams.get('job') ?? 0)
+  if (job) { where.push('e.job_id = ?'); binds.push(job) }
+  const owner = clean(url.searchParams.get('owner') ?? '', 60)
+  if (owner === '-') where.push(`(e.owner IS NULL OR e.owner = '')`)
+  else if (owner) { where.push('e.owner = ?'); binds.push(owner) }
   if (type) { where.push(`(e.enquiry_type = ? OR json_extract(e.details, '$."Career field"') = ?)`); binds.push(type, type) }
   if (q) {
     where.push('(e.ref LIKE ? OR c.name LIKE ? OR c.email LIKE ? OR c.organisation LIKE ? OR e.message LIKE ? OR e.details LIKE ?)')
@@ -490,4 +509,24 @@ async function settingsRoute(req: Request, env: Env, path: string, me: User) {
     return json({ ok: true, delivery: sent.status, to: me.email })
   }
   return fail('Not found', 404)
+}
+
+// ---------- Bulk actions ----------
+
+/** The same change for many submissions: stage, owner or follow-up date. Each change is logged on each one. */
+async function bulkUpdate(env: Env, body: Record<string, unknown>, author: string) {
+  const refs = (Array.isArray(body.refs) ? body.refs : []).map(String).filter((r) => new RegExp(`^${REF}$`).test(r)).slice(0, 200)
+  if (!refs.length) return fail('Choose at least one submission.')
+  const change: Record<string, unknown> = {}
+  for (const k of ['status', 'owner', 'follow_up_on']) if (k in body) change[k] = body[k]
+  if (!Object.keys(change).length) return fail('Nothing to change.')
+  let done = 0
+  for (const ref of refs) {
+    const e = await getEnquiry(env, ref)
+    if (!e) continue
+    const res = await updateEnquiry(env, e, change, author)
+    if (res.ok) done++
+    else return res
+  }
+  return json({ ok: true, updated: done })
 }

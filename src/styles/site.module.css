@@ -16,10 +16,10 @@
   --line: rgba(159, 147, 209, 0.42); /* soft periwinkle, for dividers and borders */
   --white: #FFFFFF;
   --maxw: 1180px;
-  --display: 'Lora', Georgia, 'Times New Roman', serif; /* headings */
-  --brand: 'Plus Jakarta Sans', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif; /* wordmark */
-  --sans: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
-  --label: 'Plus Jakarta Sans', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif; /* uppercase eyebrows & tags */
+  --display: 'Plus Jakarta Sans Variable', 'Plus Jakarta Sans', 'Inter Variable', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; /* headings */
+  --brand: 'Plus Jakarta Sans Variable', 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif; /* wordmark */
+  --sans: 'Inter Variable', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --label: 'Plus Jakarta Sans Variable', 'Plus Jakarta Sans', 'Inter Variable', -apple-system, BlinkMacSystemFont, sans-serif; /* uppercase eyebrows & tags */
 
   margin: 0;
   background: var(--offwhite);
@@ -51,7 +51,8 @@
 .page h1, .page h2, .page h3, .page h4 {
   font-family: var(--display);
   font-weight: 700;
-  letter-spacing: -.01em;
+  /* A geometric sans reads best slightly tightened at heading sizes. */
+  letter-spacing: -.022em;
   margin: 0;
   color: var(--indigo);
   line-height: 1.15;

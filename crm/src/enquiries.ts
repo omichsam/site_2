@@ -1,6 +1,6 @@
 // Creating enquiries, the thread of messages, and replies to the visitor.
 import { sendMail } from './mail'
-import { alertRecipients, settings } from './settings'
+import { alertRecipients, autoAssign, settings } from './settings'
 import { confirmation, newEnquiryAlert, replyAlert, teamReply, type EnquiryForMail } from './templates'
 import { type Env, DONE, type FormKind, nowIso, randomHex, replyAddress, statusLabel, type Status } from './util'
 
@@ -21,12 +21,14 @@ export interface NewEnquiry {
   /** Answers only this form asks for, shown as label → value. */
   details?: Record<string, string>
   cv?: { key: string; name: string; size: number; type: string }
+  job_id?: number | null
 }
 
 export interface EnquiryRow {
   id: number
   ref: string
   form: FormKind
+  job_id: number | null
   details: string | null
   cv_key: string | null
   cv_name: string | null
@@ -72,10 +74,10 @@ export async function createEnquiry(env: Env, input: NewEnquiry, ctx: ExecutionC
   const temp = `tmp-${token}`
   const now = nowIso()
   const inserted = await db.prepare(
-    `INSERT INTO enquiries (ref, form, details, cv_key, cv_name, cv_size, cv_type, contact_id, enquiry_type, solution, roles, headcount, team_location, start_date, message, reply_token, source_page, last_inbound_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO enquiries (ref, job_id, form, details, cv_key, cv_name, cv_size, cv_type, contact_id, enquiry_type, solution, roles, headcount, team_location, start_date, message, reply_token, source_page, last_inbound_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).bind(
-    temp, input.form, input.details ? JSON.stringify(input.details) : null,
+    temp, input.job_id ?? null, input.form, input.details ? JSON.stringify(input.details) : null,
     input.cv?.key ?? null, input.cv?.name ?? null, input.cv?.size ?? null, input.cv?.type ?? null,
     contact!.id, nullIfEmpty(input.enquiry_type), nullIfEmpty(input.solution), nullIfEmpty(input.roles), nullIfEmpty(input.headcount),
     nullIfEmpty(input.team_location), nullIfEmpty(input.start_date), input.message, token, nullIfEmpty(input.source_page), now,
@@ -87,16 +89,28 @@ export async function createEnquiry(env: Env, input: NewEnquiry, ctx: ExecutionC
     db.prepare(`INSERT INTO messages (enquiry_id, kind, author, from_addr, subject, body) VALUES (?, 'in', ?, ?, ?, ?)`).bind(id, input.name, input.email, input.form === 'cv' ? 'CV submitted on the website' : 'Website enquiry', input.message || (input.form === 'cv' ? 'CV submitted (no note added).' : '')),
   ])
 
+  // Automatic assignment (Settings → Assignment).
+  const s = await settings(env)
+  const assigned = await autoAssign(env, s, { form: input.form, enquiry_type: input.enquiry_type, solution: input.solution, career: input.details?.['Career field'] })
+  if (assigned) {
+    await db.prepare('UPDATE enquiries SET owner = ? WHERE id = ?').bind(assigned.owner, id).run()
+    await logEvent(env, Number(id), `Assigned to ${assigned.owner} automatically (${assigned.how === 'rule' ? 'assignment rule' : 'taking turns'})`)
+  }
+
   const forMail: EnquiryForMail = { ref, ...input }
   const reply = replyAddress(env, token)
   // Emails go out after the visitor already has their answer.
   ctx.waitUntil((async () => {
-    const s = await settings(env)
     const c = confirmation(s, forMail)
     const sent = await sendMail(env, { to: input.email, subject: c.subject, text: c.text, replyTo: reply })
     await logEvent(env, Number(id), sent.status === 'failed' ? `Confirmation email to ${input.email} failed: ${sent.error}` : `Confirmation email sent to ${input.email}`)
     const alert = newEnquiryAlert(env, s, forMail)
-    for (const to of alertRecipients(s, input.form)) await sendMail(env, { to, subject: alert.subject, text: alert.text, replyTo: reply })
+    const recipients = new Set(alertRecipients(s, input.form))
+    if (assigned && s.assignment.notifyOwner) {
+      const owner = await db.prepare('SELECT email FROM users WHERE name = ? AND active = 1').bind(assigned.owner).first<{ email: string }>()
+      if (owner) recipients.add(owner.email)
+    }
+    for (const to of recipients) await sendMail(env, { to, subject: alert.subject, text: alert.text, replyTo: reply })
   })())
   return ref
 }

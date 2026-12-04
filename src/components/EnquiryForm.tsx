@@ -1,9 +1,10 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import styles from '../styles/site.module.css'
 import { CONTACT, enquiryTypes } from '../content/company'
 import { headcountBands, pillars } from '../content/pillars'
 import { trackEvent } from '../lib/analytics'
+import { CRM_API, trackForm, type LiveJob } from '../lib/portal'
 
 type Field = { label: string; name: string; type?: string; required?: boolean; options?: readonly string[]; wide?: boolean; rows?: number }
 
@@ -48,17 +49,38 @@ const FORMS: Record<'enquiry' | 'cv', { subject: (data: FormData) => string; fie
 // Portal (crm/): the submission is saved (with the CV file), the team is emailed
 // and the sender gets a confirmation with a reference. Otherwise the form opens
 // a pre-filled email draft addressed to Avenyra Global.
-const CRM_API = (import.meta.env.VITE_CRM_API ?? '').replace(/\/$/, '')
 const TURNSTILE_SITEKEY = import.meta.env.VITE_TURNSTILE_SITEKEY ?? ''
 
 type Sent = { state: 'idle' } | { state: 'sending' } | { state: 'sent'; ref: string } | { state: 'error'; message: string; mailto: string }
-export default function EnquiryForm({ kind = 'enquiry', defaultType, defaultSolution }: { kind?: 'enquiry' | 'cv'; defaultType?: string; defaultSolution?: string }) {
+export default function EnquiryForm({ kind = 'enquiry', defaultType, defaultSolution, jobs = [], jobSlug = '', onJobChange }: {
+  kind?: 'enquiry' | 'cv'; defaultType?: string; defaultSolution?: string
+  /** CV form: open jobs from the portal, the one chosen, and a callback when it changes. */
+  jobs?: LiveJob[]; jobSlug?: string; onJobChange?: (slug: string) => void
+}) {
   const defaults: Record<string, string | undefined> = { enquiryType: defaultType, solution: defaultSolution }
   const config = FORMS[kind]
   const [mailto, setMailto] = useState<string | null>(null)
   const [sent, setSent] = useState<Sent>({ state: 'idle' })
   const useCrm = !!CRM_API
   const isCv = kind === 'cv'
+  const formRef = useRef<HTMLFormElement>(null)
+  const started = useRef(false)
+
+  // Funnel counts (portal only): the form came into view, and someone started filling it in.
+  useEffect(() => {
+    const el = formRef.current
+    if (!useCrm || !el || typeof IntersectionObserver === 'undefined') return
+    const io = new IntersectionObserver((entries) => {
+      if (entries.some((e) => e.isIntersecting)) { trackForm(kind, 'view'); io.disconnect() }
+    }, { threshold: 0.35 })
+    io.observe(el)
+    return () => io.disconnect()
+  }, [useCrm, kind])
+  const onFirstInput = () => {
+    if (started.current || !useCrm) return
+    started.current = true
+    trackForm(kind, 'start')
+  }
 
   // Cloudflare Turnstile spam check, only when the CRM and a site key are configured.
   useEffect(() => {
@@ -100,7 +122,7 @@ export default function EnquiryForm({ kind = 'enquiry', defaultType, defaultSolu
       if (isCv) {
         // Multipart, so the CV file travels with the details.
         const body = new FormData()
-        for (const [k, v] of Object.entries({ ...fields, ...extra, consent: 'true' })) body.append(k, v)
+        for (const [k, v] of Object.entries({ ...fields, ...extra, consent: 'true', job: jobSlug })) body.append(k, v)
         const file = data.get('cv')
         if (file instanceof File && file.size) body.append('cv', file, file.name)
         res = await fetch(`${CRM_API}/api/cv`, { method: 'POST', body })
@@ -111,6 +133,7 @@ export default function EnquiryForm({ kind = 'enquiry', defaultType, defaultSolu
       if (!res.ok || !result.ok || !result.ref) throw new Error(result.error || (isCv ? 'Your CV could not be sent.' : 'The enquiry could not be sent.'))
       setSent({ state: 'sent', ref: result.ref })
       trackEvent(isCv ? 'form-cv-submitted' : 'form-enquiry-submitted', detail)
+      trackForm(kind, 'submit')
       form.reset()
     } catch (err) {
       setSent({ state: 'error', message: err instanceof Error ? err.message : 'Your details could not be sent.', mailto: link })
@@ -118,7 +141,7 @@ export default function EnquiryForm({ kind = 'enquiry', defaultType, defaultSolu
   }
 
   return (
-    <form className={styles.form} onSubmit={onSubmit}>
+    <form ref={formRef} className={styles.form} onSubmit={onSubmit} onFocusCapture={onFirstInput}>
       {sent.state === 'sent' && (
         <div className={styles.formNotice} role="status">
           <strong>{isCv ? 'Thank you. Your CV has been received.' : 'Thank you. Your enquiry has been sent.'}</strong>
@@ -142,6 +165,15 @@ export default function EnquiryForm({ kind = 'enquiry', defaultType, defaultSolu
         </div>
       )}
       <div className={styles.formGrid}>
+        {useCrm && isCv && jobs.length > 0 && (
+          <label className={`${styles.formField} ${styles.formFieldWide}`}>
+            <span>Applying for</span>
+            <select name="job" value={jobSlug} onChange={(e) => onJobChange?.(e.target.value)}>
+              <option value="">No specific job: register my CV for future roles</option>
+              {jobs.map((j) => <option key={j.slug} value={j.slug}>{j.title}{j.location ? ` · ${j.location}` : ''}</option>)}
+            </select>
+          </label>
+        )}
         {config.fields.map((field) => (
           <label key={field.name} className={`${styles.formField} ${field.wide ? styles.formFieldWide : ''}`}>
             <span>{field.label}{field.required ? ' *' : ''}</span>

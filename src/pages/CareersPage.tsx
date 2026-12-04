@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import styles from '../styles/site.module.css'
 import Layout from '../components/Layout'
@@ -7,7 +7,8 @@ import PageHero from '../components/PageHero'
 import EnquiryForm from '../components/EnquiryForm'
 import { ArrowRightIcon, CheckIcon, PinIcon, TeamIcon } from '../components/icons'
 import { CONTACT, employmentTypes } from '../content/company'
-import { jobs } from '../content/jobs'
+import { jobs as builtInJobs } from '../content/jobs'
+import { CRM_API, useLiveJobs } from '../lib/portal'
 import { longDate } from '../lib/format'
 import Photo from '../components/Photo'
 import JumpTabs from '../components/JumpTabs'
@@ -28,8 +29,8 @@ const STEPS = [
   { step: '04', title: 'Interview and feedback', text: 'Shortlisted candidates are invited to interview. People formally assessed receive feedback.' },
 ]
 
-const ON_THIS_PAGE = [
-  { href: '#opportunities', label: `Jobs (${jobs.length})` },
+const onThisPage = (count: number) => [
+  { href: '#opportunities', label: `Jobs (${count})` },
   { href: '#submit-cv', label: 'Register your CV' },
   { href: '#how-it-works', label: 'How it works' },
   { href: '#career-fields', label: 'Career fields' },
@@ -39,8 +40,16 @@ const applyLink = (title: string) =>
   `mailto:${CONTACT.email}?subject=${encodeURIComponent(`Application: ${title}`)}&body=${encodeURIComponent('Please attach your CV (PDF or DOCX) before sending.')}`
 
 // Careers: open jobs first, then CV registration, then how the process works
-// and the fields we recruit for. Vacancies come from content/jobs.ts.
+// and the fields we recruit for. Vacancies come from the portal when it is
+// connected (VITE_CRM_API), otherwise from content/jobs.ts.
 export default function CareersPage() {
+  const live = useLiveJobs()
+  const jobs = live ?? builtInJobs
+  const [jobSlug, setJobSlug] = useState('')
+  const apply = (slug: string) => {
+    setJobSlug(slug)
+    document.getElementById('submit-cv')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }
   return (
     <Layout>
       <PageHero
@@ -66,7 +75,7 @@ export default function CareersPage() {
       </PageHero>
 
       {/* On this page: tabs that stay under the header while scrolling. */}
-      <JumpTabs items={ON_THIS_PAGE} />
+      <JumpTabs items={onThisPage(jobs.length)} />
 
       {/* 1. Jobs */}
       <section id="opportunities" className={styles.section}>
@@ -90,10 +99,14 @@ export default function CareersPage() {
                     <div className={styles.jobMeta}>
                       <span><PinIcon size={14} /> {job.location}</span>
                       <span>{job.employmentType}</span>
-                      <span>Closes {longDate(job.closingDate)}</span>
+                      {job.closingDate && <span>Closes {longDate(job.closingDate)}</span>}
                     </div>
                   </div>
-                  <a href={applyLink(job.title)} className={`${styles.btn} ${styles.btnPrimary}`}>Apply <ArrowRightIcon /></a>
+                  {CRM_API ? (
+                    <a href="#submit-cv" onClick={(e) => { e.preventDefault(); apply(job.slug) }} className={`${styles.btn} ${styles.btnPrimary}`}>Apply <ArrowRightIcon /></a>
+                  ) : (
+                    <a href={applyLink(job.title)} className={`${styles.btn} ${styles.btnPrimary}`}>Apply <ArrowRightIcon /></a>
+                  )}
                 </li>
               ))}
             </ul>
@@ -142,7 +155,7 @@ export default function CareersPage() {
             </div>
           </Reveal>
           <div className={styles.contactFormCard}>
-            <EnquiryForm kind="cv" />
+            <EnquiryForm kind="cv" jobs={live ?? []} jobSlug={jobSlug} onJobChange={setJobSlug} />
           </div>
         </div>
       </section>
