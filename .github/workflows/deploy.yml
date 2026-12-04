@@ -1,0 +1,109 @@
+# Deploy on every push to main:
+#   1. website → built here, then uploaded to cPanel (Host Pinnacle) over FTPS
+#   2. portal  → Cloudflare Worker (only when CLOUDFLARE_API_TOKEN is set)
+# Run it by hand from the Actions tab with "Run workflow".
+# Setup: docs/DEPLOY.md
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# One deploy at a time; a newer push waits for the running one.
+concurrency:
+  group: deploy-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  website:
+    name: Website → cPanel
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: Build (type-check, bundle, prerender every page)
+        run: npm run build
+        env:
+          # Repository variables (Settings → Secrets and variables → Actions → Variables).
+          VITE_SITE_URL: ${{ vars.SITE_URL || 'https://avenyraglobal.com' }}
+          VITE_CRM_API: ${{ vars.CRM_API }}
+          VITE_TURNSTILE_SITEKEY: ${{ vars.TURNSTILE_SITEKEY }}
+
+      - name: Check the build
+        run: |
+          test -f dist/index.html
+          test -f dist/404.html
+          test -f dist/.htaccess
+          echo "Pages built: $(find dist -name index.html | wc -l)"
+
+      - name: Upload to cPanel
+        uses: SamKirkland/FTP-Deploy-Action@v4.3.5
+        with:
+          server: ${{ secrets.CPANEL_FTP_SERVER }}
+          username: ${{ secrets.CPANEL_FTP_USERNAME }}
+          password: ${{ secrets.CPANEL_FTP_PASSWORD }}
+          protocol: ftps
+          port: 21
+          local-dir: ./dist/
+          # Folder on the server, relative to the FTP account's home. Default: public_html/
+          server-dir: ${{ vars.CPANEL_DIR || 'public_html/' }}
+          # Only changed files are sent; files removed from the site are removed from the server.
+          dangerous-clean-slate: false
+          exclude: |
+            **/.git*
+            **/.git*/**
+
+  portal:
+    name: Portal → Cloudflare
+    runs-on: ubuntu-latest
+    environment: production
+    env:
+      HAS_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN != '' }}
+    steps:
+      - uses: actions/checkout@v4
+        if: env.HAS_TOKEN == 'true'
+
+      - uses: actions/setup-node@v4
+        if: env.HAS_TOKEN == 'true'
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: crm/package-lock.json
+
+      - name: Install
+        if: env.HAS_TOKEN == 'true'
+        working-directory: crm
+        run: npm ci
+
+      - name: Type-check
+        if: env.HAS_TOKEN == 'true'
+        working-directory: crm
+        run: npx tsc --noEmit
+
+      - name: Update the database and deploy
+        if: env.HAS_TOKEN == 'true'
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          workingDirectory: crm
+          command: |
+            d1 migrations apply avenyra-crm --remote
+            deploy
+
+      - name: Skipped
+        if: env.HAS_TOKEN != 'true'
+        run: echo "CLOUDFLARE_API_TOKEN is not set, so the portal was not deployed. See docs/DEPLOY.md."

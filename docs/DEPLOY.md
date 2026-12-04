@@ -1,0 +1,93 @@
+# Deploying
+
+Every push to `main` runs the **Deploy** workflow (`.github/workflows/deploy.yml`):
+
+| Part | Where it goes | How |
+|---|---|---|
+| Website | cPanel on Host Pinnacle, folder `public_html` | Built on GitHub, then uploaded over FTPS. Only changed files are sent. |
+| Portal (`crm/`) | Cloudflare Workers, at `crm.avenyraglobal.com` | Database updates, then deploy. Skipped until a Cloudflare token is added. |
+
+You can also run it by hand: **Actions → Deploy → Run workflow**.
+
+The day-to-day routine:
+
+1. Work on a branch.
+2. Open a pull request.
+3. Merge it into `main`.
+
+The live site updates about two minutes after the merge.
+
+## One-time setup
+
+### 1. Create an FTP account in cPanel
+
+1. Sign in to cPanel at Host Pinnacle (`https://avenyraglobal.com:2083`, or from the Host Pinnacle client area).
+2. Open **Files → FTP Accounts**.
+3. Create an account, for example `deploy@avenyraglobal.com`.
+4. Give it a strong password.
+5. Set **Directory** to your home folder (`/home/<cpanel-user>`), so it can reach `public_html`.
+6. Note the **FTP server**, usually `ftp.avenyraglobal.com`. If the domain doesn't point at the server yet, use the server hostname from your Host Pinnacle welcome email instead.
+
+Port 21 with explicit TLS (FTPS) is used. Host Pinnacle's cPanel supports it, so passwords never travel in plain text.
+
+### 2. Add the secrets and variables in GitHub
+
+In the repository on GitHub, open **Settings → Secrets and variables → Actions**.
+
+**Secrets:**
+
+| Name | Value |
+|---|---|
+| `CPANEL_FTP_SERVER` | `ftp.avenyraglobal.com`, or the server hostname |
+| `CPANEL_FTP_USERNAME` | `deploy@avenyraglobal.com` |
+| `CPANEL_FTP_PASSWORD` | the FTP account password |
+| `CLOUDFLARE_API_TOKEN` | optional, for the portal. Create it in Cloudflare under **My Profile → API Tokens**, using the "Edit Cloudflare Workers" template plus **D1: Edit**. |
+| `CLOUDFLARE_ACCOUNT_ID` | optional, for the portal. Shown on the Cloudflare dashboard's Workers page. |
+
+**Variables:**
+
+| Name | Value |
+|---|---|
+| `SITE_URL` | `https://avenyraglobal.com`, used for links, the sitemap and search results. This is also the default. |
+| `CRM_API` | `https://crm.avenyraglobal.com` once the portal is live. Leave it unset until then, and the forms keep opening an email draft. |
+| `TURNSTILE_SITEKEY` | optional, the Cloudflare Turnstile site key |
+| `CPANEL_DIR` | optional. The default is `public_html/`. Use, for example, `public_html/staging/` to test in a subfolder. |
+
+**Optional extra safety:** under **Settings → Environments → production**, require a reviewer. Every deploy then waits for approval.
+
+### 3. Point the domain
+
+**If the domain uses Host Pinnacle's nameservers,** nothing changes. The site is served by cPanel.
+
+**If you also run the portal on Cloudflare,** do this instead:
+1. Move the nameservers to Cloudflare (`crm/README.md`, step 1).
+2. Keep an **A record** for `avenyraglobal.com` and `www` pointing at your Host Pinnacle server's IP address, which is shown in cPanel under **Server Information**.
+3. Keep the mail (MX) records for your cPanel mailboxes as they are.
+
+### 4. HTTPS
+
+In cPanel, open **Security → SSL/TLS Status** and run **AutoSSL** for the domain. `.htaccess` then sends every visitor to `https://avenyraglobal.com`.
+
+## What the website build contains
+
+`npm run build` type-checks the site, bundles it, and prerenders every page to `dist/<page>/index.html`, plus:
+- `404.html`, `sitemap.xml`, `robots.txt` and `llms.txt`
+- `.htaccess`, from `public/.htaccess`, which sets:
+  - HTTPS and the address without www
+  - the 404 page
+  - a one-year cache for hashed assets
+  - security headers
+  - compression
+
+Nothing has to run on the server: no Node.js, no database.
+
+## If a deploy fails
+
+Open **Actions → the failed run**, and read the red step.
+- **Install or Build:** the same error appears when you run `npm run build` on your computer. Fix it and push again.
+- **Upload to cPanel:**
+  - `530 Login incorrect`: check the FTP username, which is the full `name@domain`, and the password.
+  - A timeout: check `CPANEL_FTP_SERVER`. Some hosts need the server hostname rather than `ftp.<domain>`.
+- **Portal:** check `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`, and that `crm/wrangler.toml` has the real `database_id`.
+
+To undo a bad release, revert the commit on GitHub (or `git revert`) and push. The previous version is deployed again.
