@@ -117,3 +117,45 @@ function summary(e: EnquiryForMail) {
   const lines = rows.filter(([, v]) => v).map(([k, v]) => `${k}: ${v}`).join('\n')
   return e.message ? `${lines}\n\nMessage:\n${e.message}` : lines
 }
+
+// ---------- Portal accounts ----------
+
+/** Links use the # part of the address, which browsers never send to servers or logs. */
+export const passwordLink = (env: Env, token: string) => `${env.CRM_URL}/#/set-password/${token}`
+
+export function inviteEmail(env: Env, name: string, invitedBy: string, token: string) {
+  return {
+    subject: 'You have been invited to the Avenyra Portal',
+    text: [
+      `Hello ${firstName(name)},`,
+      `${invitedBy} has given you access to the Avenyra Portal, where the team handles the website's Contact form enquiries and CVs.`,
+      `Choose your password here (the link works once, for 7 days):\n${passwordLink(env, token)}`,
+      `Then sign in at ${env.CRM_URL} with this email address.`,
+      SIGNATURE,
+    ].join('\n\n'),
+  }
+}
+
+export function resetEmail(env: Env, name: string, token: string) {
+  return {
+    subject: 'Reset your Avenyra Portal password',
+    text: [
+      `Hello ${firstName(name)},`,
+      `Someone asked to reset the password for your Avenyra Portal account. If it was you, choose a new password here (the link works once, for 30 minutes):\n${passwordLink(env, token)}`,
+      `If you didn't ask for this, you can ignore this email. Your password stays the same.`,
+      SIGNATURE,
+    ].join('\n\n'),
+  }
+}
+
+export function passwordChangedEmail(env: Env, name: string) {
+  return {
+    subject: 'Your Avenyra Portal password was changed',
+    text: [
+      `Hello ${firstName(name)},`,
+      `The password for your Avenyra Portal account was just changed, and every device signed in to the account was signed out.`,
+      `If this wasn't you, reset your password straight away at ${env.CRM_URL} (choose "Forgot password?") and tell your portal admin.`,
+      SIGNATURE,
+    ].join('\n\n'),
+  }
+}

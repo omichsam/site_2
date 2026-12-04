@@ -9,8 +9,9 @@ export interface Env {
   REPLY_DOMAIN: string
   TEAM_EMAIL: string
   MAIL_PROVIDER: 'resend' | 'brevo' | 'log'
+  /** One-time key for creating the first admin account. ADMIN_PASSWORD is accepted too, for older setups. */
+  SETUP_KEY?: string
   ADMIN_PASSWORD?: string
-  SESSION_SECRET?: string
   RESEND_API_KEY?: string
   BREVO_API_KEY?: string
   TURNSTILE_SECRET?: string

@@ -46,7 +46,6 @@ TEAM_EMAIL = "info@avenyraglobal.com"
 # "resend" or "brevo" in production; "log" only records emails in the CRM (local testing).
 MAIL_PROVIDER = "resend"
 # Secrets (set with `npx wrangler secret put NAME`, never in this file):
-#   ADMIN_PASSWORD   password for the dashboard
-#   SESSION_SECRET   any long random string, signs the login cookie
+#   SETUP_KEY        one-time key for creating the first admin account
 #   RESEND_API_KEY   or BREVO_API_KEY, matching MAIL_PROVIDER
 #   TURNSTILE_SECRET optional: Cloudflare Turnstile spam check for the form

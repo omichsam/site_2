@@ -1,4 +1,5 @@
-import { checkPassword, clearCookie, configured, sessionCookie, signedIn } from './auth'
+import { accountRoute, publicAccountRoute } from './accounts'
+import { currentUser } from './auth'
 import { createEnquiry, getEnquiry, logEvent, replyToContact, type EnquiryRow, type NewEnquiry } from './enquiries'
 import { handleEmail } from './inbound'
 import { sendMail } from './mail'
@@ -26,7 +27,11 @@ export default {
   },
   async scheduled(_event: ScheduledController, env: Env) {
     await sendDigest(env)
-    await env.DB.prepare('DELETE FROM rate_limits WHERE window_start < ?').bind(Math.floor(Date.now() / 1000) - 86400).run()
+    await env.DB.batch([
+      env.DB.prepare('DELETE FROM rate_limits WHERE window_start < ?').bind(Math.floor(Date.now() / 1000) - 86400),
+      env.DB.prepare('DELETE FROM sessions WHERE expires_at < ?').bind(nowIso()),
+      env.DB.prepare('DELETE FROM password_tokens WHERE expires_at < ?').bind(new Date(Date.now() - 7 * 86400e3).toISOString()),
+    ])
   },
 } satisfies ExportedHandler<Env>
 
@@ -151,21 +156,19 @@ async function publicCv(req: Request, env: Env, ctx: ExecutionContext) {
 
 async function api(req: Request, env: Env, url: URL): Promise<Response> {
   const path = url.pathname.replace(/\/$/, '')
-  if (path === '/api/login' && req.method === 'POST') {
-    if (!configured(env)) return fail('The CRM password is not set up yet (ADMIN_PASSWORD, SESSION_SECRET).', 503)
-    if (await overLimit(env, `login:${clientIp(req)}`, 10, 900)) return fail('Too many attempts. Try again in 15 minutes.', 429)
-    const body = (await req.json().catch(() => ({}))) as { password?: string }
-    if (!(await checkPassword(env, String(body.password ?? '')))) return fail('Incorrect password.', 401)
-    return json({ ok: true }, 200, { 'set-cookie': await sessionCookie(env) })
-  }
-  if (path === '/api/logout' && req.method === 'POST') return json({ ok: true }, 200, { 'set-cookie': clearCookie() })
-
-  if (!(await signedIn(env, req))) return fail('Please sign in.', 401)
-  // Changes must come from the dashboard's own scripts (with SameSite=Strict, this blocks cross-site requests).
+  // Changes must come from the dashboard's own scripts: browsers won't send this
+  // header cross-site without permission, and the session cookie is SameSite=Strict.
   if (req.method !== 'GET' && req.headers.get('x-crm') !== '1') return fail('Not allowed', 403)
-  const author = clean(req.headers.get('x-crm-user') ?? '', 60) || 'Team'
 
-  if (path === '/api/me') return json({ ok: true, provider: env.MAIL_PROVIDER })
+  const open = await publicAccountRoute(req, env, path)
+  if (open) return open
+
+  const me = await currentUser(env, req)
+  if (!me) return fail('Please sign in.', 401)
+  const author = me.name
+
+  const account = await accountRoute(req, env, path, me)
+  if (account) return account
   if (path === '/api/stats') return json({ ok: true, ...(await stats(env)) })
   if (path === '/api/overview') return json({ ok: true, ...(await overview(env)) })
   if (path === '/api/enquiries' && req.method === 'GET') return json({ ok: true, items: await listEnquiries(env, url) })
@@ -181,8 +184,7 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
     const others = await env.DB.prepare('SELECT ref, form, status, created_at FROM enquiries WHERE contact_id = ? AND id != ? ORDER BY created_at DESC').bind(e.contact_id, e.id).all()
     return json({ ok: true, enquiry: publicEnquiry(e), messages: messages.results, others: others.results })
   }
-  // A plain download link can't send headers, so the name comes in ?by=.
-  if (m[2] === '/cv' && req.method === 'GET') return downloadCv(env, e, clean(url.searchParams.get('by') ?? '', 60) || author)
+  if (m[2] === '/cv' && req.method === 'GET') return downloadCv(env, e, author)
   if (!m[2] && req.method === 'PATCH') return updateEnquiry(env, e, (await req.json().catch(() => ({}))) as Record<string, unknown>, author)
   if (m[2] === '/reply' && req.method === 'POST') {
     const body = clean(((await req.json().catch(() => ({}))) as { body?: string }).body, 20000, true)

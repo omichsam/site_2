@@ -30,7 +30,7 @@ const TEMPLATES = {
 }
 
 const app = document.getElementById('app')
-const state = { page: 'overview', form: '', view: 'open', type: '', q: '', items: [], stats: null, overview: null, selected: null, detail: null, mode: 'reply', provider: '', showTable: false }
+const state = { user: null, after: null, inviteNotice: null, page: 'overview', form: '', view: 'open', type: '', q: '', items: [], stats: null, overview: null, selected: null, detail: null, mode: 'reply', provider: '', showTable: false }
 
 // ---------- helpers ----------
 function h(tag, props = {}, ...children) {
@@ -61,6 +61,7 @@ const ICONS = {
   back: 'M15 18l-6-6 6-6',
   check: 'M5 12l5 5 9-11',
   chart: 'M4 20V10M10 20V4M16 20v-7M22 20H2',
+  users: 'M16 19v-1a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v1M9 10a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM22 19v-1a4 4 0 0 0-3-3.9M16 4.1a3 3 0 0 1 0 5.8',
 }
 function icon(name) {
   const ns = 'http://www.w3.org/2000/svg'
@@ -71,18 +72,18 @@ function icon(name) {
 }
 // Put children in an element, leaving out empty (null) parts.
 const fill = (el, ...children) => el.replaceChildren(...children.flat().filter((c) => c != null && c !== false))
-const me = () => localStorage.getItem('crm-user') || ''
+const me = () => state.user?.name || ''
 const initials = (name) => (name || '?').replace(/<[^>]*>/g, ' ').trim().split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('') || '?'
 const firstName = (name) => (name || '').trim().split(/\s+/)[0] || ''
 const label = (form, s) => (STATUS[form] || STATUS.enquiry)[s] || s
 async function call(path, options = {}) {
   const res = await fetch(path, {
     ...options,
-    headers: { 'content-type': 'application/json', 'x-crm': '1', 'x-crm-user': me(), ...(options.headers || {}) },
+    headers: { 'content-type': 'application/json', 'x-crm': '1', ...(options.headers || {}) },
     credentials: 'same-origin',
   })
   const data = await res.json().catch(() => ({ ok: false, error: `Error ${res.status}` }))
-  if (res.status === 401) { renderLogin(); throw new Error('signed out') }
+  if (res.status === 401) { renderLogin('Your session ended. Please sign in again.'); throw new Error('signed out') }
   if (!res.ok || data.ok === false) throw new Error(data.error || `Error ${res.status}`)
   return data
 }
@@ -117,9 +118,42 @@ const formTag = (form) => h('span', { class: `tag tag-${form}`, text: FORM_SHORT
 const fmtSize = (n) => (n > 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`)
 const greeting = () => { const hr = new Date().getHours(); return hr < 12 ? 'Good morning' : hr < 17 ? 'Good afternoon' : 'Good evening' }
 
-// ---------- sign in ----------
-function renderLogin(message = '') {
+// ---------- sign in, reset, invite, first-time setup ----------
+/** POST without the "signed out" redirect: for the screens used before signing in. */
+async function post(path, body) {
+  const res = await fetch(path, { method: 'POST', headers: { 'content-type': 'application/json', 'x-crm': '1' }, body: JSON.stringify(body), credentials: 'same-origin' })
+  const data = await res.json().catch(() => ({ ok: false, error: `Error ${res.status}` }))
+  if (!res.ok || data.ok === false) throw new Error(data.error || `Error ${res.status}`)
+  return data
+}
+
+/** A password box with a Show / Hide button. */
+function pwField(name, text, autocomplete, extra = {}) {
+  const input = h('input', { type: 'password', name, required: true, autocomplete, ...extra })
+  const toggle = h('button', { type: 'button', class: 'pw-toggle', 'aria-label': `Show ${text.toLowerCase()}`, onclick: () => {
+    const show = input.type === 'password'
+    input.type = show ? 'text' : 'password'
+    toggle.textContent = show ? 'Hide' : 'Show'
+    toggle.setAttribute('aria-label', `${show ? 'Hide' : 'Show'} ${text.toLowerCase()}`)
+  }, text: 'Show' })
+  return h('label', { class: 'field' }, text, h('span', { class: 'pw' }, input, toggle))
+}
+
+/** Live checklist under a new password. */
+function pwRules(input, confirm) {
+  const rules = [
+    ['len', 'At least 10 characters', (v) => v.length >= 10],
+    ['match', 'Both passwords match', (v) => !!v && v === confirm.value],
+  ]
+  const list = h('ul', { class: 'pw-rules', 'aria-live': 'polite' }, ...rules.map(([key, text]) => h('li', { 'data-rule': key, text })))
+  const update = () => rules.forEach(([key, , test]) => list.querySelector(`[data-rule=${key}]`).classList.toggle('met', test(input.value)))
+  input.addEventListener('input', update); confirm.addEventListener('input', update)
+  return list
+}
+
+function authLayout(...formChildren) {
   clearInterval(state.timer)
+  const form = h('form', { novalidate: false }, h('div', { class: 'logo' }, h('span', { class: 'logo-mark', text: 'A' }), h('span', { style: 'color: var(--indigo)', text: 'Avenyra Portal' })), ...formChildren)
   app.replaceChildren(h('div', { class: 'login' },
     h('aside', { class: 'login-art' },
       h('div', { class: 'logo' }, h('span', { class: 'logo-mark', text: 'A' }), 'Avenyra Global'),
@@ -130,45 +164,143 @@ function renderLogin(message = '') {
       ),
       h('p', { class: 'fine', style: 'color: rgba(255,255,255,.55)', text: 'People. Potential. Progress.' }),
     ),
-    h('main', { class: 'login-main' },
-      h('form', { onsubmit: async (e) => {
-        e.preventDefault()
-        const f = e.target
-        const err = f.querySelector('.error')
-        err.textContent = ''
-        const btn = f.querySelector('button')
-        btn.disabled = true
-        try {
-          const res = await fetch('/api/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password: f.password.value }) })
-          const data = await res.json()
-          if (!res.ok) throw new Error(data.error || 'Could not sign in')
-          localStorage.setItem('crm-user', f.who.value.trim())
-          start()
-        } catch (x) { err.textContent = x.message } finally { btn.disabled = false }
-      } },
-        h('div', { class: 'logo' }, h('span', { class: 'logo-mark', text: 'A' }), h('span', { style: 'color: var(--indigo)', text: 'Avenyra Portal' })),
-        h('h1', { text: 'Sign in' }),
-        h('p', { class: 'sub', text: 'Website forms: enquiries and CVs.' }),
-        h('label', { class: 'field' }, 'Your name', h('input', { name: 'who', required: true, autocomplete: 'name', value: me(), placeholder: 'For example, Grace Wanjiku' })),
-        h('label', { class: 'field' }, 'Password', h('input', { type: 'password', name: 'password', required: true, autocomplete: 'current-password' })),
-        h('p', { class: 'error', role: 'alert', text: message }),
-        h('button', { class: 'btn btn-primary btn-block', type: 'submit', text: 'Sign in' }),
-        h('p', { class: 'fine', text: 'Your name is shown on the replies and notes you write.' }),
-      ),
-    ),
+    h('main', { class: 'login-main' }, form),
   ))
-  setTimeout(() => app.querySelector(me() ? 'input[name=password]' : 'input[name=who]')?.focus(), 0)
+  setTimeout(() => form.querySelector('input')?.focus(), 0)
+  return form
+}
+
+/** Runs a form's submit with a busy button and the error shown in .error. */
+function onSubmit(form, handler) {
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault()
+    const err = form.querySelector('.error')
+    const btn = form.querySelector('button[type=submit]')
+    err.textContent = ''
+    btn.disabled = true
+    try { await handler(form) } catch (x) { err.textContent = x.message } finally { btn.disabled = false }
+  })
+}
+
+function renderLogin(message = '') {
+  state.user = null
+  if (location.hash && !/^#\/?$/.test(location.hash) && !/^#\/(forgot|set-password)/.test(location.hash)) state.after = location.hash
+  const form = authLayout(
+    h('h1', { text: 'Sign in' }),
+    h('p', { class: 'sub', text: 'Use your work email and your portal password.' }),
+    h('label', { class: 'field' }, 'Email', h('input', { type: 'email', name: 'email', required: true, autocomplete: 'username', value: localStorage.getItem('crm-email') || '' })),
+    pwField('password', 'Password', 'current-password'),
+    h('div', { class: 'row-between' }, h('a', { href: '#/forgot', class: 'fine-link', text: 'Forgot password?' })),
+    h('p', { class: 'error', role: 'alert', text: message }),
+    h('button', { class: 'btn btn-primary btn-block', type: 'submit', text: 'Sign in' }),
+    h('p', { class: 'fine', text: 'New to the portal? Ask your admin for an invitation.' }),
+  )
+  if (localStorage.getItem('crm-email')) setTimeout(() => form.password.focus(), 0)
+  onSubmit(form, async (f) => {
+    const res = await post('/api/login', { email: f.email.value, password: f.password.value })
+    localStorage.setItem('crm-email', f.email.value.trim().toLowerCase())
+    signedIn(res.user)
+  })
+}
+
+function renderForgot() {
+  const form = authLayout(
+    h('h1', { text: 'Reset your password' }),
+    h('p', { class: 'sub', text: 'Enter your work email. We’ll send you a link to choose a new password.' }),
+    h('label', { class: 'field' }, 'Email', h('input', { type: 'email', name: 'email', required: true, autocomplete: 'username', value: localStorage.getItem('crm-email') || '' })),
+    h('p', { class: 'error', role: 'alert' }),
+    h('button', { class: 'btn btn-primary btn-block', type: 'submit', text: 'Send reset link' }),
+    h('a', { href: '#/', class: 'fine-link', text: '← Back to sign in' }),
+  )
+  onSubmit(form, async (f) => {
+    const res = await post('/api/password/forgot', { email: f.email.value })
+    fill(form, form.querySelector('.logo'),
+      h('h1', { text: 'Check your email' }),
+      h('div', { class: 'notice', role: 'status' }, icon('mail'), h('span', { text: res.message })),
+      h('p', { class: 'fine', text: 'No email after a few minutes? Check your spam folder, or ask your admin to send you a new link.' }),
+      h('a', { href: '#/', class: 'btn btn-quiet btn-block', text: 'Back to sign in' }),
+    )
+  })
+}
+
+async function renderSetPassword(token) {
+  let link
+  try { link = await post('/api/password/check', { token }) } catch (x) {
+    authLayout(
+      h('h1', { text: 'This link no longer works' }),
+      h('p', { class: 'sub', text: x.message }),
+      h('a', { href: '#/forgot', class: 'btn btn-primary btn-block', text: 'Send me a new link' }),
+      h('a', { href: '#/', class: 'fine-link', text: '← Back to sign in' }),
+    )
+    return
+  }
+  const invite = link.kind === 'invite'
+  const pw1 = pwField('password', 'New password', 'new-password', { minlength: 10 })
+  const pw2 = pwField('confirm', 'Type it again', 'new-password', { minlength: 10 })
+  const form = authLayout(
+    h('h1', { text: invite ? `Welcome, ${firstName(link.name)}` : 'Choose a new password' }),
+    h('p', { class: 'sub', text: invite ? `Choose a password for ${link.email}. You’ll use it with this email to sign in.` : `For ${link.email}. Every device signed in to this account will be signed out.` }),
+    h('input', { type: 'email', name: 'username', value: link.email, autocomplete: 'username', hidden: true, readonly: true }),
+    pw1, pw2,
+    pwRules(pw1.querySelector('input'), pw2.querySelector('input')),
+    h('p', { class: 'error', role: 'alert' }),
+    h('button', { class: 'btn btn-primary btn-block', type: 'submit', text: invite ? 'Set password and sign in' : 'Save new password' }),
+  )
+  onSubmit(form, async (f) => {
+    if (f.password.value !== f.confirm.value) throw new Error('The two passwords don’t match.')
+    const res = await post('/api/password/set', { token, password: f.password.value })
+    localStorage.setItem('crm-email', link.email)
+    history.replaceState(null, '', '#/')
+    signedIn(res.user, invite ? `Welcome to the portal, ${firstName(res.user.name)}` : 'Password changed')
+  })
+}
+
+function renderSetup() {
+  const pw1 = pwField('password', 'Password', 'new-password', { minlength: 10 })
+  const pw2 = pwField('confirm', 'Type it again', 'new-password', { minlength: 10 })
+  const form = authLayout(
+    h('h1', { text: 'Set up the portal' }),
+    h('p', { class: 'sub', text: 'Create the first admin account. You can invite the rest of the team afterwards.' }),
+    pwField('setupKey', 'Setup key', 'off'),
+    h('p', { class: 'fine', style: 'margin-top: -8px', text: 'The SETUP_KEY secret set when the portal was installed.' }),
+    h('label', { class: 'field' }, 'Your name', h('input', { name: 'name', required: true, autocomplete: 'name' })),
+    h('label', { class: 'field' }, 'Work email', h('input', { type: 'email', name: 'email', required: true, autocomplete: 'username' })),
+    pw1, pw2,
+    pwRules(pw1.querySelector('input'), pw2.querySelector('input')),
+    h('p', { class: 'error', role: 'alert' }),
+    h('button', { class: 'btn btn-primary btn-block', type: 'submit', text: 'Create admin account' }),
+  )
+  onSubmit(form, async (f) => {
+    if (f.password.value !== f.confirm.value) throw new Error('The two passwords don’t match.')
+    const res = await post('/api/setup', { setupKey: f.setupKey.value, name: f.name.value, email: f.email.value, password: f.password.value })
+    localStorage.setItem('crm-email', f.email.value.trim().toLowerCase())
+    signedIn(res.user, 'Your admin account is ready. Invite your team under Users.')
+  })
 }
 
 // ---------- start and routing ----------
 async function start() {
+  const auth = location.hash.match(/^#\/set-password\/([a-f0-9]{64})$/)
+  if (auth) { renderSetPassword(auth[1]); return }
+  let session
   try {
-    const info = await call('/api/me')
-    state.provider = info.provider
-  } catch { return }
-  if (!me()) { renderLogin(); return }
+    session = await fetch('/api/session', { credentials: 'same-origin' }).then((r) => r.json())
+  } catch { renderLogin('The portal could not be reached. Check your connection and try again.'); return }
+  state.provider = session.provider
+  if (session.user) { signedIn(session.user); return }
+  if (session.setupNeeded) { renderSetup(); return }
+  if (/^#\/forgot/.test(location.hash)) renderForgot()
+  else renderLogin()
+}
+
+async function signedIn(user, message) {
+  state.user = user
+  if (!state.provider) state.provider = (await call('/api/me').catch(() => ({}))).provider
   renderFrame()
+  if (state.after) { const to = state.after; state.after = null; history.replaceState(null, '', to) }
+  else if (/^#\/(forgot|set-password)/.test(location.hash)) history.replaceState(null, '', '#/')
   await route()
+  if (message) toast(message)
   clearInterval(state.timer)
   state.timer = setInterval(() => refresh(false), 60000)
 }
@@ -181,6 +313,7 @@ function parseHash() {
   if (path === 'inbox' || path === 'contact' || path === 'cvs') {
     return { page: 'inbox', ref: null, form: path === 'contact' ? 'enquiry' : path === 'cvs' ? 'cv' : '', view: params.get('view'), type: params.get('type') }
   }
+  if (path === 'users' || path === 'account') return { page: path }
   return { page: 'overview' }
 }
 
@@ -201,18 +334,27 @@ async function route() {
   if (refForm && state.form && state.form !== refForm) { state.form = ''; state.type = '' }
   updateNav()
   if (r.page === 'overview') { await loadOverview(); return }
+  if (r.page === 'users') { await renderUsers(); return }
+  if (r.page === 'account') { renderAccount(); return }
   if (pageChanged || !document.getElementById('rows')) renderInbox()
   document.getElementById('inbox')?.classList.toggle('has-detail', !!state.selected)
   await refresh()
   if (state.selected) { await loadDetail(state.selected); window.scrollTo(0, 0) }
   else renderDetailEmpty()
 }
-window.addEventListener('hashchange', () => route())
+window.addEventListener('hashchange', () => {
+  const auth = location.hash.match(/^#\/set-password\/([a-f0-9]{64})$/)
+  if (auth) { renderSetPassword(auth[1]); return }
+  if (state.user) { if (!document.getElementById('content')) renderFrame(); route(); return }
+  if (/^#\/forgot/.test(location.hash)) renderForgot()
+  else start()
+})
 const inboxHash = (form = state.form) => (form === 'enquiry' ? '#/contact' : form === 'cv' ? '#/cvs' : '#/inbox')
 
 // ---------- frame ----------
 function renderFrame() {
   const navItem = (key, href, ic, text) => h('a', { class: 'nav', href, 'data-nav': key, title: text }, icon(ic), h('span', { class: 'lbl', text }), h('span', { class: 'n', 'data-count': key, hidden: true }))
+  const admin = state.user?.role === 'admin'
   app.replaceChildren(h('div', { class: 'app' },
     h('aside', { class: 'side' },
       h('div', { class: 'logo' }, h('span', { class: 'logo-mark', text: 'A' }), h('span', { class: 'logo-text' }, 'Avenyra Portal', h('small', { text: 'Website forms' }))),
@@ -221,11 +363,14 @@ function renderFrame() {
       h('div', { class: 'nav-label', text: 'Forms' }),
       navItem('enquiry', '#/contact', 'mail', 'Contact form'),
       navItem('cv', '#/cvs', 'file', 'CV submissions'),
+      admin ? h('div', { class: 'nav-label', text: 'Team' }) : null,
+      admin ? navItem('users', '#/users', 'users', 'Users') : null,
       h('div', { class: 'side-foot' },
         h('a', { class: 'nav export', href: '/api/export.csv', title: 'Export CSV' }, icon('download'), h('span', { class: 'lbl', text: 'Export CSV' })),
         h('div', { class: 'who' },
-          h('span', { class: 'avatar sm', text: initials(me()) }),
-          h('div', {}, h('b', { text: me() }), h('span', { text: 'Signed in' })),
+          h('a', { class: 'who-link', href: '#/account', 'data-nav': 'account', title: 'My account' },
+            h('span', { class: 'avatar sm', text: initials(me()) }),
+            h('div', {}, h('b', { text: me() }), h('span', { text: admin ? 'Admin · My account' : 'My account' }))),
           h('button', { type: 'button', title: 'Sign out', 'aria-label': 'Sign out', onclick: signOut }, icon('logout')),
         ),
       ),
@@ -241,7 +386,7 @@ function renderFrame() {
               clearTimeout(state.searchT)
               state.searchT = setTimeout(() => { if (state.page !== 'inbox') location.hash = inboxHash(); else refresh() }, 250)
             } })),
-        h('button', { class: 'btn btn-quiet btn-small mobile-only', type: 'button', 'aria-label': 'Sign out', onclick: signOut }, icon('logout')),
+        h('a', { class: 'mobile-only me-btn', href: '#/account', 'aria-label': 'My account' }, h('span', { class: 'avatar sm', text: initials(me()) })),
       ),
       h('main', { class: 'content', id: 'content' }),
     ),
@@ -251,13 +396,153 @@ function renderFrame() {
     ),
   ))
 }
-async function signOut() { await fetch('/api/logout', { method: 'POST' }); renderLogin() }
+async function signOut() {
+  await post('/api/logout', {}).catch(() => {})
+  clearInterval(state.timer)
+  history.replaceState(null, '', '#/')
+  renderLogin()
+}
+
+// ---------- my account ----------
+function renderAccount() {
+  const u = state.user
+  const pw1 = pwField('password', 'New password', 'new-password', { minlength: 10 })
+  const pw2 = pwField('confirm', 'Type it again', 'new-password', { minlength: 10 })
+  const profile = h('form', { class: 'card-b stack' },
+    h('label', { class: 'field' }, 'Name', h('input', { name: 'name', value: u.name, required: true, autocomplete: 'name' })),
+    h('p', { class: 'fine', style: 'margin-top: -6px', text: 'Shown on the replies and notes you write.' }),
+    h('label', { class: 'field' }, 'Email', h('input', { value: u.email, readonly: true, disabled: true })),
+    h('p', { class: 'error', role: 'alert' }),
+    h('div', {}, h('button', { class: 'btn btn-small', type: 'submit', text: 'Save' })),
+  )
+  onSubmit(profile, async (f) => {
+    await call('/api/me', { method: 'PATCH', body: JSON.stringify({ name: f.name.value }) })
+    state.user = { ...u, name: f.name.value.trim() }
+    renderFrame(); updateNav(); renderAccount(); toast('Saved')
+  })
+  const pass = h('form', { class: 'card-b stack' },
+    h('input', { type: 'email', name: 'username', value: u.email, autocomplete: 'username', hidden: true, readonly: true }),
+    pwField('current', 'Current password', 'current-password'),
+    pw1, pw2,
+    pwRules(pw1.querySelector('input'), pw2.querySelector('input')),
+    h('p', { class: 'error', role: 'alert' }),
+    h('div', {}, h('button', { class: 'btn btn-primary btn-small', type: 'submit', text: 'Change password' })),
+  )
+  onSubmit(pass, async (f) => {
+    if (f.password.value !== f.confirm.value) throw new Error('The two passwords don’t match.')
+    await call('/api/me/password', { method: 'POST', body: JSON.stringify({ current: f.current.value, password: f.password.value }) })
+    f.reset(); toast('Password changed. Other devices were signed out.')
+  })
+  fill(document.getElementById('content'), h('div', { class: 'narrow' },
+    h('section', { class: 'card' },
+      h('div', { class: 'card-h' }, h('div', { class: 'acct' }, h('span', { class: 'avatar lg', text: initials(u.name) }),
+        h('div', {}, h('h2', { text: u.name }), h('span', { class: 'muted', text: `${u.email} · ${u.role === 'admin' ? 'Admin' : 'Staff'}` })))),
+      profile,
+    ),
+    h('section', { class: 'card' }, h('div', { class: 'card-h' }, h('h2', { text: 'Password' })), pass),
+    u.role === 'admin' ? h('section', { class: 'card' },
+      h('div', { class: 'card-b row-between' },
+        h('span', { class: 'muted', text: 'Invite people, change roles and deactivate accounts.' }),
+        h('a', { class: 'btn btn-small', href: '#/users' }, icon('users'), 'Manage users')),
+    ) : null,
+    h('section', { class: 'card' },
+      h('div', { class: 'card-b row-between' },
+        h('span', { class: 'muted', text: 'Signed in on this device for up to 12 hours.' }),
+        h('button', { class: 'btn btn-quiet btn-small', type: 'button', onclick: signOut }, icon('logout'), 'Sign out')),
+    ),
+  ))
+}
+
+// ---------- users (admins) ----------
+async function renderUsers() {
+  const box = document.getElementById('content')
+  if (state.user.role !== 'admin') { fill(box, h('div', { class: 'card empty' }, h('span', { text: 'Only admins can manage users.' }))); return }
+  let users
+  try { users = (await call('/api/users')).users } catch (e) { if (e.message !== 'signed out') toast(e.message, true); return }
+  if (state.page !== 'users') return
+
+  const linkBox = h('div', { class: 'invite-link', hidden: true })
+  const showLink = (text, link, delivery) => {
+    const input = h('input', { value: link, readonly: true, 'aria-label': 'Link' })
+    fill(linkBox,
+      h('p', {}, h('b', { text }), delivery === 'logged' ? ' Test mode: the email was not sent, so share this link yourself.' : ' You can also share this link yourself, for example on WhatsApp. It works once.'),
+      h('div', { class: 'copy' }, input, h('button', { class: 'btn btn-small', type: 'button', onclick: async () => {
+        try { await navigator.clipboard.writeText(link); toast('Link copied') } catch { input.select() }
+      }, text: 'Copy link' })),
+    )
+    linkBox.hidden = false
+  }
+
+  const invite = h('form', { class: 'card-b invite' },
+    h('label', { class: 'field' }, 'Name', h('input', { name: 'name', required: true, autocomplete: 'off', placeholder: 'Full name' })),
+    h('label', { class: 'field' }, 'Work email', h('input', { type: 'email', name: 'email', required: true, autocomplete: 'off', placeholder: 'name@avenyraglobal.com' })),
+    h('label', { class: 'field' }, 'Role', h('select', { name: 'role' }, h('option', { value: 'staff', text: 'Staff: handles forms' }), h('option', { value: 'admin', text: 'Admin: also manages users' }))),
+    h('div', { class: 'invite-go' }, h('button', { class: 'btn btn-primary', type: 'submit', text: 'Send invite' })),
+    h('p', { class: 'error', role: 'alert' }),
+  )
+  onSubmit(invite, async (f) => {
+    const res = await call('/api/users', { method: 'POST', body: JSON.stringify({ name: f.name.value, email: f.email.value, role: f.role.value }) })
+    // Shown by the next render, under the invite form.
+    state.inviteNotice = [`Invitation sent to ${res.user.email}.`, res.link, res.delivery]
+    await renderUsers()
+    toast(`Invitation sent to ${res.user.email}`)
+  })
+
+  const act = async (u, body, message) => {
+    try { await call(`/api/users/${u.id}`, { method: 'PATCH', body: JSON.stringify(body) }); await renderUsers(); toast(message) } catch (x) { toast(x.message, true) }
+  }
+  const status = (u) => !u.active ? h('span', { class: 'tag tag-st-closed', text: 'Deactivated' })
+    : u.invited ? h('span', { class: 'tag tag-due', text: 'Invited' })
+      : h('span', { class: 'tag tag-st-won', text: 'Active' })
+
+  if (state.inviteNotice) { showLink(...state.inviteNotice); state.inviteNotice = null }
+
+  fill(box, h('div', { class: 'narrow wide' },
+    h('section', { class: 'card' },
+      h('div', { class: 'card-h' }, h('h2', { text: 'Invite someone' })),
+      h('p', { class: 'fine', style: 'padding: 4px 18px 0', text: 'They get an email with a link to choose their own password. You never need to know it.' }),
+      invite,
+      h('div', { style: 'padding: 0 18px 16px' }, linkBox),
+    ),
+    h('section', { class: 'card' },
+      h('div', { class: 'card-h' }, h('h2', { text: `Team (${users.filter((u) => u.active).length} active)` })),
+      h('ul', { class: 'users' }, ...users.map((u) => {
+        const self = u.id === state.user.id
+        return h('li', { class: u.active ? '' : 'off' },
+          h('span', { class: 'avatar sm', text: initials(u.name) }),
+          h('div', { class: 'u-main' },
+            h('b', {}, u.name, self ? h('span', { class: 'muted', text: ' (you)' }) : null),
+            h('span', { class: 'muted', text: u.email }),
+            h('span', { class: 'u-meta' }, status(u), h('span', { class: 'fine', text: u.invited ? `Invited ${agoLong(u.created_at)}` : u.last_login_at ? `Last signed in ${agoLong(u.last_login_at)}` : 'Never signed in' })),
+          ),
+          h('div', { class: 'u-actions' },
+            h('label', { class: 'visually-hidden', for: `role-${u.id}`, text: `Role for ${u.name}` }),
+            h('select', { id: `role-${u.id}`, disabled: self || !u.active ? true : null, onchange: (e) => act(u, { role: e.target.value }, `${u.name} is now ${e.target.value === 'admin' ? 'an admin' : 'staff'}`) },
+              h('option', { value: 'staff', selected: u.role === 'staff' ? true : null, text: 'Staff' }),
+              h('option', { value: 'admin', selected: u.role === 'admin' ? true : null, text: 'Admin' })),
+            u.active ? h('button', { class: 'btn btn-quiet btn-small', type: 'button', onclick: async () => {
+              try {
+                const res = await call(`/api/users/${u.id}/invite`, { method: 'POST' })
+                const text = res.kind === 'invite' ? `New invitation sent to ${u.email}.` : `Password reset link sent to ${u.email}.`
+                toast(text); showLink(text, res.link, res.delivery); linkBox.scrollIntoView({ block: 'center', behavior: 'smooth' })
+              } catch (x) { toast(x.message, true) }
+            }, text: u.invited ? 'Resend invite' : 'Send reset link' }) : null,
+            self ? null : h('button', { class: 'btn btn-quiet btn-small', type: 'button', onclick: () => {
+              if (u.active && !confirm(`Deactivate ${u.name}? They are signed out straight away and can’t sign in until you reactivate them.`)) return
+              act(u, { active: !u.active }, u.active ? `${u.name} deactivated` : `${u.name} reactivated`)
+            }, text: u.active ? 'Deactivate' : 'Reactivate' }),
+          ),
+        )
+      })),
+    ),
+  ))
+}
 
 function updateNav() {
-  const key = state.page === 'overview' ? 'overview' : state.form || 'inbox'
+  const key = ['overview', 'users', 'account'].includes(state.page) ? state.page : state.form || 'inbox'
   document.querySelectorAll('[data-nav]').forEach((a) => a.setAttribute('aria-current', a.dataset.nav === key ? 'page' : 'false'))
   const title = document.getElementById('title')
-  if (title) title.textContent = state.page === 'overview' ? 'Overview' : state.form ? (state.form === 'cv' ? 'CV submissions' : 'Contact form') : 'All submissions'
+  if (title) title.textContent = state.page === 'overview' ? 'Overview' : state.page === 'users' ? 'Users' : state.page === 'account' ? 'My account' : state.form ? (state.form === 'cv' ? 'CV submissions' : 'Contact form') : 'All submissions'
   const s = state.stats
   if (!s) return
   const counts = { inbox: s.needs_reply, enquiry: s.forms.enquiry.needs_reply, cv: s.forms.cv.needs_reply }
@@ -276,6 +561,7 @@ async function refresh(showErrors = true) {
       await loadOverview(false)
       return
     }
+    if (state.page !== 'inbox') return
     const params = new URLSearchParams({ view: state.view, q: state.q, form: state.form, type: state.type })
     const [list, stats] = await Promise.all([call(`/api/enquiries?${params}`), call('/api/stats')])
     state.items = list.items
@@ -614,7 +900,7 @@ function renderDetail() {
           h('a', { class: 'btn btn-quiet btn-small', href: `mailto:${e.email}` }, icon('mail'), 'Email'),
           phoneDigits ? h('a', { class: 'btn btn-quiet btn-small', href: `tel:${phoneDigits}` }, icon('phone'), 'Call') : null,
           wa.length >= 9 ? h('a', { class: 'btn btn-quiet btn-small', href: `https://wa.me/${wa}`, target: '_blank', rel: 'noopener noreferrer' }, icon('chat'), 'WhatsApp') : null,
-          e.has_cv ? h('a', { class: 'btn btn-quiet btn-small', href: `/api/enquiries/${e.ref}/cv?by=${encodeURIComponent(me())}`, download: e.cv_name || 'cv' }, icon('download'), 'CV') : null,
+          e.has_cv ? h('a', { class: 'btn btn-quiet btn-small', href: `/api/enquiries/${e.ref}/cv`, download: e.cv_name || 'cv' }, icon('download'), 'CV') : null,
         ),
         stepper,
       ),
@@ -633,7 +919,7 @@ function renderDetail() {
       ),
       e.has_cv ? h('section', { class: 'card' },
         h('div', { class: 'card-h' }, h('h3', { text: 'CV' })),
-        h('div', { class: 'card-b' }, h('a', { class: 'file', href: `/api/enquiries/${e.ref}/cv?by=${encodeURIComponent(me())}`, download: e.cv_name || 'cv' },
+        h('div', { class: 'card-b' }, h('a', { class: 'file', href: `/api/enquiries/${e.ref}/cv`, download: e.cv_name || 'cv' },
           h('span', { class: 'ic', text: (e.cv_name || '').split('.').pop().toUpperCase().slice(0, 4) || 'FILE' }),
           h('span', {}, h('b', { text: e.cv_name || 'CV' }), h('span', { text: `${e.cv_size ? fmtSize(e.cv_size) : ''} · Download` })),
         )),

@@ -1,6 +1,6 @@
 # Copy to .dev.vars for local testing (npm run dev). Never commit .dev.vars.
-ADMIN_PASSWORD=choose-a-local-password
-SESSION_SECRET=any-long-random-string-at-least-16-chars
+# One-time key for creating the first admin account on the setup screen.
+SETUP_KEY=choose-a-local-setup-key
 MAIL_PROVIDER=log
 SITE_ORIGIN=http://localhost:5180
 CRM_URL=http://localhost:8787

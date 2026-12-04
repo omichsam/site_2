@@ -13,6 +13,14 @@ Each release is also named after a place in Kenya, in alphabetical order (see [d
   - Sections for all submissions, the Contact form and CV submissions, with filters by enquiry type or career field.
   - Each submission shows one-click stages (CVs use Screening, Shortlisted and Placed), reply templates, Call, WhatsApp and Email buttons, quick follow-up dates, CV download, and earlier submissions from the same person.
   - It works on phones, with a bottom tab bar.
+- The portal has personal accounts instead of one shared password:
+  - Each person signs in with their work email and own password.
+  - "Forgot password?" emails a single-use reset link.
+  - Admins invite people from a Users page; each new person chooses their own password from the invite link.
+  - Roles are Admin and Staff, and admins can deactivate accounts.
+  - Changing or resetting a password signs that account out everywhere.
+  - Replies, notes and history are signed with the account's name.
+  - The first admin is created on a one-time setup screen with the `SETUP_KEY` secret.
 - The privacy policy says that CVs sent through the form are stored in the private portal.
 - Phone and tablet menu: a drawer slides in from the left over a dimmed page, with the pages, Contact Us and Request a Consultation, and the phone number and email. The X, a tap outside, Escape or any link closes it. Keyboard focus moves into the drawer and stays there until it closes, and the page behind does not scroll.
 - The two home page hero buttons stay side by side at every width. On phones and small laptops they read "Discuss Your Needs" and "Our Solutions".

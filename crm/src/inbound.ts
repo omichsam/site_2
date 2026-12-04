@@ -1,6 +1,6 @@
 // Email arriving at reply+<token>@domain through Cloudflare Email Routing.
 //  - From the visitor: saved to the thread, and the team is alerted.
-//  - From a team address (someone replied to an alert in their mailbox):
+//  - From a team address or a portal user (someone replied to an alert in their mailbox):
 //    sent on to the visitor from Avenyra Global and saved to the thread.
 import PostalMime from 'postal-mime'
 import { getByToken, logEvent, recordInbound, replyToContact } from './enquiries'
@@ -49,9 +49,11 @@ export async function handleEmail(message: ForwardableEmailMessage, env: Env) {
   const body = stripQuoted(raw).slice(0, 20000)
   if (!body) return
 
+  // From the team: a TEAM_EMAIL address, or any active portal user's own email.
   const team = list(env.TEAM_EMAIL).map((t) => t.toLowerCase())
-  if (team.includes(from)) {
-    const sent = await replyToContact(env, enquiry, body, from)
+  const staff = await env.DB.prepare('SELECT name FROM users WHERE email = ? AND active = 1').bind(from).first<{ name: string }>()
+  if (staff || team.includes(from)) {
+    const sent = await replyToContact(env, enquiry, body, staff?.name ?? from)
     if (sent.status === 'failed') await logEvent(env, enquiry.id, `Reply from ${from} could not be sent: ${sent.error}`)
     return
   }

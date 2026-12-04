@@ -47,10 +47,12 @@ Each new submission sends two emails (the confirmation and the alert). That allo
 ```bash
 cd crm
 npm install
-cp .dev.vars.example .dev.vars   # then set ADMIN_PASSWORD and SESSION_SECRET
+cp .dev.vars.example .dev.vars   # then choose a SETUP_KEY
 npm run db:local                 # creates the local database
 npm run dev                      # http://localhost:8787
 ```
+
+The first time you open it, the portal asks for the setup key and creates your admin account.
 
 - `MAIL_PROVIDER=log` (set in `.dev.vars`) is test mode. Emails are saved in the dashboard and the `outbox` table, but not sent.
 - To send the website form to the local CRM, put `VITE_CRM_API=http://localhost:8787` in `../.env.development.local`, then run the site with `npm run dev`.
@@ -74,13 +76,24 @@ npx wrangler login
 npx wrangler d1 create avenyra-crm        # copy the database_id into wrangler.toml
 npm run db:remote
 npx wrangler r2 bucket create avenyra-crm-files
-npx wrangler secret put ADMIN_PASSWORD     # the dashboard password
-npx wrangler secret put SESSION_SECRET     # any long random text
+npx wrangler secret put SETUP_KEY          # a one-time key for creating the first admin
 npx wrangler secret put RESEND_API_KEY     # from step 3
 npm run deploy
 ```
 
 In the Cloudflare dashboard, open **Workers & Pages** and choose **avenyra-crm**. Under **Settings → Domains & Routes**, add the custom domain `crm.avenyraglobal.com`.
+
+Then open `https://crm.avenyraglobal.com`. The first visit shows **Set up the portal**:
+1. Enter the setup key, your name, work email and a password. This creates the first admin account. Setup only works while there are no accounts.
+2. Under **Users**, invite the rest of the team. Each person gets an email with a link to choose their own password (valid for 7 days, works once). The link is also shown to you, to share another way if the email doesn't arrive.
+
+## Accounts
+
+- **Roles:** *Staff* handle the forms. *Admins* can also invite people, change roles and deactivate accounts. There must always be at least one admin, and admins can't remove their own admin access.
+- **Forgot password:** *Forgot password?* on the sign-in screen emails a reset link that works once, for 30 minutes. The screen gives the same answer whether or not the email has an account.
+- **After a password change or reset,** every device signed in to that account is signed out, and the person gets a "your password was changed" email.
+- **Deactivating** someone signs them out straight away. Their name stays on the replies and notes they wrote.
+- **Replies from a mailbox:** a reply to an alert email from any active user's own address is sent on to the visitor, signed with their name.
 
 ### 3. Sending email (Resend)
 
@@ -121,10 +134,10 @@ Every push to `main` then rebuilds and publishes the site. If you stay on GitHub
 
 ### 7. Recommended extra protection (free)
 
-The dashboard is protected by one shared password. To give each person their own sign-in:
+For a second check before the portal's own sign-in:
 
 1. Open **Cloudflare Zero Trust → Access → Applications**.
-2. Add `crm.avenyraglobal.com`, and allow only your team's email addresses. Each person then signs in with a one-time code sent to their email, before they reach the password.
+2. Add `crm.avenyraglobal.com`, and allow only your team's email addresses. Each person then also confirms a one-time code sent to their email.
 
 Access is free for up to 50 users.
 
@@ -140,9 +153,12 @@ To turn on Cloudflare Turnstile, a spam check without puzzles:
   - The form accepts posts only from `SITE_ORIGIN`.
   - Each connection can send 5 enquiries every 10 minutes.
   - A hidden trap field catches simple bots, and Turnstile is optional.
-- **Dashboard sign-in:**
-  - The session cookie is signed, HttpOnly and SameSite=Strict, and lasts 12 hours.
-  - Sign-in is limited to 10 attempts every 15 minutes per connection.
+- **Sign-in:**
+  - Passwords are stored only as salted PBKDF2-SHA256 hashes (100,000 rounds) and must be at least 10 characters.
+  - Sessions last 12 hours. The cookie is a random token (HttpOnly, Secure, SameSite=Strict), and only its hash is stored.
+  - Sign-in is limited to 10 attempts every 15 minutes per connection and per account. A wrong email and a wrong password get the same message.
+  - Reset and invitation links are random, stored hashed, work once and expire. They sit after the `#` in the address, so they never reach server logs.
+  - The name on replies, notes and history comes from the signed-in account, not from the browser.
   - Every change must come from the dashboard's own scripts.
 - **Safe display:** anything a visitor types is shown as text, never run as code. The CSV export escapes cells that start with `=`, `+`, `-` or `@`, so spreadsheets don't run them as formulas.
 - **CV files:**
