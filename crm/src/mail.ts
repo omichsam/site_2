@@ -1,6 +1,10 @@
-// Sending email through a free transactional provider. Every message is also
-// written to the outbox table, so a failed send is visible in the CRM.
+// Sending email: Resend, Brevo, your own mailbox over SMTP (for example a cPanel
+// mailbox), or test mode. Chosen on Settings → Email, otherwise MAIL_PROVIDER in
+// wrangler.toml. Every message is also written to the outbox table, so a failed
+// send is visible in the portal.
+import { resolveMail } from './mailconn'
 import { settings } from './settings'
+import { smtpSend } from './smtp'
 import { type Env, escapeHtml } from './util'
 
 export interface Mail {
@@ -26,17 +30,22 @@ export function toHtml(text: string) {
 export async function sendMail(env: Env, mail: Mail): Promise<SendResult> {
   const subject = mail.subject.replace(/[\r\n]+/g, ' ').slice(0, 200)
   let result: SendResult
-  // Sender name and address come from the Settings page.
+  // The sender's name and address come from Settings → Sending.
   const s = await settings(env)
   const fromName = s.senderName.replace(/[<>"\r\n]/g, '')
   try {
-    if (env.MAIL_PROVIDER === 'log') {
+    const conn = await resolveMail(env)
+    if (conn.provider === 'log') {
       result = { status: 'logged' }
-    } else if (env.MAIL_PROVIDER === 'brevo') {
-      if (!env.BREVO_API_KEY) throw new Error('BREVO_API_KEY is not set')
+    } else if (conn.provider === 'smtp') {
+      if (!conn.smtp?.host || !conn.smtp.pass) throw new Error('The mailbox (SMTP) connection is not complete. See Settings → Email.')
+      const id = await smtpSend(conn.smtp, { fromName, fromEmail: s.senderEmail, to: mail.to, subject, text: mail.text, html: toHtml(mail.text), replyTo: mail.replyTo })
+      result = { status: 'sent', id }
+    } else if (conn.provider === 'brevo') {
+      if (!conn.key) throw new Error('The Brevo API key is not set. See Settings → Email.')
       const res = await fetch('https://api.brevo.com/v3/smtp/email', {
         method: 'POST',
-        headers: { 'api-key': env.BREVO_API_KEY, 'content-type': 'application/json', accept: 'application/json' },
+        headers: { 'api-key': conn.key, 'content-type': 'application/json', accept: 'application/json' },
         body: JSON.stringify({
           sender: { name: fromName, email: s.senderEmail },
           to: [{ email: mail.to }],
@@ -49,10 +58,10 @@ export async function sendMail(env: Env, mail: Mail): Promise<SendResult> {
       const body = await res.json<{ messageId?: string; message?: string }>().catch(() => ({} as { messageId?: string; message?: string }))
       result = res.ok ? { status: 'sent', id: body.messageId } : { status: 'failed', error: body.message ?? `Brevo ${res.status}` }
     } else {
-      if (!env.RESEND_API_KEY) throw new Error('RESEND_API_KEY is not set')
+      if (!conn.key) throw new Error('The Resend API key is not set. See Settings → Email.')
       const res = await fetch('https://api.resend.com/emails', {
         method: 'POST',
-        headers: { authorization: `Bearer ${env.RESEND_API_KEY}`, 'content-type': 'application/json' },
+        headers: { authorization: `Bearer ${conn.key}`, 'content-type': 'application/json' },
         body: JSON.stringify({
           from: `${fromName} <${s.senderEmail}>`,
           to: [mail.to],

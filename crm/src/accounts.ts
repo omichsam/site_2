@@ -4,6 +4,7 @@ import {
   type Role, setPassword, sha256, type User, useLinkToken, verifyPassword,
 } from './auth'
 import { sendMail } from './mail'
+import { resolveMail } from './mailconn'
 import { inviteEmail, passwordChangedEmail, passwordLink, resetEmail } from './templates'
 import { type Env, clean, clientIp, fail, isEmail, json, overLimit } from './util'
 
@@ -41,7 +42,7 @@ export async function publicAccountRoute(req: Request, env: Env, path: string): 
 
   if (path === '/api/session' && req.method === 'GET') {
     const user = await currentUser(env, req)
-    return json({ ok: true, user: user ? publicUser(user) : null, setupNeeded: !user && (await userCount(env)) === 0, provider: env.MAIL_PROVIDER })
+    return json({ ok: true, user: user ? publicUser(user) : null, setupNeeded: !user && (await userCount(env)) === 0, provider: (await resolveMail(env)).provider })
   }
 
   if (path === '/api/setup' && req.method === 'POST') {
@@ -124,7 +125,7 @@ export async function publicAccountRoute(req: Request, env: Env, path: string): 
 
 /** Routes for a signed-in user. Returns null when the path is not one of them. */
 export async function accountRoute(req: Request, env: Env, path: string, me: User): Promise<Response | null> {
-  if (path === '/api/me' && req.method === 'GET') return json({ ok: true, user: publicUser(me), provider: env.MAIL_PROVIDER })
+  if (path === '/api/me' && req.method === 'GET') return json({ ok: true, user: publicUser(me), provider: (await resolveMail(env)).provider })
 
   if (path === '/api/me' && req.method === 'PATCH') {
     const name = str((await body(req)).name, 80)

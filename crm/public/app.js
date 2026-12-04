@@ -878,6 +878,11 @@ function renderRoadmap() {
 }
 
 // ---------- settings (admins) ----------
+const SETTINGS_TABS = [
+  ['email', 'Email', 'mail'], ['alerts', 'Alerts', 'inbox'], ['messages', 'Messages', 'reply'], ['templates', 'Templates', 'file'],
+  ['assignment', 'Assignment', 'users'], ['website', 'Website', 'home'], ['data', 'Data & privacy', 'check'], ['system', 'System', 'gear'],
+]
+
 async function renderSettings() {
   const box = document.getElementById('content')
   if (state.user.role !== 'admin') { fill(box, h('div', { class: 'card empty' }, h('span', { text: 'Only admins can change settings.' }))); return }
@@ -888,7 +893,7 @@ async function renderSettings() {
   let dirty = false
   const bar = h('div', { class: 'save-bar', hidden: true },
     h('span', { text: 'You have unsaved changes.' }),
-    h('button', { class: 'btn btn-quiet btn-small', type: 'button', onclick: () => renderSettings(), text: 'Discard' }),
+    h('button', { class: 'btn btn-quiet btn-small', type: 'button', onclick: () => { dirty = false; renderSettings() }, text: 'Discard' }),
     h('button', { class: 'btn btn-primary btn-small', type: 'button', onclick: saveAll, text: 'Save changes' }))
   const touch = () => { dirty = true; bar.hidden = false; renderPreview() }
   async function saveAll() {
@@ -902,7 +907,6 @@ async function renderSettings() {
   }
   const lines = (arr) => (arr || []).join('\n')
   const parseLines = (v) => v.split(/[\s,;]+/).map((x) => x.trim()).filter(Boolean)
-
   const input = (lbl, value, onInput, extra = {}) => h('label', { class: 'field' }, lbl, h('input', { value: value ?? '', ...extra, oninput: (e) => { onInput(e.target.value); touch() } }))
   const area = (lbl, value, onInput, extra = {}) => h('label', { class: 'field' }, lbl, h('textarea', { ...extra, oninput: (e) => { onInput(e.target.value); touch() } }, value ?? ''))
   const hint = (text) => h('p', { class: 'fine hint-under', text })
@@ -910,44 +914,40 @@ async function renderSettings() {
     const u = keys.map((k) => meta.updated[k]).filter(Boolean).sort((a, b) => (a.at < b.at ? 1 : -1))[0]
     return u ? h('span', { class: 'fine', text: `Changed ${agoLong(u.at)} by ${u.by}` }) : h('span', { class: 'fine', text: 'Using the defaults' })
   }
-  /** Buttons that insert {first_name} and the other fields where the cursor is. */
+  const panel = (title, note, ...body) => h('section', { class: 'panel' }, h('div', { class: 'panel-h' }, h('h3', { text: title }), note), ...body)
   const chips = (getEl) => h('div', { class: 'ph-chips' }, h('span', { class: 'fine', text: 'Insert:' }), ...meta.placeholders.map((p) => h('button', { type: 'button', onclick: () => {
     const el = getEl(); if (!el) return
     const [a, b] = [el.selectionStart ?? el.value.length, el.selectionEnd ?? el.value.length]
     el.value = el.value.slice(0, a) + p + el.value.slice(b)
     el.dispatchEvent(new Event('input')); el.focus(); el.setSelectionRange(a + p.length, a + p.length)
   }, text: p })))
+  const formSwitch = (current, onPick) => {
+    const group = h('div', { class: 'seg-ctl mini', role: 'group' })
+    for (const f of ['enquiry', 'cv']) group.append(h('button', { type: 'button', 'aria-pressed': String(current === f), onclick: (e) => {
+      group.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b === e.currentTarget))); onPick(f)
+    } }, f === 'cv' ? 'CV form' : 'Contact form'))
+    return group
+  }
 
-  // Provider status
-  const provider = meta.provider === 'log'
-    ? h('div', { class: 'status-line warn' }, 'Test mode: emails are saved in the portal but not sent (MAIL_PROVIDER = log).')
-    : meta.providerReady
-      ? h('div', { class: 'status-line ok' }, `Connected to ${meta.provider === 'brevo' ? 'Brevo' : 'Resend'}. Emails are sent.`)
-      : h('div', { class: 'status-line bad' }, `${meta.provider === 'brevo' ? 'BREVO_API_KEY' : 'RESEND_API_KEY'} is not set, so emails can’t be sent. See the README.`)
-
-  // Confirmation editor (Contact / CV)
-  const confForm = state.confForm || 'enquiry'
-  const confKey = confForm === 'cv' ? 'confirmCv' : 'confirmContact'
-  const subj = h('input', { value: draft[confKey].subject, oninput: (e) => { draft[confKey].subject = e.target.value; touch() } })
-  const body = h('textarea', { rows: 9, oninput: (e) => { draft[confKey].body = e.target.value; touch() } }, draft[confKey].body)
+  // ---- Messages: confirmation emails with live preview ----
+  let confForm = 'enquiry'
+  const confKey = () => (confForm === 'cv' ? 'confirmCv' : 'confirmContact')
+  const subj = h('input', { value: draft.confirmContact.subject, oninput: (e) => { draft[confKey()].subject = e.target.value; touch() } })
+  const body = h('textarea', { rows: 9, oninput: (e) => { draft[confKey()].body = e.target.value; touch() } }, draft.confirmContact.body)
   const sig = h('textarea', { rows: 4, oninput: (e) => { draft.signature = e.target.value; touch() } }, draft.signature)
   const preview = h('div', { class: 'mail-preview', 'aria-live': 'polite' })
   function renderPreview() {
-    const sample = confForm === 'cv'
-      ? { name: 'Brian Otieno', ref: 'CV-1043' }
-      : { name: 'Amina Hassan', ref: 'AVG-1042' }
-    const saveSettings = state.settings.settings
-    state.settings.settings = draft // preview with what is being typed
-    const subjText = fillIn(draft[confKey].subject, sample)
-    const bodyText = `${fillIn(draft[confKey].body, sample)}\n\nWhat you sent us:\nReference: ${sample.ref}\nName: ${sample.name}\n…\n\n${draft.signature || ''}`
-    state.settings.settings = saveSettings
-    fill(preview,
-      h('div', { class: 'mp-head' }, h('span', { class: 'fine', text: `From: ${draft.senderName} <${draft.senderEmail}>` }), h('b', { text: subjText })),
-      h('div', { class: 'mp-body', text: bodyText.trim() }))
+    const sample = confForm === 'cv' ? { name: 'Brian Otieno', ref: 'CV-1043' } : { name: 'Amina Hassan', ref: 'AVG-1042' }
+    const keep = state.settings.settings
+    state.settings.settings = draft
+    const subjText = fillIn(draft[confKey()].subject, sample)
+    const bodyText = `${fillIn(draft[confKey()].body, sample)}\n\nWhat you sent us:\nReference: ${sample.ref}\nName: ${sample.name}\n…\n\n${draft.signature || ''}`
+    state.settings.settings = keep
+    fill(preview, h('div', { class: 'mp-head' }, h('span', { class: 'fine', text: `From: ${draft.senderName} <${draft.senderEmail}>` }), h('b', { text: subjText })), h('div', { class: 'mp-body', text: bodyText.trim() }))
   }
 
-  // Templates editor
-  const tplForm = state.tplForm || 'enquiry'
+  // ---- Templates ----
+  let tplForm = 'enquiry'
   const tplBox = h('div', { class: 'tpl-list' })
   let lastTplArea = null
   function renderTemplates() {
@@ -965,76 +965,255 @@ async function renderSettings() {
   }
   renderTemplates()
 
-  const tabs = (current, key, rerender) => h('div', { class: 'seg-ctl mini', role: 'group' }, ...['enquiry', 'cv'].map((f) => h('button', {
-    type: 'button', 'aria-pressed': String(current === f),
-    onclick: () => { if (dirty && !confirm('Switching keeps your unsaved changes on this page. Continue?')) return; state[key] = f; rerender() },
-  }, f === 'cv' ? 'CV form' : 'Contact form')))
+  // ---- Tab contents ----
+  const connBox = h('div', { class: 'stack' }, h('p', { class: 'muted pad', text: 'Loading…' }))
+  const inboundBox = h('div', {}, h('p', { class: 'muted pad', text: 'Checking…' }))
+  const websiteBox = h('div', { class: 'stack' })
+  const systemBox = h('div', { class: 'stack' })
+
+  const tabs = {
+    email: [
+      panel('Sender', updatedNote('senderName', 'senderEmail'),
+        h('div', { class: 'pad grid-form' },
+          input('Sender name', draft.senderName, (v) => { draft.senderName = v }, { maxlength: 80 }),
+          h('div', {}, input('Sender email', draft.senderEmail, (v) => { draft.senderEmail = v }, { type: 'email' }),
+            hint(meta.verifiedDomain ? `Must end in @${meta.verifiedDomain}.` : 'Must be on a domain you can send from.')),
+          h('div', { class: 'span-2 row-between' },
+            h('span', { class: 'fine', text: 'Sends a sample confirmation to your own address, using the saved settings.' }),
+            h('span', { class: 'btn-row' }, ...['enquiry', 'cv'].map((f) => h('button', { class: 'btn btn-quiet btn-small', type: 'button', onclick: async () => {
+              if (dirty) { toast('Save your changes first, then send the test.', true); return }
+              try { const res = await call('/api/settings/test', { method: 'POST', body: JSON.stringify({ form: f }) }); toast(res.delivery === 'logged' ? `Test saved for ${res.to} (test mode: not sent)` : `Test email sent to ${res.to}`) } catch (x) { toast(x.message, true) }
+            } }, icon('mail'), `Test ${f === 'cv' ? 'CV' : 'contact'} email`))),
+          ),
+        )),
+      panel('Sending: how emails go out', null, connBox),
+      panel('Receiving: replies coming back in', null, inboundBox),
+    ],
+    alerts: [
+      panel('Who gets alerts', updatedNote('teamEmails', 'contactEmails', 'cvEmails', 'digest'),
+        h('div', { class: 'pad grid-form' },
+          h('div', { class: 'span-2' }, area('Team: alerts and the daily digest', lines(draft.teamEmails), (v) => { draft.teamEmails = parseLines(v) }, { rows: 2 }), hint('One address per line. Replies these people send from their mailbox go on to the visitor.')),
+          h('div', {}, area('Contact form alerts (optional)', lines(draft.contactEmails), (v) => { draft.contactEmails = parseLines(v) }, { rows: 2, placeholder: 'Leave empty to use the team list' })),
+          h('div', {}, area('CV alerts (optional)', lines(draft.cvEmails), (v) => { draft.cvEmails = parseLines(v) }, { rows: 2, placeholder: 'Leave empty to use the team list' })),
+          h('label', { class: 'check span-2' }, h('input', { type: 'checkbox', checked: draft.digest ? true : null, onchange: (e) => { draft.digest = e.target.checked; touch() } }),
+            h('span', {}, h('b', { text: 'Daily digest' }), ': every morning at 08:00 (Nairobi), email the team what needs a reply or a follow-up.')),
+        )),
+      panel('Reply times', updatedNote('replyTargetHours', 'replyPromise'),
+        h('div', { class: 'pad grid-form' },
+          h('div', {}, input('Reply-time target (hours)', draft.replyTargetHours, (v) => { draft.replyTargetHours = Number(v) }, { type: 'number', min: 1, max: 168 }), hint('Used for “answered within” on the Overview.')),
+          h('div', {}, input('Reply time promised to senders', draft.replyPromise, (v) => { draft.replyPromise = v }, { maxlength: 80 }), hint('Fills {reply_time} in emails, for example “within one working day”.')),
+        )),
+    ],
+    messages: [
+      panel('Confirmation emails', formSwitch('enquiry', (f) => { confForm = f; subj.value = draft[confKey()].subject; body.value = draft[confKey()].body; renderPreview() }),
+        h('div', { class: 'pad conf' },
+          h('div', { class: 'stack' },
+            h('label', { class: 'field' }, 'Subject', subj),
+            h('label', { class: 'field' }, 'Message', body),
+            chips(() => (document.activeElement === subj ? subj : body)),
+            h('label', { class: 'field' }, 'Signature (added to confirmations and replies)', sig),
+            h('div', {}, h('button', { class: 'table-toggle', type: 'button', onclick: () => {
+              draft[confKey()] = JSON.parse(JSON.stringify(defs[confKey()])); subj.value = draft[confKey()].subject; body.value = draft[confKey()].body; touch()
+            }, text: 'Restore the default wording' })),
+          ),
+          h('div', {}, h('p', { class: 'fine', style: 'margin: 0 0 6px', text: 'Preview' }), preview),
+        )),
+    ],
+    templates: [
+      panel('Reply templates', formSwitch('enquiry', (f) => { tplForm = f; renderTemplates() }),
+        h('div', { class: 'pad stack' },
+          h('p', { class: 'fine', style: 'margin: 0', text: 'The team picks these from “Insert a template” when replying. {first_name} and the other fields are filled in for them.' }),
+          chips(() => lastTplArea),
+          tplBox,
+        )),
+    ],
+    assignment: [assignmentPanel(draft, touch, updatedNote('assignment'))],
+    website: [websiteBox],
+    data: [
+      panel('Keeping data', updatedNote('retentionMonths', 'cvMonths'),
+        h('div', { class: 'pad grid-form' },
+          h('label', { class: 'field' }, 'Delete finished submissions',
+            h('select', { onchange: (e) => { draft.retentionMonths = Number(e.target.value); touch() } },
+              ...[[0, 'Never (keep everything)'], [6, '6 months after the last activity'], [12, '12 months after the last activity'], [24, '2 years after the last activity'], [36, '3 years after the last activity']]
+                .map(([v, t]) => h('option', { value: v, selected: draft.retentionMonths === v ? true : null, text: t }))),
+            h('span', { class: 'fine', text: 'Only Won, Lost and Closed submissions, with their emails, notes and CV files.' })),
+          h('label', { class: 'field' }, 'Delete CV files',
+            h('select', { onchange: (e) => { draft.cvMonths = Number(e.target.value); touch() } },
+              ...[[0, 'Never (keep the files)'], [6, '6 months after they were sent'], [12, '12 months after they were sent'], [24, '2 years after they were sent']]
+                .map(([v, t]) => h('option', { value: v, selected: draft.cvMonths === v ? true : null, text: t }))),
+            h('span', { class: 'fine', text: 'The candidate record stays; only the file is removed. Each deletion is noted in its history.' })),
+          h('div', { class: 'span-2 status-line warn' }, 'Deletions run every morning with the digest and can’t be undone. Make sure the privacy policy on the website says the same.'),
+        )),
+      panel('Export and requests', null,
+        h('div', { class: 'pad stack' },
+          h('div', { class: 'row-between' }, h('span', { class: 'muted', text: 'Download every submission as a spreadsheet (CSV).' }), h('a', { class: 'btn btn-small', href: '/api/export.csv' }, icon('download'), 'Export CSV')),
+          h('p', { class: 'fine', style: 'margin: 0', text: 'If someone asks to see or delete their details, search for their email in the Inbox, export or close the submission, and reply from the portal so the request is on record.' }),
+        )),
+    ],
+    system: [systemBox],
+  }
+
+  const current = SETTINGS_TABS.some(([k]) => k === state.settingsTab) ? state.settingsTab : 'email'
+  const content = h('div', { class: 'tab-body' })
+  const tabBar = h('div', { class: 'tabs-bar', role: 'tablist', 'aria-label': 'Settings sections' })
+  const show = (key) => {
+    state.settingsTab = key
+    tabBar.querySelectorAll('[role=tab]').forEach((t) => { const on = t.dataset.tab === key; t.setAttribute('aria-selected', String(on)); t.tabIndex = on ? 0 : -1 })
+    fill(content, ...tabs[key])
+    if (key === 'messages') renderPreview()
+  }
+  SETTINGS_TABS.forEach(([key, text, ic]) => tabBar.append(h('button', { type: 'button', role: 'tab', 'data-tab': key, onclick: () => show(key),
+    onkeydown: (e) => {
+      if (!['ArrowRight', 'ArrowLeft'].includes(e.key)) return
+      const i = SETTINGS_TABS.findIndex(([k]) => k === key)
+      const next = SETTINGS_TABS[(i + (e.key === 'ArrowRight' ? 1 : SETTINGS_TABS.length - 1)) % SETTINGS_TABS.length][0]
+      show(next); tabBar.querySelector(`[data-tab=${next}]`).focus()
+    } }, icon(ic), text)))
 
   fill(box, h('div', { class: 'settings' },
-    h('div', { class: 'dash-head' }, h('div', {},
-      h('h2', { class: 'dash-title', text: 'Settings' }),
-      h('p', { class: 'muted', text: 'Email sending, alerts, and the wording of emails and reply templates. Changes apply straight away.' }))),
-
-    h('section', { class: 'panel' },
-      h('div', { class: 'panel-h' }, h('h3', { text: 'Sending' }), updatedNote('senderName', 'senderEmail')),
-      h('div', { class: 'pad grid-form' },
-        provider,
-        input('Sender name', draft.senderName, (v) => { draft.senderName = v }, { maxlength: 80 }),
-        h('div', {}, input('Sender email', draft.senderEmail, (v) => { draft.senderEmail = v }, { type: 'email' }),
-          hint(meta.verifiedDomain ? `Must end in @${meta.verifiedDomain}, the domain verified for sending.` : 'Must be on a domain verified with your email provider.')),
-        h('div', { class: 'span-2 row-between' },
-          h('span', { class: 'fine', text: `Visitors reply to reply+…@${meta.replyDomain}, so their answers come back into the portal.` }),
-          h('span', { class: 'btn-row' }, ...['enquiry', 'cv'].map((f) => h('button', { class: 'btn btn-quiet btn-small', type: 'button', onclick: async () => {
-            if (dirty) { toast('Save your changes first, then send the test.', true); return }
-            try { const res = await call('/api/settings/test', { method: 'POST', body: JSON.stringify({ form: f }) }); toast(res.delivery === 'logged' ? `Test saved (test mode, not sent) for ${res.to}` : `Test email sent to ${res.to}`) } catch (x) { toast(x.message, true) }
-          } }, icon('mail'), `Test ${f === 'cv' ? 'CV' : 'contact'} confirmation`))),
-        ),
-      ),
-    ),
-
-    h('section', { class: 'panel' },
-      h('div', { class: 'panel-h' }, h('h3', { text: 'Alerts and follow-up' }), updatedNote('teamEmails', 'contactEmails', 'cvEmails', 'digest', 'replyTargetHours', 'replyPromise')),
-      h('div', { class: 'pad grid-form' },
-        h('div', { class: 'span-2' }, area('Team: alerts and the daily digest', lines(draft.teamEmails), (v) => { draft.teamEmails = parseLines(v) }, { rows: 2 }), hint('One email address per line. Replies these people send from their mailbox go on to the visitor.')),
-        h('div', {}, area('Contact form alerts (optional)', lines(draft.contactEmails), (v) => { draft.contactEmails = parseLines(v) }, { rows: 2, placeholder: 'Leave empty to use the team list' })),
-        h('div', {}, area('CV alerts (optional)', lines(draft.cvEmails), (v) => { draft.cvEmails = parseLines(v) }, { rows: 2, placeholder: 'Leave empty to use the team list' })),
-        h('div', {}, input('Reply-time target (hours)', draft.replyTargetHours, (v) => { draft.replyTargetHours = Number(v) }, { type: 'number', min: 1, max: 168 }), hint('Used for “answered within” on the Overview.')),
-        h('div', {}, input('Reply time promised to senders', draft.replyPromise, (v) => { draft.replyPromise = v }, { maxlength: 80 }), hint('Fills {reply_time}, e.g. “within one working day”.')),
-        h('label', { class: 'check span-2' }, h('input', { type: 'checkbox', checked: draft.digest ? true : null, onchange: (e) => { draft.digest = e.target.checked; touch() } }),
-          h('span', {}, h('b', { text: 'Daily digest' }), ': every morning at 08:00, email the team what needs a reply or a follow-up.')),
-      ),
-    ),
-
-    h('section', { class: 'panel' },
-      h('div', { class: 'panel-h' }, h('h3', { text: 'Confirmation emails' }), tabs(confForm, 'confForm', renderSettings)),
-      h('div', { class: 'pad conf' },
-        h('div', { class: 'stack' },
-          h('label', { class: 'field' }, 'Subject', subj),
-          h('label', { class: 'field' }, 'Message', body),
-          chips(() => (document.activeElement === subj ? subj : body)),
-          h('label', { class: 'field' }, 'Signature (added to confirmations and replies)', sig),
-          h('div', {}, h('button', { class: 'table-toggle', type: 'button', onclick: () => {
-            draft[confKey] = JSON.parse(JSON.stringify(defs[confKey])); subj.value = draft[confKey].subject; body.value = draft[confKey].body; touch()
-          }, text: 'Restore the default wording' })),
-        ),
-        h('div', {}, h('p', { class: 'fine', style: 'margin: 0 0 6px', text: 'Preview' }), preview),
-      ),
-    ),
-
-    assignmentPanel(draft, touch, updatedNote('assignment')),
-
-    h('section', { class: 'panel' },
-      h('div', { class: 'panel-h' }, h('h3', { text: 'Reply templates' }), tabs(tplForm, 'tplForm', renderSettings)),
-      h('div', { class: 'pad stack' },
-        h('p', { class: 'fine', style: 'margin: 0', text: 'The team picks these from “Insert a template” when replying. {first_name} and the other fields are filled in for them.' }),
-        chips(() => lastTplArea),
-        tplBox,
-      ),
-    ),
-    bar,
-  ))
-  renderPreview()
+    pageHead('Settings', 'Email, alerts, wording, assignment and data. Changes apply straight away.'),
+    tabBar, content, bar))
+  show(current)
   window.onbeforeunload = () => (dirty ? true : undefined)
+
+  // Load the parts that come from the server.
+  renderConnection(connBox)
+  renderInbound(inboundBox)
+  renderSystemTabs(websiteBox, systemBox)
+}
+
+/** Settings → Email → Sending: the provider, its key or mailbox, and a test. */
+async function renderConnection(box) {
+  let data
+  try { data = await call('/api/settings/mail') } catch (e) { fill(box, h('p', { class: 'error pad', text: e.message })); return }
+  const c = data.connection
+  let provider = c.provider
+  const PROVIDERS = [
+    ['smtp', 'Your mailbox (SMTP)', 'Send from a normal mailbox, such as your cPanel mailbox at Host Pinnacle. No extra account needed.'],
+    ['resend', 'Resend', 'A sending service. Free for 3,000 emails a month. Needs your domain verified with Resend.'],
+    ['brevo', 'Brevo', 'A sending service. Free for 300 emails a day.'],
+    ['log', 'Test mode', 'Emails are saved in the portal but not sent. For trying things out.'],
+  ]
+  const fields = h('div', { class: 'stack' })
+  const status = c.provider === 'log'
+    ? h('div', { class: 'status-line warn' }, 'Test mode: emails are saved here but not sent.')
+    : c.ready ? h('div', { class: 'status-line ok' }, `Sending through ${PROVIDERS.find((p) => p[0] === c.provider)?.[1]}${c.source === 'wrangler' ? ' (set in wrangler.toml)' : ''}.`)
+      : h('div', { class: 'status-line bad' }, 'Sending is not set up completely, so emails can’t go out.')
+  const secretInput = (lbl, placeholder) => h('label', { class: 'field' }, lbl, h('span', { class: 'pw' },
+    h('input', { type: 'password', name: 'secret', autocomplete: 'new-password', placeholder: c.hasSecret && c.provider === provider ? 'Saved. Leave empty to keep it.' : placeholder })))
+  const drawFields = () => {
+    if (provider === 'smtp') {
+      fill(fields,
+        h('div', { class: 'grid-form' },
+          h('label', { class: 'field' }, 'Mail server', h('input', { name: 'host', value: c.smtp.host, placeholder: 'mail.avenyraglobal.com' })),
+          h('label', { class: 'field' }, 'Security and port', h('select', { name: 'sec' },
+            ...[['tls|465', 'SSL/TLS, port 465 (recommended)'], ['starttls|587', 'STARTTLS, port 587'], ['none|2525', 'None, port 2525 (testing only)']]
+              .map(([v, t]) => h('option', { value: v, selected: `${c.smtp.security}|${c.smtp.port}` === v ? true : null, text: t })))),
+          h('label', { class: 'field' }, 'Username', h('input', { name: 'user', value: c.smtp.user, placeholder: 'hello@avenyraglobal.com', autocomplete: 'off' })),
+          secretInput('Password', 'The mailbox password'),
+        ),
+        h('details', { class: 'help' }, h('summary', { text: 'Where do I find these in cPanel?' }),
+          h('ol', { class: 'steps-list' },
+            h('li', { text: 'In cPanel, open Email → Email Accounts and create (or choose) the mailbox emails should come from, for example hello@avenyraglobal.com.' }),
+            h('li', { text: 'Press Connect Devices next to it. Under “Secure SSL/TLS Settings”, the Outgoing Server is the mail server (often mail.avenyraglobal.com) and the SMTP port is 465.' }),
+            h('li', { text: 'The username is the full email address, and the password is the mailbox password.' }),
+            h('li', { text: 'Set the sender email (above) to the same address, so mail is not marked as spam.' }))))
+    } else if (provider === 'log') {
+      fill(fields, h('p', { class: 'fine', style: 'margin: 0', text: 'Nothing to set up. Switch to a real option when you are ready to send.' }))
+    } else {
+      fill(fields, secretInput(`${provider === 'brevo' ? 'Brevo' : 'Resend'} API key`, provider === 'brevo' ? 'xkeysib-…' : 're_…'))
+    }
+  }
+  const choices = h('div', { class: 'choice-grid', role: 'radiogroup', 'aria-label': 'How emails are sent' }, ...PROVIDERS.map(([k, t, d]) => h('label', { class: 'choice' },
+    h('input', { type: 'radio', name: 'provider', value: k, checked: provider === k ? true : null, onchange: () => { provider = k; drawFields() } }),
+    h('span', {}, h('b', { text: t }), h('span', { class: 'fine', text: d })))))
+  const forward = h('input', { name: 'forwardTo', type: 'email', value: c.forwardTo, placeholder: 'info@avenyraglobal.com' })
+  const err = h('p', { class: 'error', role: 'alert' })
+  drawFields()
+  fill(box,
+    h('div', { class: 'pad stack' },
+      status,
+      !c.canStoreSecrets ? h('div', { class: 'status-line bad' }, 'Set the SETTINGS_KEY secret (npx wrangler secret put SETTINGS_KEY) before saving a key or password.')
+        : !c.settingsKeySet ? h('div', { class: 'status-line warn' }, 'Passwords are encrypted with the setup key. For production, set a separate SETTINGS_KEY secret.') : null,
+      choices, fields,
+      h('label', { class: 'field' }, 'Forward other mail to (optional)', forward,
+        h('span', { class: 'fine', text: 'Mail sent to an unknown reply address goes here. It must be a confirmed destination in Cloudflare Email Routing.' })),
+      err,
+      h('div', { class: 'row-between' },
+        h('span', { class: 'fine', text: c.updatedAt ? `Changed ${agoLong(c.updatedAt)} by ${c.updatedBy}` : c.source === 'wrangler' ? 'Using the settings in wrangler.toml' : '' }),
+        h('div', { class: 'btn-row' },
+          c.source === 'portal' ? h('button', { class: 'link-btn', type: 'button', onclick: async () => {
+            if (!confirm('Remove the saved connection and use wrangler.toml again?')) return
+            await call('/api/settings/mail', { method: 'DELETE' }); toast('Using wrangler.toml settings'); renderConnection(box)
+          }, text: 'Use wrangler.toml instead' }) : null,
+          h('button', { class: 'btn btn-primary btn-small', type: 'button', onclick: async (e) => {
+            const btn = e.currentTarget
+            err.textContent = ''
+            const q = (n) => box.querySelector(`[name=${n}]`)
+            const [security, port] = (q('sec')?.value || 'tls|465').split('|')
+            const payload = { provider, forwardTo: forward.value, secret: q('secret')?.value || '', smtp: provider === 'smtp' ? { host: q('host').value, port: Number(port), security, user: q('user').value } : undefined }
+            btn.disabled = true
+            try { await call('/api/settings/mail', { method: 'PUT', body: JSON.stringify(payload) }); toast('Email connection saved'); renderConnection(box) } catch (x) { err.textContent = x.message } finally { btn.disabled = false }
+          }, text: 'Save connection' }),
+          h('button', { class: 'btn btn-quiet btn-small', type: 'button', onclick: async () => {
+            try { const res = await call('/api/settings/test', { method: 'POST', body: JSON.stringify({ form: 'enquiry' }) }); toast(res.delivery === 'logged' ? `Saved for ${res.to} (test mode: not sent)` : `Test email sent to ${res.to}. Check the inbox.`) } catch (x) { err.textContent = x.message }
+          } }, icon('mail'), 'Send test email'),
+        ),
+      ),
+    ))
+}
+
+/** Settings → Email → Receiving: are reply emails able to come back in? */
+async function renderInbound(box) {
+  let d
+  try { d = await call('/api/settings/inbound') } catch (e) { fill(box, h('p', { class: 'error pad', text: e.message })); return }
+  fill(box, h('div', { class: 'pad stack' },
+    d.routing ? h('div', { class: 'status-line ok' }, `Replies are set up: ${d.domain} receives mail through Cloudflare Email Routing.`)
+      : h('div', { class: 'status-line bad' }, d.mx.length ? `${d.domain} receives mail elsewhere (${d.mx.join(', ')}), so replies don’t reach the portal yet.` : `${d.domain} has no mail (MX) records yet, so replies don’t reach the portal.`),
+    h('dl', { class: 'facts cols' },
+      h('div', {}, h('dt', { text: 'Reply address' }), h('dd', { text: `reply+…@${d.domain}` })),
+      h('div', {}, h('dt', { text: 'Last reply received' }), h('dd', { text: d.lastReply ? `${agoLong(d.lastReply)} (${full(d.lastReply)})` : 'None yet' })),
+    ),
+    d.routing ? null : h('details', { class: 'help', open: true }, h('summary', { text: 'How to turn on receiving' }),
+      h('ol', { class: 'steps-list' },
+        h('li', { text: 'The domain’s DNS must be on Cloudflare (free). Your website and cPanel mailboxes keep working: keep their A and MX records as they are.' }),
+        h('li', { text: `In Cloudflare, open Email → Email Routing, and enable it for the subdomain ${d.domain}. Only that subdomain changes.` }),
+        h('li', { text: 'Under Routing rules → Catch-all, choose Send to a Worker and pick avenyra-crm.' }),
+        h('li', { text: 'Come back here and press Check again.' }))),
+    h('div', {}, h('button', { class: 'btn btn-quiet btn-small', type: 'button', onclick: () => { fill(box, h('p', { class: 'muted pad', text: 'Checking…' })); renderInbound(box) }, text: 'Check again' })),
+  ))
+}
+
+/** Settings → Website and System: read-only information about how things are connected. */
+async function renderSystemTabs(websiteBox, systemBox) {
+  let d
+  try { d = await call('/api/settings/system') } catch (e) { fill(websiteBox, h('p', { class: 'error', text: e.message })); return }
+  const row = (k, v, ok) => h('div', { class: 'kv' }, h('span', { class: 'k', text: k }), h('span', { class: `v${ok === true ? ' good' : ok === false ? ' warn' : ''}`, text: v }))
+  const copy = (text) => h('button', { class: 'link-btn', type: 'button', onclick: async () => { try { await navigator.clipboard.writeText(text); toast('Copied') } catch { /* ignore */ } }, text: 'Copy' })
+  fill(websiteBox,
+    h('section', { class: 'panel' }, h('div', { class: 'panel-h' }, h('h3', { text: 'Connecting the website' })),
+      h('div', { class: 'pad stack' },
+        h('p', { class: 'fine', style: 'margin: 0', text: 'The website sends its forms, job applications and funnel counts here. Set this as the CRM_API variable in GitHub (Settings → Secrets and variables → Actions → Variables), then deploy.' }),
+        h('div', { class: 'copy' }, h('input', { value: d.config.crmUrl, readonly: true, 'aria-label': 'Portal address' }), copy(d.config.crmUrl)),
+        row('Website addresses allowed to send forms', d.config.siteOrigins.join(', ')),
+        row('Last form submission', d.last.submission ? agoLong(d.last.submission) : 'None yet', !!d.last.submission),
+        row('Last funnel count from the website', d.last.event ? d.last.event : 'None yet: the website may not be connected', !!d.last.event),
+        row('Open jobs shown on the Careers page', String(d.counts.openJobs)),
+        row('Spam check (Turnstile)', d.config.turnstile ? 'On' : 'Off: only the hidden trap field and limits are used', d.config.turnstile),
+        h('p', { class: 'fine', style: 'margin: 0', text: 'To add another website address (for example a staging site), edit SITE_ORIGIN in crm/wrangler.toml and deploy.' }),
+      )))
+  fill(systemBox,
+    h('section', { class: 'panel' }, h('div', { class: 'panel-h' }, h('h3', { text: 'In the portal' })),
+      h('div', { class: 'stat-grid pad' }, ...[['Submissions', d.counts.submissions], ['People', d.counts.contacts], ['CV files', d.counts.cvFiles], ['Active users', d.counts.users], ['Jobs', d.counts.jobs], ['Failed emails (7 days)', d.counts.outboxFailed]]
+        .map(([k, v]) => h('div', { class: `stat${k.startsWith('Failed') && v ? ' bad' : ''}` }, h('b', { text: v }), h('span', { text: k }))))),
+    h('section', { class: 'panel' }, h('div', { class: 'panel-h' }, h('h3', { text: 'Health' })),
+      h('div', { class: 'pad stack' },
+        row('Daily digest last sent', d.last.digest ? agoLong(d.last.digest) : 'Not yet (it is only sent when something needs attention)'),
+        row('Encryption key for email passwords', d.config.settingsKey ? 'SETTINGS_KEY is set' : 'Not set: using the setup key', d.config.settingsKey),
+        row('Failed emails in the last 7 days', String(d.counts.outboxFailed), d.counts.outboxFailed === 0),
+        row('Portal address', d.config.crmUrl),
+        row('Reply address domain', d.config.replyDomain),
+      )))
 }
 
 function updateNav() {

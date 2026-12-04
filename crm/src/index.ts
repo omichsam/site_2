@@ -3,6 +3,7 @@ import { currentUser, type User } from './auth'
 import { createEnquiry, getEnquiry, logEvent, replyToContact, type EnquiryRow, type NewEnquiry } from './enquiries'
 import { funnel, jobsRoute, openJobBySlug, publicEvent, publicJobs } from './features'
 import { handleEmail } from './inbound'
+import { connectionForPage, inboundStatus, resetConnection, saveConnection } from './mailconn'
 import { sendMail } from './mail'
 import { defaults, PLACEHOLDERS, save, settings, validate, verifiedDomain } from './settings'
 import { confirmation, digest, type DigestRow } from './templates'
@@ -31,6 +32,7 @@ export default {
   },
   async scheduled(_event: ScheduledController, env: Env) {
     await sendDigest(env)
+    await applyRetention(env)
     await env.DB.batch([
       env.DB.prepare('DELETE FROM rate_limits WHERE window_start < ?').bind(Math.floor(Date.now() / 1000) - 86400),
       env.DB.prepare('DELETE FROM sessions WHERE expires_at < ?').bind(nowIso()),
@@ -487,6 +489,19 @@ async function settingsRoute(req: Request, env: Env, path: string, me: User) {
   }
   if (me.role !== 'admin') return fail('Only admins can change settings.', 403)
 
+  if (path === '/api/settings/mail' && req.method === 'GET') return json({ ok: true, connection: await connectionForPage(env), replyDomain: env.REPLY_DOMAIN })
+  if (path === '/api/settings/mail' && req.method === 'PUT') {
+    const error = await saveConnection(env, (await req.json().catch(() => ({}))) as Record<string, unknown>, me.name).catch((e) => (e instanceof Error ? e.message : String(e)))
+    if (error) return fail(error)
+    return json({ ok: true, connection: await connectionForPage(env) })
+  }
+  if (path === '/api/settings/mail' && req.method === 'DELETE') {
+    await resetConnection(env)
+    return json({ ok: true, connection: await connectionForPage(env) })
+  }
+  if (path === '/api/settings/inbound' && req.method === 'GET') return json({ ok: true, ...(await inboundStatus(env)) })
+  if (path === '/api/settings/system' && req.method === 'GET') return json({ ok: true, ...(await systemInfo(env)) })
+
   if (path === '/api/settings' && req.method === 'PUT') {
     const checked = validate(env, (await req.json().catch(() => ({}))) as Record<string, unknown>)
     if (!checked.ok) return fail(checked.error)
@@ -529,4 +544,46 @@ async function bulkUpdate(env: Env, body: Record<string, unknown>, author: strin
     else return res
   }
   return json({ ok: true, updated: done })
+}
+
+// ---------- System info and data retention ----------
+
+async function systemInfo(env: Env) {
+  const one = async (sql: string) => (await env.DB.prepare(sql).first<{ n: number | string | null }>())?.n ?? 0
+  const [submissions, contacts, cvFiles, users, jobs, openJobs, outboxFailed, lastEvent, lastDigest, lastSubmission] = await Promise.all([
+    one('SELECT COUNT(*) AS n FROM enquiries'), one('SELECT COUNT(*) AS n FROM contacts'), one('SELECT COUNT(*) AS n FROM enquiries WHERE cv_key IS NOT NULL'),
+    one('SELECT COUNT(*) AS n FROM users WHERE active = 1'), one('SELECT COUNT(*) AS n FROM jobs'), one(`SELECT COUNT(*) AS n FROM jobs WHERE status = 'open'`),
+    one(`SELECT COUNT(*) AS n FROM outbox WHERE status = 'failed' AND created_at >= datetime('now', '-7 days')`),
+    one('SELECT MAX(day) AS n FROM form_events'), one(`SELECT MAX(created_at) AS n FROM outbox WHERE subject LIKE 'Portal:%'`), one('SELECT MAX(created_at) AS n FROM enquiries'),
+  ])
+  return {
+    counts: { submissions, contacts, cvFiles, users, jobs, openJobs, outboxFailed },
+    last: { event: lastEvent || null, digest: lastDigest || null, submission: lastSubmission || null },
+    config: { siteOrigins: list(env.SITE_ORIGIN), crmUrl: env.CRM_URL, replyDomain: env.REPLY_DOMAIN, settingsKey: !!env.SETTINGS_KEY, turnstile: !!env.TURNSTILE_SECRET },
+  }
+}
+
+/** Deletes what Settings → Data & privacy says not to keep. Runs with the daily digest. */
+async function applyRetention(env: Env) {
+  const s = await settings(env)
+  const monthsAgo = (m: number) => new Date(Date.now() - m * 30.44 * 86400000).toISOString()
+  if (s.cvMonths > 0) {
+    const old = await env.DB.prepare('SELECT id, cv_key FROM enquiries WHERE cv_key IS NOT NULL AND created_at < ? LIMIT 200').bind(monthsAgo(s.cvMonths)).all<{ id: number; cv_key: string }>()
+    for (const r of old.results) {
+      await env.FILES.delete(r.cv_key)
+      await env.DB.prepare('UPDATE enquiries SET cv_key = NULL WHERE id = ?').bind(r.id).run()
+      await logEvent(env, r.id, `CV file deleted after ${s.cvMonths} months (Settings → Data & privacy)`)
+    }
+  }
+  if (s.retentionMonths > 0) {
+    const old = await env.DB.prepare(`SELECT id, cv_key FROM enquiries WHERE status IN ('won','lost','closed') AND updated_at < ? LIMIT 200`).bind(monthsAgo(s.retentionMonths)).all<{ id: number; cv_key: string | null }>()
+    for (const r of old.results) {
+      if (r.cv_key) await env.FILES.delete(r.cv_key)
+      await env.DB.batch([
+        env.DB.prepare('DELETE FROM messages WHERE enquiry_id = ?').bind(r.id),
+        env.DB.prepare('DELETE FROM enquiries WHERE id = ?').bind(r.id),
+      ])
+    }
+    await env.DB.prepare('DELETE FROM contacts WHERE id NOT IN (SELECT contact_id FROM enquiries)').run()
+  }
 }

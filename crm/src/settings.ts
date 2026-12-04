@@ -33,6 +33,10 @@ export interface Settings {
   confirmCv: { subject: string; body: string }
   templates: { enquiry: Template[]; cv: Template[] }
   assignment: Assignment
+  /** Delete finished submissions (won, lost, closed) this many months after their last activity. 0 keeps them. */
+  retentionMonths: number
+  /** Delete CV files this many months after they were sent. 0 keeps them. */
+  cvMonths: number
 }
 
 /** Fill-in fields available in confirmation emails and reply templates. */
@@ -60,6 +64,8 @@ export function defaults(env: Env): Settings {
       body: 'Dear {first_name},\n\nThank you for sending your CV to {company}. It is now in our talent pool, and our recruitment team will contact you when a suitable role opens.\n\nYour reference is {ref}. To update your details or add anything, simply reply to this email.',
     },
     assignment: { enabled: false, rules: [], rotate: [], notifyOwner: true },
+    retentionMonths: 0,
+    cvMonths: 0,
     templates: {
       enquiry: [
         { name: 'Suggest a call', body: 'Dear {first_name},\n\nThank you for contacting {company}. I would be glad to discuss this with you. Are you available for a short call this week? Please let me know a day and time that suits you.\n\nKind regards,\n{my_name}' },
@@ -148,6 +154,13 @@ export function validate(env: Env, input: Record<string, unknown>): { ok: true; 
       .map((x) => ({ name: clean((x as Template)?.name, 60), body: text((x as Template)?.body, 5000) }))
       .filter((x) => x.name && x.body)
     out.templates = { enquiry: one(t.enquiry), cv: one(t.cv) }
+  }
+  for (const key of ['retentionMonths', 'cvMonths'] as const) {
+    if (!(key in input)) continue
+    const n = Number(input[key])
+    if (!Number.isInteger(n) || n < 0 || n > 120) return { ok: false, error: 'Keep-for periods must be whole months between 0 and 120.' }
+    if (n > 0 && n < 3) return { ok: false, error: 'Keep things for at least 3 months, so follow-ups are not lost.' }
+    out[key] = n
   }
   if ('assignment' in input) {
     const a = (input.assignment ?? {}) as Record<string, unknown>

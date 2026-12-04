@@ -44,8 +44,10 @@ REPLY_DOMAIN = "reply.avenyraglobal.com"
 # Who gets new-enquiry and new-reply alerts, and the daily digest. Comma-separate several.
 TEAM_EMAIL = "info@avenyraglobal.com"
 # "resend" or "brevo" in production; "log" only records emails in the CRM (local testing).
+# Settings → Email in the portal overrides this (and can use your own mailbox over SMTP).
 MAIL_PROVIDER = "resend"
 # Secrets (set with `npx wrangler secret put NAME`, never in this file):
 #   SETUP_KEY        one-time key for creating the first admin account
+#   SETTINGS_KEY     encrypts email keys and passwords saved on Settings → Email
 #   RESEND_API_KEY   or BREVO_API_KEY, matching MAIL_PROVIDER
 #   TURNSTILE_SECRET optional: Cloudflare Turnstile spam check for the form

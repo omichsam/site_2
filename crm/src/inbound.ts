@@ -4,6 +4,7 @@
 //    sent on to the visitor from Avenyra Global and saved to the thread.
 import PostalMime from 'postal-mime'
 import { getByToken, logEvent, recordInbound, replyToContact } from './enquiries'
+import { getConnection } from './mailconn'
 import { settings, teamAddresses } from './settings'
 import { type Env, list } from './util'
 
@@ -37,7 +38,8 @@ export async function handleEmail(message: ForwardableEmailMessage, env: Env) {
   const enquiry = token ? await getByToken(env, token.toLowerCase()) : null
   if (!enquiry) {
     // Not a CRM thread: pass it to the team mailbox (must be a verified destination).
-    const [first] = list(env.TEAM_EMAIL)
+    const conn = await getConnection(env)
+    const first = conn?.forwardTo || list(env.TEAM_EMAIL)[0]
     if (first) await message.forward(first).catch(() => message.setReject('Unknown recipient'))
     else message.setReject('Unknown recipient')
     return

@@ -7,6 +7,12 @@ Each release is also named after a place in Kenya, in alphabetical order (see [d
 ## [Unreleased]
 
 ### Changed
+- Portal Settings is split into tabs: Email, Alerts, Messages, Templates, Assignment, Website, Data & privacy, and System.
+  - **Email:** choose how mail is sent, with a test email. The options are your own mailbox over SMTP (such as a cPanel mailbox), Resend, Brevo or test mode. Keys and passwords are stored encrypted.
+  - **Receiving:** checks the reply domain's mail records, shows the last reply, and lets you set where unknown mail is forwarded.
+  - **Data & privacy:** optional automatic deletion of finished submissions and CV files.
+  - **Website and System:** connection and health details.
+- The portal Overview is simpler: the headline, four tiles, Needs you now, the chart, what people ask about, the pipeline and the team table.
 - Fonts: headings, the wordmark and labels use Plus Jakarta Sans, and body text uses Inter. Both are variable fonts bundled with the site, replacing the Lora serif headings.
 - The Careers page shows open jobs published in the portal (when `VITE_CRM_API` is set). Apply opens the CV form with the job chosen, and the application is linked to the job.
 - Both forms report anonymous view, start and send counts to the portal for the form funnel. No personal details are sent.

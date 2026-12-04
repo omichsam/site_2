@@ -77,6 +77,7 @@ npx wrangler d1 create avenyra-crm        # copy the database_id into wrangler.t
 npm run db:remote
 npx wrangler r2 bucket create avenyra-crm-files
 npx wrangler secret put SETUP_KEY          # a one-time key for creating the first admin
+npx wrangler secret put SETTINGS_KEY       # any long random text; encrypts email keys and passwords saved in Settings
 npx wrangler secret put RESEND_API_KEY     # from step 3
 npm run deploy
 ```
@@ -90,6 +91,16 @@ Then open `https://crm.avenyraglobal.com`. The first visit shows **Set up the po
 ## Settings (admins)
 
 Open **Settings** in the portal. Changes apply straight away, with no redeploy:
+
+- **Email → Sending:** choose how emails go out. The key or password is stored encrypted with `SETTINGS_KEY`, is never shown again, and overrides `MAIL_PROVIDER` in `wrangler.toml`. *Send test email* checks it straight away. The options:
+  - **Your mailbox (SMTP)**, for example a cPanel mailbox at Host Pinnacle: server `mail.avenyraglobal.com`, port 465 (SSL), the full email address as the username, and the mailbox password. Cloudflare blocks port 25; 465 and 587 work.
+  - **Resend**
+  - **Brevo**
+  - **Test mode**
+- **Email → Receiving:** checks the reply domain's mail (MX) records, shows when the last reply arrived, and explains how to turn on Cloudflare Email Routing if it isn't set up. You can also choose where mail to an unknown reply address is forwarded.
+- **Website:** the address to set as `CRM_API` when building the site, the allowed website addresses, and when the last submission and funnel count arrived.
+- **Data & privacy:** optionally delete finished submissions, or CV files, after a number of months. This runs every morning and can't be undone.
+- **System:** counts, failed emails in the last 7 days, and whether `SETTINGS_KEY` is set.
 
 - **Sending:** the sender name and address visitors see. The address must be on the domain verified with Resend (the domain of `MAIL_FROM`). Use *Test contact confirmation* or *Test CV confirmation* to email yourself a sample.
 - **Alerts and follow-up:**
