@@ -1,6 +1,8 @@
 export interface Env {
   DB: D1Database
   ASSETS: Fetcher
+  /** R2 bucket for uploaded CVs. */
+  FILES: R2Bucket
   SITE_ORIGIN: string
   CRM_URL: string
   MAIL_FROM: string
@@ -24,6 +26,19 @@ export const STATUS_LABEL: Record<Status, string> = {
   lost: 'Lost',
   closed: 'Closed',
 }
+/** The website forms that feed the CRM. */
+export const FORMS = ['enquiry', 'cv'] as const
+export type FormKind = (typeof FORMS)[number]
+/** CVs move through the same statuses, named for recruitment. */
+export const CV_STATUS_LABEL: Record<Status, string> = {
+  new: 'New',
+  contacted: 'Screening',
+  in_progress: 'Shortlisted',
+  won: 'Placed',
+  lost: 'Not suitable',
+  closed: 'Closed',
+}
+export const statusLabel = (form: string | null | undefined, s: Status) => (form === 'cv' ? CV_STATUS_LABEL : STATUS_LABEL)[s]
 /** Statuses that need no further action. */
 export const DONE: Status[] = ['won', 'lost', 'closed']
 

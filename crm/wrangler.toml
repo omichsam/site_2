@@ -22,6 +22,11 @@ database_name = "avenyra-crm"
 database_id = "00000000-0000-0000-0000-000000000000"
 migrations_dir = "migrations"
 
+[[r2_buckets]]
+# Uploaded CVs from the Careers page. Create with `npx wrangler r2 bucket create avenyra-crm-files`.
+binding = "FILES"
+bucket_name = "avenyra-crm-files"
+
 [triggers]
 # 05:00 UTC = 08:00 in Nairobi, every day.
 crons = ["0 5 * * *"]

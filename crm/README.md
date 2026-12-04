@@ -1,11 +1,12 @@
-# Avenyra CRM
+# Avenyra Portal
 
-A small CRM for the website's Contact form. It runs on Cloudflare's free plan.
+The private back office for the website's forms: the Contact form and the Careers CV form. It runs on Cloudflare's free plan.
 
 ## What it does
 
-1. **A visitor sends the Contact form.**
-   - The enquiry is saved with a reference, for example `AVG-1042`.
+1. **A visitor sends a form.**
+   - Contact form: saved with a reference such as `AVG-1042`.
+   - CV form: saved with a reference such as `CV-1043`. The CV file (PDF or Word, up to 5 MB) is stored privately in R2, never sent by email.
    - The visitor sees the reference on the page and gets a confirmation email.
    - The team gets an alert email.
 2. **The team replies.** There are two ways to do it:
@@ -13,29 +14,33 @@ A small CRM for the website's Contact form. It runs on Cloudflare's free plan.
    - **From your mailbox:** reply to the alert email. The CRM sends your reply on to the visitor from Avenyra Global and saves it in the thread.
 3. **The visitor answers.** They reply to any email from us. Their answer lands in the same thread, and the team gets an alert by email.
 4. **Follow-up.**
-   - Each enquiry has a status (New → Contacted → In progress → Won / Lost / Closed), an owner, a follow-up date and internal notes. Notes are never emailed.
+   - Each submission has a stage, an owner, a follow-up date and internal notes. Notes are never emailed.
+   - Enquiry stages: New → Contacted → In progress → Won / Lost / Closed.
+   - CV stages: New → Screening → Shortlisted → Placed / Not suitable / Closed.
+   - Reply templates, one-click stages and follow-up dates, and Call / WhatsApp / Email buttons.
    - Every morning at 08:00 (Nairobi time), the team gets a digest of enquiries that need a reply or whose follow-up date has arrived.
    - *Export CSV* downloads everything.
+5. **Overview.** Who is waiting for a reply, follow-ups due, typical first-reply time, submissions per day, what people ask about, which pages the forms are sent from, and the pipeline for each form.
 
 ```
-website form ──► Worker ──► D1 database (enquiries, contacts, thread)
+website forms ─► Worker ──► D1 database (submissions, contacts, thread)
+                   │ ├──► R2 (CV files)
                    │ ├──► Resend ──► confirmation to visitor, alert to team
                    │ └──► dashboard (crm.avenyraglobal.com)
 visitor/team reply ──► reply+<token>@reply.avenyraglobal.com ──► Email Routing ──► Worker
 ```
-
-The CV form on the Careers page is not part of this. It still opens an email draft.
 
 ## Free-plan limits
 
 | Service | Free allowance | What uses it |
 |---|---|---|
 | Cloudflare Workers | 100,000 requests a day | form posts, dashboard |
-| Cloudflare D1 | 5 GB storage | enquiries and threads |
+| Cloudflare D1 | 5 GB storage | submissions and threads |
+| Cloudflare R2 | 10 GB storage | CV files (about 30,000 CVs) |
 | Cloudflare Email Routing | unlimited | replies coming in |
 | Resend | 3,000 emails a month, 100 a day | confirmations, replies, alerts |
 
-Each new enquiry sends two emails (the confirmation and the alert). That allows roughly 50 new enquiries a day.
+Each new submission sends two emails (the confirmation and the alert). That allows roughly 50 new submissions a day.
 
 ## Run it on your computer
 
@@ -68,6 +73,7 @@ npm install
 npx wrangler login
 npx wrangler d1 create avenyra-crm        # copy the database_id into wrangler.toml
 npm run db:remote
+npx wrangler r2 bucket create avenyra-crm-files
 npx wrangler secret put ADMIN_PASSWORD     # the dashboard password
 npx wrangler secret put SESSION_SECRET     # any long random text
 npx wrangler secret put RESEND_API_KEY     # from step 3
@@ -104,7 +110,14 @@ Run `npm run deploy` again after changing any of these.
 
 ### 6. Connect the website
 
-Build the site with `VITE_CRM_API=https://crm.avenyraglobal.com`. See `../.env.example` for this and the other optional settings. Until it is set, the Contact form keeps opening an email draft, so nothing breaks before the CRM is live.
+Recommended: host the website itself on **Cloudflare Pages** (free) at `avenyraglobal.com`, in the same Cloudflare account:
+
+1. **Workers & Pages → Create → Pages → Connect to Git**, and choose this repository.
+2. Build command `npm run build`, output folder `dist`.
+3. Environment variables: `VITE_CRM_API=https://crm.avenyraglobal.com` and `VITE_SITE_URL=https://avenyraglobal.com`.
+4. Under **Custom domains**, add `avenyraglobal.com` and `www.avenyraglobal.com`.
+
+Every push to `main` then rebuilds and publishes the site. If you stay on GitHub Pages instead, build the site with `VITE_CRM_API=https://crm.avenyraglobal.com`. See `../.env.example` for this and the other optional settings. Until it is set, the Contact form keeps opening an email draft, so nothing breaks before the CRM is live.
 
 ### 7. Recommended extra protection (free)
 
@@ -132,5 +145,8 @@ To turn on Cloudflare Turnstile, a spam check without puzzles:
   - Sign-in is limited to 10 attempts every 15 minutes per connection.
   - Every change must come from the dashboard's own scripts.
 - **Safe display:** anything a visitor types is shown as text, never run as code. The CSV export escapes cells that start with `=`, `+`, `-` or `@`, so spreadsheets don't run them as formulas.
+- **CV files:**
+  - Only PDF and Word files are accepted, checked by their content as well as their name, up to 5 MB.
+  - They are stored in a private bucket and only downloaded by signed-in staff, always as a download, never opened inside the dashboard. Each download is recorded in the history.
 - **Reply addresses:** each one contains a random token unique to the enquiry, and the token is never shown in the dashboard.
 - **Keep secrets out of git:** `.dev.vars` and the Wrangler secrets are not committed.

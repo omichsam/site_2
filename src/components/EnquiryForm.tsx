@@ -44,10 +44,10 @@ const FORMS: Record<'enquiry' | 'cv', { subject: (data: FormData) => string; fie
   },
 }
 
-// Enquiry and CV forms. The Contact form posts to the Avenyra CRM (crm/) when
-// VITE_CRM_API is set: the enquiry is saved, the team is emailed and the visitor
-// gets a confirmation with a reference. Otherwise, and for the CV form, the
-// form opens a pre-filled email draft addressed to Avenyra Global.
+// Enquiry and CV forms. When VITE_CRM_API is set, both post to the Avenyra
+// Portal (crm/): the submission is saved (with the CV file), the team is emailed
+// and the sender gets a confirmation with a reference. Otherwise the form opens
+// a pre-filled email draft addressed to Avenyra Global.
 const CRM_API = (import.meta.env.VITE_CRM_API ?? '').replace(/\/$/, '')
 const TURNSTILE_SITEKEY = import.meta.env.VITE_TURNSTILE_SITEKEY ?? ''
 
@@ -57,7 +57,8 @@ export default function EnquiryForm({ kind = 'enquiry', defaultType, defaultSolu
   const config = FORMS[kind]
   const [mailto, setMailto] = useState<string | null>(null)
   const [sent, setSent] = useState<Sent>({ state: 'idle' })
-  const useCrm = kind === 'enquiry' && !!CRM_API
+  const useCrm = !!CRM_API
+  const isCv = kind === 'cv'
 
   // Cloudflare Turnstile spam check, only when the CRM and a site key are configured.
   useEffect(() => {
@@ -89,19 +90,30 @@ export default function EnquiryForm({ kind = 'enquiry', defaultType, defaultSolu
 
     setSent({ state: 'sending' })
     try {
-      const payload: Record<string, unknown> = Object.fromEntries(config.fields.map((f) => [f.name, String(data.get(f.name) ?? '')]))
-      payload.consent = true
-      payload.website = String(data.get('website') ?? '')
-      payload.turnstile = String(data.get('cf-turnstile-response') ?? '')
-      payload.page = window.location.pathname + window.location.search
-      const res = await fetch(`${CRM_API}/api/enquiries`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload) })
+      const fields = Object.fromEntries(config.fields.map((f) => [f.name, String(data.get(f.name) ?? '')]))
+      const extra = {
+        website: String(data.get('website') ?? ''),
+        turnstile: String(data.get('cf-turnstile-response') ?? ''),
+        page: window.location.pathname + window.location.search,
+      }
+      let res: Response
+      if (isCv) {
+        // Multipart, so the CV file travels with the details.
+        const body = new FormData()
+        for (const [k, v] of Object.entries({ ...fields, ...extra, consent: 'true' })) body.append(k, v)
+        const file = data.get('cv')
+        if (file instanceof File && file.size) body.append('cv', file, file.name)
+        res = await fetch(`${CRM_API}/api/cv`, { method: 'POST', body })
+      } else {
+        res = await fetch(`${CRM_API}/api/enquiries`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...fields, ...extra, consent: true }) })
+      }
       const result = (await res.json().catch(() => ({}))) as { ok?: boolean; ref?: string; error?: string }
-      if (!res.ok || !result.ok || !result.ref) throw new Error(result.error || 'The enquiry could not be sent.')
+      if (!res.ok || !result.ok || !result.ref) throw new Error(result.error || (isCv ? 'Your CV could not be sent.' : 'The enquiry could not be sent.'))
       setSent({ state: 'sent', ref: result.ref })
-      trackEvent('form-enquiry-submitted', detail)
+      trackEvent(isCv ? 'form-cv-submitted' : 'form-enquiry-submitted', detail)
       form.reset()
     } catch (err) {
-      setSent({ state: 'error', message: err instanceof Error ? err.message : 'The enquiry could not be sent.', mailto: link })
+      setSent({ state: 'error', message: err instanceof Error ? err.message : 'Your details could not be sent.', mailto: link })
     }
   }
 
@@ -109,14 +121,17 @@ export default function EnquiryForm({ kind = 'enquiry', defaultType, defaultSolu
     <form className={styles.form} onSubmit={onSubmit}>
       {sent.state === 'sent' && (
         <div className={styles.formNotice} role="status">
-          <strong>Thank you. Your enquiry has been sent.</strong>
-          <span>Your reference is <b>{sent.ref}</b>. We have emailed you a confirmation and will reply within one working day.</span>
+          <strong>{isCv ? 'Thank you. Your CV has been received.' : 'Thank you. Your enquiry has been sent.'}</strong>
+          <span>
+            Your reference is <b>{sent.ref}</b>. We have emailed you a confirmation
+            {isCv ? ' and will contact you when a suitable role opens.' : ' and will reply within one working day.'}
+          </span>
         </div>
       )}
       {sent.state === 'error' && (
         <div className={`${styles.formNotice} ${styles.formNoticeError}`} role="alert">
           <strong>{sent.message}</strong>
-          <span>You can try again, or <a href={sent.mailto}>send it by email instead</a>.</span>
+          <span>You can try again, or <a href={sent.mailto}>send it by email instead</a>{isCv ? ' and attach your CV' : ''}.</span>
         </div>
       )}
       {mailto && (
@@ -142,6 +157,12 @@ export default function EnquiryForm({ kind = 'enquiry', defaultType, defaultSolu
             )}
           </label>
         ))}
+        {useCrm && isCv && (
+          <label className={`${styles.formField} ${styles.formFieldWide}`}>
+            <span>Your CV (PDF or Word, up to 5 MB) *</span>
+            <input name="cv" type="file" required accept=".pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document" />
+          </label>
+        )}
       </div>
       {useCrm && (
         // Left empty by people; bots that fill every field are ignored.
@@ -158,10 +179,12 @@ export default function EnquiryForm({ kind = 'enquiry', defaultType, defaultSolu
         </span>
       </label>
       <button type="submit" className={`${styles.btn} ${styles.btnPrimary}`} disabled={sent.state === 'sending'}>
-        {useCrm ? (sent.state === 'sending' ? 'Sending…' : 'Send enquiry') : config.button}
+        {useCrm ? (sent.state === 'sending' ? 'Sending…' : isCv ? 'Send CV' : 'Send enquiry') : config.button}
       </button>
       <p className={styles.formFootnote}>
-        {useCrm ? 'Your enquiry goes straight to our team. You will receive a confirmation email with your reference.' : config.note}
+        {useCrm
+          ? `Your ${isCv ? 'CV' : 'enquiry'} goes straight to our ${isCv ? 'recruitment ' : ''}team. You will receive a confirmation email with your reference.`
+          : config.note}
       </p>
     </form>
   )

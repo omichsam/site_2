@@ -1,8 +1,11 @@
 // Wording of every email the CRM sends.
-import { type Env, STATUS_LABEL, type Status } from './util'
+import { type Env, type Status, statusLabel } from './util'
 
 export interface EnquiryForMail {
   ref: string
+  form?: string
+  details?: Record<string, string>
+  cv?: { name: string } | null
   name: string
   email: string
   phone?: string | null
@@ -19,10 +22,21 @@ export interface EnquiryForMail {
 const SIGNATURE = 'Avenyra Global\nPeople. Potential. Progress.\nNairobi, Kenya'
 const firstName = (name: string) => name.split(/\s+/)[0] || name
 
-export const subjectFor = (ref: string) => `Your enquiry to Avenyra Global (${ref})`
+export const subjectFor = (ref: string, form?: string) =>
+  form === 'cv' ? `Your CV with Avenyra Global (${ref})` : `Your enquiry to Avenyra Global (${ref})`
 
 /** To the visitor, straight after they send the form. */
 export function confirmation(e: EnquiryForMail) {
+  if (e.form === 'cv') return {
+    subject: `We've received your CV (${e.ref})`,
+    text: [
+      `Dear ${firstName(e.name)},`,
+      `Thank you for sending your CV to Avenyra Global. It is now in our talent pool, and our recruitment team will contact you when a suitable role opens.`,
+      `Your reference is ${e.ref}. To update your details or add anything, simply reply to this email.`,
+      `What you sent us:\n${summary(e)}`,
+      SIGNATURE,
+    ].join('\n\n'),
+  }
   return {
     subject: `We've received your enquiry (${e.ref})`,
     text: [
@@ -37,6 +51,15 @@ export function confirmation(e: EnquiryForMail) {
 
 /** To the team, for each new enquiry. Replying to it emails the visitor through the CRM. */
 export function newEnquiryAlert(env: Env, e: EnquiryForMail) {
+  if (e.form === 'cv') return {
+    subject: `New CV ${e.ref}: ${e.name}${e.details?.['Career field'] ? `, ${e.details['Career field']}` : ''}`,
+    text: [
+      `A new CV has been submitted on the Careers page.`,
+      summary(e),
+      `Reply to this email to answer ${firstName(e.name)}: your reply is sent to them from Avenyra Global and saved in the CRM.`,
+      `Open in the CRM (the CV file is there): ${env.CRM_URL}/#/${e.ref}`,
+    ].join('\n\n'),
+  }
   return {
     subject: `New enquiry ${e.ref}: ${e.name}${e.organisation ? `, ${e.organisation}` : ''}`,
     text: [
@@ -61,17 +84,17 @@ export function replyAlert(env: Env, ref: string, name: string, body: string) {
 }
 
 /** To the visitor: a reply written by the team. */
-export function teamReply(ref: string, body: string) {
-  return { subject: `Re: ${subjectFor(ref)}`, text: `${body.trim()}\n\n${SIGNATURE}\n\nReference: ${ref}` }
+export function teamReply(ref: string, body: string, form?: string) {
+  return { subject: `Re: ${subjectFor(ref, form)}`, text: `${body.trim()}\n\n${SIGNATURE}\n\nReference: ${ref}` }
 }
 
-export interface DigestRow { ref: string; name: string; organisation: string | null; status: Status; reason: string }
+export interface DigestRow { ref: string; form: string; name: string; organisation: string | null; status: Status; reason: string }
 
 export function digest(env: Env, rows: DigestRow[]) {
-  const lines = rows.map((r) => `- ${r.ref} · ${r.name}${r.organisation ? `, ${r.organisation}` : ''} · ${STATUS_LABEL[r.status]} · ${r.reason}\n  ${env.CRM_URL}/#/${r.ref}`)
+  const lines = rows.map((r) => `- ${r.ref} · ${r.name}${r.organisation ? `, ${r.organisation}` : ''} · ${statusLabel(r.form, r.status)} · ${r.reason}\n  ${env.CRM_URL}/#/${r.ref}`)
   return {
-    subject: `CRM: ${rows.length} ${rows.length === 1 ? 'enquiry needs' : 'enquiries need'} attention`,
-    text: [`Good morning. These enquiries need attention today:`, lines.join('\n'), `Open the CRM: ${env.CRM_URL}`].join('\n\n'),
+    subject: `CRM: ${rows.length} ${rows.length === 1 ? 'submission needs' : 'submissions need'} attention`,
+    text: [`Good morning. These website form submissions need attention today:`, lines.join('\n'), `Open the CRM: ${env.CRM_URL}`].join('\n\n'),
   }
 }
 
@@ -88,6 +111,9 @@ function summary(e: EnquiryForMail) {
     ['Number of people', e.headcount],
     ['Team location', e.team_location],
     ['Intended start date', e.start_date],
+    ...Object.entries(e.details ?? {}),
+    ['CV file', e.cv?.name],
   ]
-  return `${rows.filter(([, v]) => v).map(([k, v]) => `${k}: ${v}`).join('\n')}\n\nMessage:\n${e.message}`
+  const lines = rows.filter(([, v]) => v).map(([k, v]) => `${k}: ${v}`).join('\n')
+  return e.message ? `${lines}\n\nMessage:\n${e.message}` : lines
 }

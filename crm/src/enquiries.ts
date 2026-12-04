@@ -1,9 +1,10 @@
 // Creating enquiries, the thread of messages, and replies to the visitor.
 import { sendMail } from './mail'
 import { confirmation, newEnquiryAlert, replyAlert, teamReply, type EnquiryForMail } from './templates'
-import { type Env, DONE, list, nowIso, randomHex, replyAddress, STATUS_LABEL, type Status } from './util'
+import { type Env, DONE, type FormKind, list, nowIso, randomHex, replyAddress, statusLabel, type Status } from './util'
 
 export interface NewEnquiry {
+  form: FormKind
   name: string
   email: string
   phone: string
@@ -16,11 +17,20 @@ export interface NewEnquiry {
   start_date: string
   message: string
   source_page: string
+  /** Answers only this form asks for, shown as label → value. */
+  details?: Record<string, string>
+  cv?: { key: string; name: string; size: number; type: string }
 }
 
 export interface EnquiryRow {
   id: number
   ref: string
+  form: FormKind
+  details: string | null
+  cv_key: string | null
+  cv_name: string | null
+  cv_size: number | null
+  cv_type: string | null
   contact_id: number
   enquiry_type: string | null
   solution: string | null
@@ -61,17 +71,19 @@ export async function createEnquiry(env: Env, input: NewEnquiry, ctx: ExecutionC
   const temp = `tmp-${token}`
   const now = nowIso()
   const inserted = await db.prepare(
-    `INSERT INTO enquiries (ref, contact_id, enquiry_type, solution, roles, headcount, team_location, start_date, message, reply_token, source_page, last_inbound_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO enquiries (ref, form, details, cv_key, cv_name, cv_size, cv_type, contact_id, enquiry_type, solution, roles, headcount, team_location, start_date, message, reply_token, source_page, last_inbound_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).bind(
-    temp, contact!.id, nullIfEmpty(input.enquiry_type), nullIfEmpty(input.solution), nullIfEmpty(input.roles), nullIfEmpty(input.headcount),
+    temp, input.form, input.details ? JSON.stringify(input.details) : null,
+    input.cv?.key ?? null, input.cv?.name ?? null, input.cv?.size ?? null, input.cv?.type ?? null,
+    contact!.id, nullIfEmpty(input.enquiry_type), nullIfEmpty(input.solution), nullIfEmpty(input.roles), nullIfEmpty(input.headcount),
     nullIfEmpty(input.team_location), nullIfEmpty(input.start_date), input.message, token, nullIfEmpty(input.source_page), now,
   ).run()
   const id = inserted.meta.last_row_id
-  const ref = `AVG-${1000 + Number(id)}`
+  const ref = `${input.form === 'cv' ? 'CV' : 'AVG'}-${1000 + Number(id)}`
   await db.batch([
     db.prepare('UPDATE enquiries SET ref = ? WHERE id = ?').bind(ref, id),
-    db.prepare(`INSERT INTO messages (enquiry_id, kind, author, from_addr, subject, body) VALUES (?, 'in', ?, ?, 'Website enquiry', ?)`).bind(id, input.name, input.email, input.message),
+    db.prepare(`INSERT INTO messages (enquiry_id, kind, author, from_addr, subject, body) VALUES (?, 'in', ?, ?, ?, ?)`).bind(id, input.name, input.email, input.form === 'cv' ? 'CV submitted on the website' : 'Website enquiry', input.message || (input.form === 'cv' ? 'CV submitted (no note added).' : '')),
   ])
 
   const forMail: EnquiryForMail = { ref, ...input }
@@ -101,7 +113,7 @@ export async function logEvent(env: Env, enquiryId: number, body: string, author
 
 /** A reply from the team (dashboard or email) to the visitor. */
 export async function replyToContact(env: Env, e: EnquiryRow, body: string, author: string) {
-  const mail = teamReply(e.ref, body)
+  const mail = teamReply(e.ref, body, e.form)
   const sent = await sendMail(env, { to: e.email, subject: mail.subject, text: mail.text, replyTo: replyAddress(env, e.reply_token) })
   const now = nowIso()
   const newStatus: Status = e.status === 'new' ? 'contacted' : e.status
@@ -110,7 +122,7 @@ export async function replyToContact(env: Env, e: EnquiryRow, body: string, auth
       .bind(e.id, author, env.MAIL_FROM, e.email, mail.subject, body.trim(), sent.status, sent.id ?? sent.error ?? null),
     env.DB.prepare('UPDATE enquiries SET last_outbound_at = ?, status = ?, updated_at = ? WHERE id = ?').bind(now, newStatus, now, e.id),
   ])
-  if (newStatus !== e.status) await logEvent(env, e.id, `Status changed to ${STATUS_LABEL[newStatus]}`, author)
+  if (newStatus !== e.status) await logEvent(env, e.id, `Status changed to ${statusLabel(e.form, newStatus)}`, author)
   return sent
 }
 
@@ -122,7 +134,7 @@ export async function recordInbound(env: Env, e: EnquiryRow, from: string, subje
     env.DB.prepare(`INSERT INTO messages (enquiry_id, kind, author, from_addr, subject, body) VALUES (?, 'in', ?, ?, ?, ?)`).bind(e.id, e.name, from, subject, body),
     env.DB.prepare('UPDATE enquiries SET last_inbound_at = ?, status = ?, updated_at = ? WHERE id = ?').bind(now, reopen ? 'in_progress' : e.status, now, e.id),
   ])
-  if (reopen) await logEvent(env, e.id, `Reopened (was ${STATUS_LABEL[e.status]}): ${e.name} replied`)
+  if (reopen) await logEvent(env, e.id, `Reopened (was ${statusLabel(e.form, e.status)}): ${e.name} replied`)
   const alert = replyAlert(env, e.ref, e.name, body)
   for (const to of list(env.TEAM_EMAIL)) await sendMail(env, { to, subject: alert.subject, text: alert.text, replyTo: replyAddress(env, e.reply_token) })
 }

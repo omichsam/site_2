@@ -7,6 +7,13 @@ Each release is also named after a place in Kenya, in alphabetical order (see [d
 ## [Unreleased]
 
 ### Changed
+- The CV form on the Careers page sends the CV file and details straight to the team when the portal is connected (`VITE_CRM_API`). The candidate gets a reference such as CV-1043 and a confirmation email. Only PDF and Word files up to 5 MB are accepted. Without the portal, the form still opens an email draft.
+- The CRM is now the Avenyra Portal, redesigned around the website forms:
+  - An Overview page shows who is waiting for a reply, follow-ups due, typical first-reply time, submissions per day, what people ask about, the pages forms are sent from, and the pipeline for each form.
+  - Sections for all submissions, the Contact form and CV submissions, with filters by enquiry type or career field.
+  - Each submission shows one-click stages (CVs use Screening, Shortlisted and Placed), reply templates, Call, WhatsApp and Email buttons, quick follow-up dates, CV download, and earlier submissions from the same person.
+  - It works on phones, with a bottom tab bar.
+- The privacy policy says that CVs sent through the form are stored in the private portal.
 - Phone and tablet menu: a drawer slides in from the left over a dimmed page, with the pages, Contact Us and Request a Consultation, and the phone number and email. The X, a tap outside, Escape or any link closes it. Keyboard focus moves into the drawer and stays there until it closes, and the page behind does not scroll.
 - The two home page hero buttons stay side by side at every width. On phones and small laptops they read "Discuss Your Needs" and "Our Solutions".
 - On tablets and phones the home page services card can be swiped left or right to change pillar. A "2 / 4" counter with previous and next buttons sits in its corner, and the tab row above scrolls to keep the selected pillar in the middle.
