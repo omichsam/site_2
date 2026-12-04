@@ -16,21 +16,9 @@ const TYPES = {
   cv: ['Human Resources', 'Finance & Payroll', 'Administration', 'Healthcare', 'Engineering', 'Hospitality', 'General'],
 }
 const VIEWS = [['needs_reply', 'Needs reply'], ['due', 'Follow-ups'], ['open', 'Open'], ['done', 'Done'], ['all', 'All']]
-const TEMPLATES = {
-  enquiry: [
-    ['Suggest a call', 'Dear {first},\n\nThank you for contacting Avenyra Global. I would be glad to discuss this with you. Are you available for a short call this week? Please let me know a day and time that suits you.\n\nKind regards,\n{me}'],
-    ['Ask for more details', 'Dear {first},\n\nThank you for your enquiry. So that we can prepare the right proposal, could you tell us a little more about:\n\n- the roles and number of people you need\n- where the team will be based\n- when you would like to start\n\nKind regards,\n{me}'],
-    ['Follow up on proposal', 'Dear {first},\n\nI wanted to follow up on the proposal we shared. Do you have any questions, or would it help to go through it together on a short call?\n\nKind regards,\n{me}'],
-  ],
-  cv: [
-    ['CV received, in talent pool', 'Dear {first},\n\nThank you for sending your CV. We have added it to our talent pool and will contact you when a role that matches your experience opens.\n\nKind regards,\n{me}'],
-    ['Invite to interview', 'Dear {first},\n\nThank you for your application. We would like to invite you to a short interview. Could you let us know your availability over the next few days?\n\nKind regards,\n{me}'],
-    ['Not suitable at the moment', 'Dear {first},\n\nThank you for your interest in working with Avenyra Global. We do not have a suitable role for your profile at the moment, but we will keep your CV on file and contact you if that changes.\n\nKind regards,\n{me}'],
-  ],
-}
 
 const app = document.getElementById('app')
-const state = { user: null, after: null, inviteNotice: null, page: 'overview', form: '', view: 'open', type: '', q: '', items: [], stats: null, overview: null, selected: null, detail: null, mode: 'reply', provider: '', showTable: false }
+const state = { days: 30, user: null, after: null, inviteNotice: null, page: 'overview', form: '', view: 'open', type: '', q: '', items: [], stats: null, overview: null, selected: null, detail: null, mode: 'reply', provider: '', showTable: false }
 
 // ---------- helpers ----------
 function h(tag, props = {}, ...children) {
@@ -61,6 +49,8 @@ const ICONS = {
   back: 'M15 18l-6-6 6-6',
   check: 'M5 12l5 5 9-11',
   chart: 'M4 20V10M10 20V4M16 20v-7M22 20H2',
+  gear: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z',
+  rocket: 'M5 15c-1.5 1.3-2 5-2 5s3.7-.5 5-2c.7-.8.7-2.1-.1-2.9a2.2 2.2 0 0 0-2.9-.1zM12 15l-3-3a22 22 0 0 1 2-3.9A12.9 12.9 0 0 1 22 2c0 2.7-.8 7.5-6 11a22.4 22.4 0 0 1-4 2zM9 12H4s.6-3 2-4c1.6-1.1 5 0 5 0M12 15v5s3-.6 4-2c1.1-1.6 0-5 0-5',
   users: 'M16 19v-1a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v1M9 10a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM22 19v-1a4 4 0 0 0-3-3.9M16 4.1a3 3 0 0 1 0 5.8',
 }
 function icon(name) {
@@ -73,6 +63,16 @@ function icon(name) {
 // Put children in an element, leaving out empty (null) parts.
 const fill = (el, ...children) => el.replaceChildren(...children.flat().filter((c) => c != null && c !== false))
 const me = () => state.user?.name || ''
+/** Same fill-in fields as the server: {first_name}, {name}, {ref}, {reply_time}, {company}, {my_name}. */
+function fillIn(text, vars = {}) {
+  const st = state.settings?.settings || {}
+  const map = {
+    '{first_name}': (vars.name || '').trim().split(/\s+/)[0] || 'there', '{name}': vars.name || '', '{ref}': vars.ref || '',
+    '{reply_time}': st.replyPromise || '', '{company}': st.senderName || '', '{my_name}': vars.me ?? me(),
+  }
+  return String(text || '').replace(/\{[a-z_]+\}/g, (m) => map[m] ?? m)
+}
+const tplList = (form) => state.settings?.settings?.templates?.[form] || []
 const initials = (name) => (name || '?').replace(/<[^>]*>/g, ' ').trim().split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('') || '?'
 const firstName = (name) => (name || '').trim().split(/\s+/)[0] || ''
 const label = (form, s) => (STATUS[form] || STATUS.enquiry)[s] || s
@@ -293,8 +293,13 @@ async function start() {
   else renderLogin()
 }
 
+async function loadSettings() {
+  try { state.settings = await call('/api/settings') } catch { /* templates simply stay empty */ }
+}
+
 async function signedIn(user, message) {
   state.user = user
+  await loadSettings()
   if (!state.provider) state.provider = (await call('/api/me').catch(() => ({}))).provider
   renderFrame()
   if (state.after) { const to = state.after; state.after = null; history.replaceState(null, '', to) }
@@ -313,7 +318,7 @@ function parseHash() {
   if (path === 'inbox' || path === 'contact' || path === 'cvs') {
     return { page: 'inbox', ref: null, form: path === 'contact' ? 'enquiry' : path === 'cvs' ? 'cv' : '', view: params.get('view'), type: params.get('type') }
   }
-  if (path === 'users' || path === 'account') return { page: path }
+  if (['users', 'account', 'settings', 'roadmap'].includes(path)) return { page: path }
   return { page: 'overview' }
 }
 
@@ -336,6 +341,8 @@ async function route() {
   if (r.page === 'overview') { await loadOverview(); return }
   if (r.page === 'users') { await renderUsers(); return }
   if (r.page === 'account') { renderAccount(); return }
+  if (r.page === 'settings') { await renderSettings(); return }
+  if (r.page === 'roadmap') { renderRoadmap(); return }
   if (pageChanged || !document.getElementById('rows')) renderInbox()
   document.getElementById('inbox')?.classList.toggle('has-detail', !!state.selected)
   await refresh()
@@ -363,8 +370,13 @@ function renderFrame() {
       h('div', { class: 'nav-label', text: 'Forms' }),
       navItem('enquiry', '#/contact', 'mail', 'Contact form'),
       navItem('cv', '#/cvs', 'file', 'CV submissions'),
+      h('div', { class: 'nav-label', text: 'Coming soon' }),
+      ...[['Job postings', 'file'], ['Insights editor', 'mail'], ['Funnel analytics', 'chart']].map(([text, ic]) =>
+        h('a', { class: 'nav soon', href: '#/roadmap', title: `${text}: coming soon` }, icon(ic), h('span', { class: 'lbl', text }), h('span', { class: 'n soon-tag', text: 'Soon' }))),
+      navItem('roadmap', '#/roadmap', 'rocket', 'Coming next'),
       admin ? h('div', { class: 'nav-label', text: 'Team' }) : null,
       admin ? navItem('users', '#/users', 'users', 'Users') : null,
+      admin ? navItem('settings', '#/settings', 'gear', 'Settings') : null,
       h('div', { class: 'side-foot' },
         h('a', { class: 'nav export', href: '/api/export.csv', title: 'Export CSV' }, icon('download'), h('span', { class: 'lbl', text: 'Export CSV' })),
         h('div', { class: 'who' },
@@ -443,7 +455,7 @@ function renderAccount() {
     u.role === 'admin' ? h('section', { class: 'card' },
       h('div', { class: 'card-b row-between' },
         h('span', { class: 'muted', text: 'Invite people, change roles and deactivate accounts.' }),
-        h('a', { class: 'btn btn-small', href: '#/users' }, icon('users'), 'Manage users')),
+        h('span', { class: 'btn-row' }, h('a', { class: 'btn btn-small', href: '#/users' }, icon('users'), 'Manage users'), h('a', { class: 'btn btn-small', href: '#/settings' }, icon('gear'), 'Settings'))),
     ) : null,
     h('section', { class: 'card' },
       h('div', { class: 'card-b row-between' },
@@ -539,10 +551,10 @@ async function renderUsers() {
 }
 
 function updateNav() {
-  const key = ['overview', 'users', 'account'].includes(state.page) ? state.page : state.form || 'inbox'
+  const key = ['overview', 'users', 'account', 'settings', 'roadmap'].includes(state.page) ? state.page : state.form || 'inbox'
   document.querySelectorAll('[data-nav]').forEach((a) => a.setAttribute('aria-current', a.dataset.nav === key ? 'page' : 'false'))
   const title = document.getElementById('title')
-  if (title) title.textContent = state.page === 'overview' ? 'Overview' : state.page === 'users' ? 'Users' : state.page === 'account' ? 'My account' : state.form ? (state.form === 'cv' ? 'CV submissions' : 'Contact form') : 'All submissions'
+  if (title) title.textContent = state.page === 'overview' ? 'Overview' : state.page === 'users' ? 'Users' : state.page === 'account' ? 'My account' : state.page === 'settings' ? 'Settings' : state.page === 'roadmap' ? 'Coming next' : state.form ? (state.form === 'cv' ? 'CV submissions' : 'Contact form') : 'All submissions'
   const s = state.stats
   if (!s) return
   const counts = { inbox: s.needs_reply, enquiry: s.forms.enquiry.needs_reply, cv: s.forms.cv.needs_reply }
@@ -577,7 +589,7 @@ async function loadOverview(spinner = true) {
   const box = document.getElementById('content')
   if (spinner && !state.overview) box.replaceChildren(h('p', { class: 'muted', text: 'Loading…' }))
   try {
-    const [ov, stats] = await Promise.all([call('/api/overview'), call('/api/stats')])
+    const [ov, stats] = await Promise.all([call(`/api/overview?days=${state.days || 30}`), call('/api/stats')])
     state.overview = ov
     state.stats = stats
     updateNav()
@@ -585,91 +597,169 @@ async function loadOverview(spinner = true) {
   } catch (e) { if (e.message !== 'signed out') toast(e.message, true) }
 }
 
+const fmtHours = (hrs) => (hrs == null ? '–' : hrs < 1 ? `${Math.max(1, Math.round(hrs * 60))} min` : hrs < 48 ? `${hrs.toFixed(hrs < 10 ? 1 : 0)} h` : `${Math.round(hrs / 24)} days`)
+const shortDate = (iso) => new Date(`${iso}T12:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
+const pct = (n, total) => (total ? Math.round((n / total) * 100) : 0)
+
 function renderOverview() {
   const o = state.overview
   const s = state.stats
   const box = document.getElementById('content')
   const r = o.response
-  const firstReply = r.medianHours == null ? '–' : r.medianHours < 1 ? `${Math.max(1, Math.round(r.medianHours * 60))} min` : `${r.medianHours.toFixed(r.medianHours < 10 ? 1 : 0)} h`
-  const kpi = (k, v, sub, href, alert) => h(href ? 'a' : 'div', { class: `kpi${alert ? ' alert' : ''}`, href },
-    h('span', { class: 'k', text: k }), h('span', { class: 'v', text: v }), h('span', { class: 's', text: sub }))
+  const top = o.team.find((t) => t.replies > 0)
+  const oldest = o.attention[0]
+  const rangeStart = o.series[0]?.date
+  const prevLabel = `${o.previous} in the ${o.days} days before`
 
-  fill(box, 
-    h('div', { class: 'hello' },
-      h('h2', { text: `${greeting()}, ${firstName(me())}` }),
-      h('p', { text: s.needs_reply ? `${s.needs_reply} ${s.needs_reply === 1 ? 'person is' : 'people are'} waiting for a reply.` : 'Everyone has had a reply. Nice work.' }),
-    ),
-    h('div', { class: 'kpis' },
-      kpi('Waiting for a reply', s.needs_reply, s.needs_reply ? 'Open the list' : 'All answered', '#/inbox?view=needs_reply', s.needs_reply > 0),
-      kpi('New today', o.newToday, `${o.last30.total} in the last 30 days`, null, false),
-      kpi('Follow-ups due', s.due, s.due ? 'Due today or earlier' : 'Nothing due', '#/inbox?view=due', s.due > 0),
-      kpi('Typical first reply', firstReply, r.answered ? `${r.within24} of ${r.answered + r.waiting} answered within 24 h` : 'No replies yet', null, false),
-      kpi('Enquiries won', o.winRate == null ? '–' : `${o.winRate}%`, 'Of enquiries decided', null, false),
-    ),
-    h('div', { class: 'grid-2' },
-      h('section', { class: 'card' },
-        h('div', { class: 'card-h' }, h('h2', { text: 'Needs you now' }), h('a', { href: '#/inbox?view=needs_reply', class: 'fine', text: 'See all' })),
-        o.attention.length
-          ? h('ul', { class: 'todo', style: 'margin-top: 8px' }, ...o.attention.map((a) => h('li', {}, h('a', { href: `#/${a.ref}` },
-            h('span', { class: `avatar sm form-${a.form}`, text: initials(a.name) }),
-            h('span', { class: 't' }, h('b', { text: a.name }), h('span', { text: [a.ref, a.organisation, a.label].filter(Boolean).join(' · ') })),
-            h('span', { class: 'r' }, h('span', { class: `tag ${a.reason.startsWith('Follow') ? 'tag-due' : 'tag-hot'}`, text: a.reason }), agoLong(a.since)),
-          ))))
-          : h('div', { class: 'empty' }, icon('check'), h('span', { text: 'Nothing is waiting. New submissions will appear here.' })),
+  const rangeCtl = h('div', { class: 'seg-ctl range', role: 'group', 'aria-label': 'Period' },
+    ...[[7, '7 days'], [30, '30 days'], [90, '90 days']].map(([d, text]) => h('button', {
+      type: 'button', 'aria-pressed': String((state.days || 30) === d),
+      onclick: () => { state.days = d; loadOverview(false) },
+    }, text)))
+
+  const tile = (cls, label, value, sub, href) => h(href ? 'a' : 'div', { class: `tile ${cls}`, href },
+    h('span', { class: 'k', text: label }), h('span', { class: 'v', text: value }), sub ? h('span', { class: 's', text: sub }) : null)
+
+  fill(box, h('div', { class: 'dash' },
+    // Header: title, team, period
+    h('div', { class: 'dash-head' },
+      h('div', {},
+        h('h2', { class: 'dash-title', text: 'Website forms' }),
+        h('p', { class: 'muted', text: `${greeting()}, ${firstName(me())}. ${s.needs_reply ? `${s.needs_reply} ${s.needs_reply === 1 ? 'person is' : 'people are'} waiting for a reply.` : 'Everyone has had a reply.'}` }),
       ),
-      renderChart(o.series),
-    ),
-    h('div', { class: 'grid-3' },
-      breakdown('What people ask about', 'Last 30 days', o.types.map((t) => ({ label: t.label, n: t.n, form: t.form, href: `${inboxHash(t.form)}?view=all&type=${encodeURIComponent(t.label)}` }))),
-      breakdown('Where they found the form', 'Page the form was sent from', o.pages.map((p) => ({ label: p.page, n: p.n }))),
-      h('section', { class: 'card' },
-        h('div', { class: 'card-h' }, h('h3', { text: 'Pipeline' })),
-        h('div', { class: 'card-b' }, ...['enquiry', 'cv'].map((f) => h('div', { class: 'pipe' },
-          h('h4', {}, formTag(f), FORM_NAME[f]),
-          h('div', { class: 'stage-row' }, ...[...MAIN_STEPS, ...OUTCOMES].map((st) => h('a', { class: 'stage', href: `${inboxHash(f)}?view=${st}` }, h('b', { text: o.pipeline[f][st] }), h('span', { text: label(f, st) })))),
-        ))),
+      h('div', { class: 'dash-tools' },
+        h('div', { class: 'people', 'aria-label': 'Team' }, ...o.team.slice(0, 4).map((t) => h('span', { class: 'person', title: t.name }, h('span', { class: 'avatar xs', text: initials(t.name) }), firstName(t.name))),
+          state.user.role === 'admin' ? h('a', { class: 'person add', href: '#/users', title: 'Invite someone', 'aria-label': 'Invite someone', text: '+' }) : null),
+        rangeCtl,
+        h('a', { class: 'icon-btn', href: '/api/export.csv', title: 'Export CSV', 'aria-label': 'Export CSV' }, icon('download')),
       ),
     ),
+
+    // Headline number and tiles
+    h('div', { class: 'hero-row' },
+      h('div', { class: 'headline' },
+        h('span', { class: 'k', text: 'Submissions' }),
+        h('div', { class: 'big' },
+          h('span', { class: 'num', text: o.total }),
+          o.change != null ? h('span', { class: `chg ${o.change >= 0 ? 'up' : 'down'}`, text: `${o.change >= 0 ? '▲' : '▼'} ${Math.abs(o.change)}%` }) : h('span', { class: 'chg flat', text: 'New' }),
+          h('span', { class: 'chg soft', text: `${o.byForm.enquiry} contact · ${o.byForm.cv} CV` }),
+        ),
+        h('span', { class: 's', text: `${prevLabel} · since ${rangeStart ? shortDate(rangeStart) : ''}` }),
+      ),
+      h('div', { class: 'tiles' },
+        top
+          ? h('a', { class: 'tile white', href: '#/inbox?view=all' }, h('span', { class: 'k', text: 'Most replies' }), h('span', { class: 'v', text: top.replies }),
+            h('span', { class: 'who-mini' }, h('span', { class: 'avatar xs', text: initials(top.name) }), h('span', { class: 'nm', text: top.name }), h('span', { class: 'go', text: '›' })))
+          : tile('white', 'Most replies', '–', 'No replies yet'),
+        oldest
+          ? h('a', { class: 'tile dark', href: `#/${oldest.ref}` }, h('span', { class: 'k', text: 'Waiting longest' }), h('span', { class: 'v', text: agoLong(oldest.since) }),
+            h('span', { class: 'who-mini' }, h('span', { class: 'nm', text: oldest.name }), h('span', { class: 'go', text: '›' })))
+          : tile('dark', 'Waiting longest', '–', 'Nobody is waiting'),
+        tile(`outline${s.needs_reply ? ' hot' : ''}`, 'Needs reply', s.needs_reply, s.due ? `${s.due} follow-ups due` : 'No follow-ups due', '#/inbox?view=needs_reply'),
+        tile('outline', 'First reply', fmtHours(r.medianHours), r.answered ? `${pct(r.withinTarget, r.answered + r.waiting)}% within ${r.targetHours} h` : 'No replies yet'),
+        tile('outline', 'Win rate', o.winRate == null ? '–' : `${o.winRate}%`, 'Enquiries decided'),
+      ),
+    ),
+
+    // Where submissions came from: share of the period
+    o.pages.length ? h('div', { class: 'share-row' },
+      ...o.pages.slice(0, 4).map((p) => h('span', { class: 'share' }, h('span', { class: 'dot-ic', text: p.page === '/' ? '⌂' : p.page.slice(1, 2).toUpperCase() }), h('b', { text: p.page }), h('span', { class: 'n', text: p.n }), h('span', { class: 'p', text: `${pct(p.n, o.total)}%` }))),
+      h('a', { class: 'btn btn-dark', href: '#/inbox?view=all', text: 'All submissions' }),
+    ) : null,
+
+    h('div', { class: 'dash-grid' },
+      h('div', { class: 'col-left' },
+        h('div', { class: 'pair' },
+          askCard(o),
+          pipelineCard(o),
+        ),
+        trendCard(o),
+      ),
+      h('div', { class: 'col-right' },
+        teamCard(o),
+        needsCard(o),
+      ),
+    ),
+
+    comingCard(),
+  ))
+}
+
+function askCard(o) {
+  const rows = o.types.slice(0, 6)
+  const max = Math.max(1, ...rows.map((t) => t.n))
+  return h('section', { class: 'panel' },
+    h('div', { class: 'panel-h' }, h('h3', { text: 'What people ask about' }),
+      h('div', { class: 'legend' }, h('span', {}, h('i', { class: 'sw-enquiry' }), 'Contact'), h('span', {}, h('i', { class: 'sw-cv' }), 'CV'))),
+    rows.length ? h('ul', { class: 'ask' }, ...rows.map((t) => h('li', {},
+      h('a', { href: `${inboxHash(t.form)}?view=all&type=${encodeURIComponent(t.label)}` },
+        h('span', { class: `ic ic-${t.form}`, 'aria-hidden': 'true', text: t.label.slice(0, 1) }),
+        h('span', { class: 'lbl', text: t.label }),
+        h('b', { text: t.n }),
+        h('span', { class: 'p', text: `${pct(t.n, o.total)}%` }),
+        h('span', { class: 'track', 'aria-hidden': 'true' }, h('span', { class: `fill sw-${t.form}`, style: `width:${Math.max(6, (t.n / max) * 100)}%` })),
+      )))) : h('p', { class: 'muted pad', text: 'No submissions in this period.' }),
   )
 }
 
-function breakdown(title, sub, rows) {
-  const max = Math.max(1, ...rows.map((r) => r.n))
-  const forms = ['enquiry', 'cv'].filter((f) => rows.some((r) => r.form === f))
-  return h('section', { class: 'card' },
-    h('div', { class: 'card-h' }, h('h3', { text: title }),
-      forms.length > 1 ? h('div', { class: 'legend' }, ...forms.map((f) => h('span', {}, h('i', { class: `sw-${f}` }), FORM_SHORT[f]))) : null),
-    h('div', { class: 'card-b' },
-      h('p', { class: 'fine', style: 'margin-bottom: 10px', text: sub }),
-      rows.length
-        ? h('ul', { class: 'bars' }, ...rows.slice(0, 7).map((r) => h('li', {},
-          h(r.href ? 'a' : 'span', { class: 'lbl', href: r.href, style: r.href ? 'color: inherit; text-decoration: none' : null }, h('span', { text: r.label })),
-          h('span', { class: 'val', text: r.n }),
-          h('span', { class: 'track', 'aria-hidden': 'true' }, h('span', { class: `fill sw-${r.form || 'enquiry'}`, style: `display:block; width:${Math.max(4, (r.n / max) * 100)}%` })),
-        )))
-        : h('p', { class: 'muted', text: 'No submissions yet.' }),
-    ),
+function pipelineCard(o) {
+  const form = state.pipeForm || 'enquiry'
+  const data = o.pipeline[form]
+  const steps = [...MAIN_STEPS, ...OUTCOMES]
+  const max = Math.max(1, ...steps.map((st) => data[st]))
+  return h('section', { class: 'panel' },
+    h('div', { class: 'panel-h' }, h('h3', { text: 'Pipeline' }),
+      h('div', { class: 'seg-ctl mini', role: 'group', 'aria-label': 'Form' }, ...['enquiry', 'cv'].map((f) => h('button', {
+        type: 'button', 'aria-pressed': String(form === f), onclick: () => { state.pipeForm = f; renderOverview() },
+      }, FORM_SHORT[f])))),
+    h('div', { class: 'vbars', role: 'list' }, ...steps.map((st) => {
+      const n = data[st]
+      return h('a', { class: 'vbar', role: 'listitem', href: `${inboxHash(form)}?view=${st}`, title: `${label(form, st)}: ${n}`, 'aria-label': `${label(form, st)}: ${n}` },
+        h('span', { class: 'vbar-n', text: n }),
+        h('span', { class: 'vbar-track' }, h('span', { class: `vbar-fill ${n ? `sw-${form}` : 'empty'}`, style: `height:${n ? Math.max(10, (n / max) * 100) : 100}%` })),
+        h('span', { class: 'vbar-l', text: label(form, st) }),
+      )
+    })),
+    h('p', { class: 'fine pad-x', text: 'All time. Tap a bar to open that list.' }),
   )
 }
 
-function renderChart(series) {
+function trendCard(o) {
+  const per = o.days <= 30 ? 'day' : 'week'
+  const avg = o.series.length ? (o.total / o.series.length) : 0
+  const busiest = o.series.reduce((a, d) => (d.enquiry + d.cv > a.enquiry + a.cv ? d : a), o.series[0] || { enquiry: 0, cv: 0 })
+  return h('section', { class: 'panel trend' },
+    h('div', { class: 'accent' },
+      h('span', { class: 'k', text: `Average per ${per}` }),
+      h('div', { class: 'acc-stat' }, h('span', { text: 'Submissions' }), h('b', { text: avg.toFixed(avg < 10 ? 1 : 0) })),
+      h('div', { class: 'acc-stat' }, h('span', { text: 'Contact' }), h('b', { text: o.byForm.enquiry })),
+      h('div', { class: 'acc-stat' }, h('span', { text: 'CVs' }), h('b', { text: o.byForm.cv })),
+      h('div', { class: 'acc-stat' }, h('span', { text: `Busiest ${per}` }), h('b', { text: busiest && busiest.enquiry + busiest.cv ? shortDate(busiest.date) : '–' })),
+    ),
+    renderChart(o.series, per),
+  )
+}
+
+function renderChart(series, per = 'day') {
   const total = (d) => d.enquiry + d.cv
   const peak = Math.max(4, ...series.map(total))
   const top = Math.ceil(peak / 4) * 4
   const ticks = [top, (top * 3) / 4, top / 2, top / 4, 0]
+  const maxVal = Math.max(...series.map(total))
   const tip = h('div', { class: 'tip', hidden: true })
-  const plot = h('div', { class: 'plot' }, ...series.map((d) => {
+  const every = series.length > 14 ? Math.ceil(series.length / 10) : 1
+  const plot = h('div', { class: 'plot', style: `grid-template-columns: repeat(${series.length}, minmax(0, 1fr))` }, ...series.map((d, i) => {
     const date = new Date(`${d.date}T12:00:00`)
-    const dayLabel = date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
-    const col = h('button', { class: 'col', type: 'button', 'aria-label': `${dayLabel}: ${d.enquiry} contact, ${d.cv} CV` },
-      // Each segment is a share of the column; 2px gaps keep the stack readable.
+    const name = per === 'week' ? `Week of ${shortDate(d.date)}` : date.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })
+    const col = h('button', { class: 'col', type: 'button', 'aria-label': `${name}: ${d.enquiry} contact, ${d.cv} CV` },
       d.enquiry ? h('span', { class: 'seg sw-enquiry', style: `height: calc(${(d.enquiry / top) * 100}% - 2px)` }) : null,
       d.cv ? h('span', { class: 'seg sw-cv', style: `height: calc(${(d.cv / top) * 100}% - 2px)` }) : null,
-      h('span', { class: 'day', text: date.toLocaleDateString('en-GB', { day: 'numeric' }) }),
+      // Label only the busiest bar, so the chart stays calm.
+      maxVal && total(d) === maxVal ? h('span', { class: 'peak', style: `bottom: calc(${(total(d) / top) * 100}% + 6px)`, text: total(d) }) : null,
+      h('span', { class: 'day', text: i % every === 0 ? (per === 'week' ? shortDate(d.date) : date.toLocaleDateString('en-GB', { day: 'numeric' })) : '' }),
     )
     const show = () => {
-      tip.replaceChildren(h('b', { text: date.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }) }),
-        h('div', {}, h('i', { class: 'sw-enquiry' }), `Contact  ${d.enquiry}`), h('div', {}, h('i', { class: 'sw-cv' }), `CV  ${d.cv}`))
+      tip.replaceChildren(h('b', { text: name }), h('div', {}, h('i', { class: 'sw-enquiry' }), `Contact  ${d.enquiry}`), h('div', {}, h('i', { class: 'sw-cv' }), `CV  ${d.cv}`))
       tip.hidden = false
       const pr = plot.getBoundingClientRect(); const cr = col.getBoundingClientRect()
       const x = Math.min(Math.max(cr.left - pr.left + cr.width / 2, 60), pr.width - 60)
@@ -682,18 +772,276 @@ function renderChart(series) {
     return col
   }), tip)
   const table = h('table', { class: 'data-table' },
-    h('thead', {}, h('tr', {}, h('th', { text: 'Day' }), h('th', { class: 'num', text: 'Contact' }), h('th', { class: 'num', text: 'CV' }))),
-    h('tbody', {}, ...series.map((d) => h('tr', {}, h('td', { text: new Date(`${d.date}T12:00:00`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }) }), h('td', { class: 'num', text: d.enquiry }), h('td', { class: 'num', text: d.cv })))))
-  const sum = series.reduce((a, d) => a + total(d), 0)
-  return h('section', { class: 'card' },
-    h('div', { class: 'card-h' }, h('h2', { text: 'Submissions, last 14 days' }),
+    h('thead', {}, h('tr', {}, h('th', { text: per === 'week' ? 'Week of' : 'Day' }), h('th', { class: 'num', text: 'Contact' }), h('th', { class: 'num', text: 'CV' }))),
+    h('tbody', {}, ...series.map((d) => h('tr', {}, h('td', { text: shortDate(d.date) }), h('td', { class: 'num', text: d.enquiry }), h('td', { class: 'num', text: d.cv })))))
+  return h('div', { class: 'chart-wrap' },
+    h('div', { class: 'panel-h' }, h('h3', { text: `Submissions per ${per}` }),
       h('div', { class: 'legend' }, h('span', {}, h('i', { class: 'sw-enquiry' }), 'Contact form'), h('span', {}, h('i', { class: 'sw-cv' }), 'CV'))),
-    h('div', { class: 'card-b' },
-      h('p', { class: 'fine', text: `${sum} in total` }),
-      state.showTable ? table : h('div', { class: 'chart' }, h('div', { class: 'yax', 'aria-hidden': 'true' }, ...ticks.map((t) => h('span', { text: t }))), plot),
-      h('button', { class: 'table-toggle', type: 'button', onclick: () => { state.showTable = !state.showTable; renderOverview() }, text: state.showTable ? 'Show as chart' : 'Show as table' }),
-    ),
+    state.showTable ? table : h('div', { class: 'chart' }, h('div', { class: 'yax', 'aria-hidden': 'true' }, ...ticks.map((t) => h('span', { text: t }))), plot),
+    h('button', { class: 'table-toggle', type: 'button', onclick: () => { state.showTable = !state.showTable; renderOverview() }, text: state.showTable ? 'Show as chart' : 'Show as table' }),
   )
+}
+
+function teamCard(o) {
+  const best = (key, low = false) => {
+    const rows = o.team.filter((t) => t[key] != null && (low || t[key] > 0))
+    if (!rows.length) return null
+    return rows.reduce((a, t) => ((low ? t[key] < a[key] : t[key] > a[key]) ? t : a)).name
+  }
+  const most = best('replies')
+  const fastest = best('medianFirstHours', true)
+  const winner = best('won')
+  state.openTeam = state.openTeam ?? most
+  return h('section', { class: 'panel team' },
+    h('div', { class: 'panel-h' }, h('h3', { text: 'Team' }), h('span', { class: 'fine', text: `Last ${o.days} days` })),
+    o.team.length ? h('div', { class: 'tbl', role: 'table', 'aria-label': 'Team performance' },
+      h('div', { class: 'tr th', role: 'row' }, ...['Person', 'Replies', 'Owned', 'First reply', 'Won / lost'].map((t) => h('span', { role: 'columnheader', text: t }))),
+      ...o.team.map((t) => {
+        const open = state.openTeam === t.name
+        return h('div', { class: `tr-wrap${open ? ' open' : ''}` },
+          h('button', { class: 'tr', type: 'button', role: 'row', 'aria-expanded': String(open), onclick: () => { state.openTeam = open ? null : t.name; renderOverview() } },
+            h('span', { class: 'who-cell', role: 'cell' }, h('span', { class: 'avatar xs', text: initials(t.name) }), h('span', { class: 'nm', text: t.name })),
+            h('span', { role: 'cell' }, h('b', { class: 'pillnum dark', text: t.replies })),
+            h('span', { role: 'cell' }, h('b', { class: 'pillnum', text: t.owned })),
+            h('span', { role: 'cell', text: fmtHours(t.medianFirstHours) }),
+            h('span', { role: 'cell' }, h('b', { class: 'pillnum ok', text: t.won }), ' ', h('span', { class: 'muted', text: t.lost })),
+          ),
+          open ? h('div', { class: 'tr-more' },
+            h('div', { class: 'chips-row' },
+              t.name === most ? h('span', { class: 'badge', text: 'Most replies' }) : null,
+              t.name === fastest ? h('span', { class: 'badge', text: 'Fastest first reply' }) : null,
+              t.name === winner ? h('span', { class: 'badge', text: 'Most wins' }) : null,
+              t.open ? h('span', { class: 'badge soft', text: `${t.open} open` }) : null,
+            ),
+            h('div', { class: 'mini-stats' },
+              h('div', {}, h('span', { text: 'First replies' }), h('b', { text: t.firstReplies })),
+              h('div', {}, h('span', { text: 'Typical first reply' }), h('b', { text: fmtHours(t.medianFirstHours) })),
+              h('div', {}, h('span', { text: 'Open now' }), h('b', { text: t.open })),
+              h('div', {}, h('span', { text: 'Win rate' }), h('b', { text: t.won + t.lost ? `${pct(t.won, t.won + t.lost)}%` : '–' })),
+            ),
+          ) : null,
+        )
+      }),
+    ) : h('p', { class: 'muted pad', text: 'Team figures appear once people start replying.' }),
+  )
+}
+
+function needsCard(o) {
+  return h('section', { class: 'panel' },
+    h('div', { class: 'panel-h' }, h('h3', { text: 'Needs you now' }), h('a', { href: '#/inbox?view=needs_reply', class: 'fine', text: 'See all' })),
+    o.attention.length
+      ? h('ul', { class: 'todo' }, ...o.attention.slice(0, 5).map((a) => h('li', {}, h('a', { href: `#/${a.ref}` },
+        h('span', { class: `avatar sm form-${a.form}`, text: initials(a.name) }),
+        h('span', { class: 't' }, h('b', { text: a.name }), h('span', { text: [a.ref, a.organisation, a.label].filter(Boolean).join(' · ') })),
+        h('span', { class: 'r' }, h('span', { class: `tag ${a.reason.startsWith('Follow') ? 'tag-due' : 'tag-hot'}`, text: a.reason }), agoLong(a.since)),
+      ))))
+      : h('div', { class: 'empty' }, icon('check'), h('span', { text: 'Nothing is waiting.' })),
+  )
+}
+
+// ---------- coming next (features being planned) ----------
+const ROADMAP = [
+  { title: 'Job postings', area: 'Content', status: 'Next', text: 'Publish and close vacancies from the portal. Each job gets its own application form and appears in Google’s job search.' },
+  { title: 'Form funnel analytics', area: 'Analytics', status: 'Next', text: 'How many visitors open each form, start typing and send it, and where they give up.' },
+  { title: 'Assignment rules', area: 'Follow-up', status: 'Next', text: 'Give each new submission an owner automatically: by service, by career field or in turn.' },
+  { title: 'Insights editor', area: 'Content', status: 'Planned', text: 'Write, preview and publish articles on the website without a developer.' },
+  { title: 'Reply-time alerts', area: 'Follow-up', status: 'Planned', text: 'Remind the owner by email or WhatsApp before a submission misses the reply target.' },
+  { title: 'Two-step sign-in', area: 'Security', status: 'Planned', text: 'A one-time code at sign-in, for extra protection of the portal.' },
+  { title: 'Bulk actions', area: 'Productivity', status: 'Planned', text: 'Assign, move or close many submissions at once, and export just the filtered list.' },
+  { title: 'Status page for senders', area: 'Self-service', status: 'Exploring', text: 'Candidates and clients check progress with their reference number, without emailing.' },
+  { title: 'Meeting booking', area: 'Follow-up', status: 'Exploring', text: 'A booking link in replies. Booked calls appear on the submission and in the calendar.' },
+  { title: 'Monthly report', area: 'Analytics', status: 'Exploring', text: 'A summary of submissions, reply times and wins, emailed to management each month.' },
+]
+const STATUS_CLASS = { Next: 'st-next', Planned: 'st-planned', Exploring: 'st-exploring' }
+
+function comingCard() {
+  return h('section', { class: 'panel coming' },
+    h('div', { class: 'panel-h' },
+      h('h3', {}, icon('rocket'), 'Coming next to the portal'),
+      h('a', { href: '#/roadmap', class: 'fine', text: 'See all planned features' })),
+    h('div', { class: 'coming-row' }, ...ROADMAP.filter((f) => f.status === 'Next').map((f) => h('a', { class: 'feature', href: '#/roadmap' },
+      h('span', { class: `st ${STATUS_CLASS[f.status]}`, text: f.status }),
+      h('b', { text: f.title }),
+      h('span', { class: 'muted', text: f.text }),
+    ))),
+  )
+}
+
+function renderRoadmap() {
+  fill(document.getElementById('content'), h('div', { class: 'dash' },
+    h('div', { class: 'dash-head' },
+      h('div', {},
+        h('h2', { class: 'dash-title', text: 'Coming next' }),
+        h('p', { class: 'muted', text: 'Features planned for the portal, roughly in order. Tell us what would help your team most.' })),
+    ),
+    h('div', { class: 'roadmap' }, ...['Next', 'Planned', 'Exploring'].map((st) => h('section', { class: 'lane' },
+      h('div', { class: 'lane-h' }, h('span', { class: `st ${STATUS_CLASS[st]}`, text: st }),
+        h('span', { class: 'fine', text: st === 'Next' ? 'Being built next' : st === 'Planned' ? 'Agreed, later' : 'Ideas being looked at' })),
+      ...ROADMAP.filter((f) => f.status === st).map((f) => h('article', { class: 'feature' },
+        h('span', { class: 'area', text: f.area }),
+        h('b', { text: f.title }),
+        h('span', { class: 'muted', text: f.text }),
+      )),
+    ))),
+  ))
+}
+
+// ---------- settings (admins) ----------
+async function renderSettings() {
+  const box = document.getElementById('content')
+  if (state.user.role !== 'admin') { fill(box, h('div', { class: 'card empty' }, h('span', { text: 'Only admins can change settings.' }))); return }
+  await loadSettings()
+  if (state.page !== 'settings' || !state.settings) return
+  const { settings: saved, defaults: defs, meta } = state.settings
+  const draft = JSON.parse(JSON.stringify(saved))
+  let dirty = false
+  const bar = h('div', { class: 'save-bar', hidden: true },
+    h('span', { text: 'You have unsaved changes.' }),
+    h('button', { class: 'btn btn-quiet btn-small', type: 'button', onclick: () => renderSettings(), text: 'Discard' }),
+    h('button', { class: 'btn btn-primary btn-small', type: 'button', onclick: saveAll, text: 'Save changes' }))
+  const touch = () => { dirty = true; bar.hidden = false; renderPreview() }
+  async function saveAll() {
+    try {
+      const res = await call('/api/settings', { method: 'PUT', body: JSON.stringify(draft) })
+      state.settings.settings = res.settings
+      dirty = false
+      toast('Settings saved')
+      await renderSettings()
+    } catch (x) { toast(x.message, true) }
+  }
+  const lines = (arr) => (arr || []).join('\n')
+  const parseLines = (v) => v.split(/[\s,;]+/).map((x) => x.trim()).filter(Boolean)
+
+  const input = (lbl, value, onInput, extra = {}) => h('label', { class: 'field' }, lbl, h('input', { value: value ?? '', ...extra, oninput: (e) => { onInput(e.target.value); touch() } }))
+  const area = (lbl, value, onInput, extra = {}) => h('label', { class: 'field' }, lbl, h('textarea', { ...extra, oninput: (e) => { onInput(e.target.value); touch() } }, value ?? ''))
+  const hint = (text) => h('p', { class: 'fine hint-under', text })
+  const updatedNote = (...keys) => {
+    const u = keys.map((k) => meta.updated[k]).filter(Boolean).sort((a, b) => (a.at < b.at ? 1 : -1))[0]
+    return u ? h('span', { class: 'fine', text: `Changed ${agoLong(u.at)} by ${u.by}` }) : h('span', { class: 'fine', text: 'Using the defaults' })
+  }
+  /** Buttons that insert {first_name} and the other fields where the cursor is. */
+  const chips = (getEl) => h('div', { class: 'ph-chips' }, h('span', { class: 'fine', text: 'Insert:' }), ...meta.placeholders.map((p) => h('button', { type: 'button', onclick: () => {
+    const el = getEl(); if (!el) return
+    const [a, b] = [el.selectionStart ?? el.value.length, el.selectionEnd ?? el.value.length]
+    el.value = el.value.slice(0, a) + p + el.value.slice(b)
+    el.dispatchEvent(new Event('input')); el.focus(); el.setSelectionRange(a + p.length, a + p.length)
+  }, text: p })))
+
+  // Provider status
+  const provider = meta.provider === 'log'
+    ? h('div', { class: 'status-line warn' }, 'Test mode: emails are saved in the portal but not sent (MAIL_PROVIDER = log).')
+    : meta.providerReady
+      ? h('div', { class: 'status-line ok' }, `Connected to ${meta.provider === 'brevo' ? 'Brevo' : 'Resend'}. Emails are sent.`)
+      : h('div', { class: 'status-line bad' }, `${meta.provider === 'brevo' ? 'BREVO_API_KEY' : 'RESEND_API_KEY'} is not set, so emails can’t be sent. See the README.`)
+
+  // Confirmation editor (Contact / CV)
+  const confForm = state.confForm || 'enquiry'
+  const confKey = confForm === 'cv' ? 'confirmCv' : 'confirmContact'
+  const subj = h('input', { value: draft[confKey].subject, oninput: (e) => { draft[confKey].subject = e.target.value; touch() } })
+  const body = h('textarea', { rows: 9, oninput: (e) => { draft[confKey].body = e.target.value; touch() } }, draft[confKey].body)
+  const sig = h('textarea', { rows: 4, oninput: (e) => { draft.signature = e.target.value; touch() } }, draft.signature)
+  const preview = h('div', { class: 'mail-preview', 'aria-live': 'polite' })
+  function renderPreview() {
+    const sample = confForm === 'cv'
+      ? { name: 'Brian Otieno', ref: 'CV-1043' }
+      : { name: 'Amina Hassan', ref: 'AVG-1042' }
+    const saveSettings = state.settings.settings
+    state.settings.settings = draft // preview with what is being typed
+    const subjText = fillIn(draft[confKey].subject, sample)
+    const bodyText = `${fillIn(draft[confKey].body, sample)}\n\nWhat you sent us:\nReference: ${sample.ref}\nName: ${sample.name}\n…\n\n${draft.signature || ''}`
+    state.settings.settings = saveSettings
+    fill(preview,
+      h('div', { class: 'mp-head' }, h('span', { class: 'fine', text: `From: ${draft.senderName} <${draft.senderEmail}>` }), h('b', { text: subjText })),
+      h('div', { class: 'mp-body', text: bodyText.trim() }))
+  }
+
+  // Templates editor
+  const tplForm = state.tplForm || 'enquiry'
+  const tplBox = h('div', { class: 'tpl-list' })
+  let lastTplArea = null
+  function renderTemplates() {
+    const list = draft.templates[tplForm]
+    fill(tplBox, ...list.map((t, i) => h('div', { class: 'tpl' },
+      h('div', { class: 'tpl-top' },
+        h('input', { value: t.name, 'aria-label': 'Template name', placeholder: 'Template name', oninput: (e) => { t.name = e.target.value; touch() } }),
+        h('button', { type: 'button', class: 'icon-btn sm', title: 'Move up', 'aria-label': `Move ${t.name} up`, disabled: i === 0 ? true : null, onclick: () => { list.splice(i - 1, 0, list.splice(i, 1)[0]); touch(); renderTemplates() }, text: '↑' }),
+        h('button', { type: 'button', class: 'icon-btn sm', title: 'Move down', 'aria-label': `Move ${t.name} down`, disabled: i === list.length - 1 ? true : null, onclick: () => { list.splice(i + 1, 0, list.splice(i, 1)[0]); touch(); renderTemplates() }, text: '↓' }),
+        h('button', { type: 'button', class: 'btn btn-quiet btn-small', onclick: () => { list.splice(i, 1); touch(); renderTemplates() }, text: 'Remove' }),
+      ),
+      h('textarea', { rows: 5, 'aria-label': `${t.name} text`, onfocus: (e) => { lastTplArea = e.target }, oninput: (e) => { t.body = e.target.value; touch() } }, t.body),
+    )),
+    list.length < 15 ? h('button', { type: 'button', class: 'btn btn-quiet btn-small', onclick: () => { list.push({ name: 'New template', body: 'Dear {first_name},\n\n\n\nKind regards,\n{my_name}' }); touch(); renderTemplates() }, text: '+ Add template' }) : null)
+  }
+  renderTemplates()
+
+  const tabs = (current, key, rerender) => h('div', { class: 'seg-ctl mini', role: 'group' }, ...['enquiry', 'cv'].map((f) => h('button', {
+    type: 'button', 'aria-pressed': String(current === f),
+    onclick: () => { if (dirty && !confirm('Switching keeps your unsaved changes on this page. Continue?')) return; state[key] = f; rerender() },
+  }, f === 'cv' ? 'CV form' : 'Contact form')))
+
+  fill(box, h('div', { class: 'settings' },
+    h('div', { class: 'dash-head' }, h('div', {},
+      h('h2', { class: 'dash-title', text: 'Settings' }),
+      h('p', { class: 'muted', text: 'Email sending, alerts, and the wording of emails and reply templates. Changes apply straight away.' }))),
+
+    h('section', { class: 'panel' },
+      h('div', { class: 'panel-h' }, h('h3', { text: 'Sending' }), updatedNote('senderName', 'senderEmail')),
+      h('div', { class: 'pad grid-form' },
+        provider,
+        input('Sender name', draft.senderName, (v) => { draft.senderName = v }, { maxlength: 80 }),
+        h('div', {}, input('Sender email', draft.senderEmail, (v) => { draft.senderEmail = v }, { type: 'email' }),
+          hint(meta.verifiedDomain ? `Must end in @${meta.verifiedDomain}, the domain verified for sending.` : 'Must be on a domain verified with your email provider.')),
+        h('div', { class: 'span-2 row-between' },
+          h('span', { class: 'fine', text: `Visitors reply to reply+…@${meta.replyDomain}, so their answers come back into the portal.` }),
+          h('span', { class: 'btn-row' }, ...['enquiry', 'cv'].map((f) => h('button', { class: 'btn btn-quiet btn-small', type: 'button', onclick: async () => {
+            if (dirty) { toast('Save your changes first, then send the test.', true); return }
+            try { const res = await call('/api/settings/test', { method: 'POST', body: JSON.stringify({ form: f }) }); toast(res.delivery === 'logged' ? `Test saved (test mode, not sent) for ${res.to}` : `Test email sent to ${res.to}`) } catch (x) { toast(x.message, true) }
+          } }, icon('mail'), `Test ${f === 'cv' ? 'CV' : 'contact'} confirmation`))),
+        ),
+      ),
+    ),
+
+    h('section', { class: 'panel' },
+      h('div', { class: 'panel-h' }, h('h3', { text: 'Alerts and follow-up' }), updatedNote('teamEmails', 'contactEmails', 'cvEmails', 'digest', 'replyTargetHours', 'replyPromise')),
+      h('div', { class: 'pad grid-form' },
+        h('div', { class: 'span-2' }, area('Team: alerts and the daily digest', lines(draft.teamEmails), (v) => { draft.teamEmails = parseLines(v) }, { rows: 2 }), hint('One email address per line. Replies these people send from their mailbox go on to the visitor.')),
+        h('div', {}, area('Contact form alerts (optional)', lines(draft.contactEmails), (v) => { draft.contactEmails = parseLines(v) }, { rows: 2, placeholder: 'Leave empty to use the team list' })),
+        h('div', {}, area('CV alerts (optional)', lines(draft.cvEmails), (v) => { draft.cvEmails = parseLines(v) }, { rows: 2, placeholder: 'Leave empty to use the team list' })),
+        h('div', {}, input('Reply-time target (hours)', draft.replyTargetHours, (v) => { draft.replyTargetHours = Number(v) }, { type: 'number', min: 1, max: 168 }), hint('Used for “answered within” on the Overview.')),
+        h('div', {}, input('Reply time promised to senders', draft.replyPromise, (v) => { draft.replyPromise = v }, { maxlength: 80 }), hint('Fills {reply_time}, e.g. “within one working day”.')),
+        h('label', { class: 'check span-2' }, h('input', { type: 'checkbox', checked: draft.digest ? true : null, onchange: (e) => { draft.digest = e.target.checked; touch() } }),
+          h('span', {}, h('b', { text: 'Daily digest' }), ': every morning at 08:00, email the team what needs a reply or a follow-up.')),
+      ),
+    ),
+
+    h('section', { class: 'panel' },
+      h('div', { class: 'panel-h' }, h('h3', { text: 'Confirmation emails' }), tabs(confForm, 'confForm', renderSettings)),
+      h('div', { class: 'pad conf' },
+        h('div', { class: 'stack' },
+          h('label', { class: 'field' }, 'Subject', subj),
+          h('label', { class: 'field' }, 'Message', body),
+          chips(() => (document.activeElement === subj ? subj : body)),
+          h('label', { class: 'field' }, 'Signature (added to confirmations and replies)', sig),
+          h('div', {}, h('button', { class: 'table-toggle', type: 'button', onclick: () => {
+            draft[confKey] = JSON.parse(JSON.stringify(defs[confKey])); subj.value = draft[confKey].subject; body.value = draft[confKey].body; touch()
+          }, text: 'Restore the default wording' })),
+        ),
+        h('div', {}, h('p', { class: 'fine', style: 'margin: 0 0 6px', text: 'Preview' }), preview),
+      ),
+    ),
+
+    h('section', { class: 'panel' },
+      h('div', { class: 'panel-h' }, h('h3', { text: 'Reply templates' }), tabs(tplForm, 'tplForm', renderSettings)),
+      h('div', { class: 'pad stack' },
+        h('p', { class: 'fine', style: 'margin: 0', text: 'The team picks these from “Insert a template” when replying. {first_name} and the other fields are filled in for them.' }),
+        chips(() => lastTplArea),
+        tplBox,
+      ),
+    ),
+    bar,
+  ))
+  renderPreview()
+  window.onbeforeunload = () => (dirty ? true : undefined)
 }
 
 // ---------- inbox ----------
@@ -812,12 +1160,12 @@ function renderDetail() {
   const hint = h('span', { class: 'hint' })
   const composer = h('div', { class: 'card composer' })
   const tpl = h('select', { 'aria-label': 'Insert a template', onchange: (ev) => {
-    const t = TEMPLATES[form][Number(ev.target.value)]
+    const t = tplList(form)[Number(ev.target.value)]
     ev.target.value = ''
     if (!t) return
-    textarea.value = t[1].replace('{first}', firstName(e.name)).replace('{me}', me())
+    textarea.value = fillIn(t.body, { name: e.name, ref: e.ref })
     textarea.focus()
-  } }, h('option', { value: '', text: 'Insert a template…' }), ...TEMPLATES[form].map(([name], i) => h('option', { value: i, text: name })))
+  } }, h('option', { value: '', text: 'Insert a template…' }), ...tplList(form).map((t, i) => h('option', { value: i, text: t.name })))
   const modes = h('div', { class: 'seg-ctl', role: 'group', 'aria-label': 'Message type', style: 'flex: none' },
     h('button', { type: 'button', 'data-mode': 'reply', onclick: () => setMode('reply') }, 'Reply by email'),
     h('button', { type: 'button', 'data-mode': 'note', onclick: () => setMode('note') }, 'Internal note'),

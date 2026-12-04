@@ -1,7 +1,8 @@
 // Creating enquiries, the thread of messages, and replies to the visitor.
 import { sendMail } from './mail'
+import { alertRecipients, settings } from './settings'
 import { confirmation, newEnquiryAlert, replyAlert, teamReply, type EnquiryForMail } from './templates'
-import { type Env, DONE, type FormKind, list, nowIso, randomHex, replyAddress, statusLabel, type Status } from './util'
+import { type Env, DONE, type FormKind, nowIso, randomHex, replyAddress, statusLabel, type Status } from './util'
 
 export interface NewEnquiry {
   form: FormKind
@@ -90,11 +91,12 @@ export async function createEnquiry(env: Env, input: NewEnquiry, ctx: ExecutionC
   const reply = replyAddress(env, token)
   // Emails go out after the visitor already has their answer.
   ctx.waitUntil((async () => {
-    const c = confirmation(forMail)
+    const s = await settings(env)
+    const c = confirmation(s, forMail)
     const sent = await sendMail(env, { to: input.email, subject: c.subject, text: c.text, replyTo: reply })
     await logEvent(env, Number(id), sent.status === 'failed' ? `Confirmation email to ${input.email} failed: ${sent.error}` : `Confirmation email sent to ${input.email}`)
-    const alert = newEnquiryAlert(env, forMail)
-    for (const to of list(env.TEAM_EMAIL)) await sendMail(env, { to, subject: alert.subject, text: alert.text, replyTo: reply })
+    const alert = newEnquiryAlert(env, s, forMail)
+    for (const to of alertRecipients(s, input.form)) await sendMail(env, { to, subject: alert.subject, text: alert.text, replyTo: reply })
   })())
   return ref
 }
@@ -113,7 +115,7 @@ export async function logEvent(env: Env, enquiryId: number, body: string, author
 
 /** A reply from the team (dashboard or email) to the visitor. */
 export async function replyToContact(env: Env, e: EnquiryRow, body: string, author: string) {
-  const mail = teamReply(e.ref, body, e.form)
+  const mail = teamReply(await settings(env), e.ref, body, e.form)
   const sent = await sendMail(env, { to: e.email, subject: mail.subject, text: mail.text, replyTo: replyAddress(env, e.reply_token) })
   const now = nowIso()
   const newStatus: Status = e.status === 'new' ? 'contacted' : e.status
@@ -136,5 +138,5 @@ export async function recordInbound(env: Env, e: EnquiryRow, from: string, subje
   ])
   if (reopen) await logEvent(env, e.id, `Reopened (was ${statusLabel(e.form, e.status)}): ${e.name} replied`)
   const alert = replyAlert(env, e.ref, e.name, body)
-  for (const to of list(env.TEAM_EMAIL)) await sendMail(env, { to, subject: alert.subject, text: alert.text, replyTo: replyAddress(env, e.reply_token) })
+  for (const to of alertRecipients(await settings(env), e.form)) await sendMail(env, { to, subject: alert.subject, text: alert.text, replyTo: replyAddress(env, e.reply_token) })
 }

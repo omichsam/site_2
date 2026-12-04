@@ -19,54 +19,37 @@ export interface EnquiryForMail {
   message: string
 }
 
+import { fillIn, type Settings } from './settings'
+
 const SIGNATURE = 'Avenyra Global\nPeople. Potential. Progress.\nNairobi, Kenya'
 const firstName = (name: string) => name.split(/\s+/)[0] || name
+const withSignature = (text: string, s: Settings) => (s.signature ? `${text.trim()}\n\n${s.signature}` : text.trim())
 
-export const subjectFor = (ref: string, form?: string) =>
-  form === 'cv' ? `Your CV with Avenyra Global (${ref})` : `Your enquiry to Avenyra Global (${ref})`
+export const subjectFor = (s: Settings, ref: string, form?: string) =>
+  form === 'cv' ? `Your CV with ${s.senderName} (${ref})` : `Your enquiry to ${s.senderName} (${ref})`
 
-/** To the visitor, straight after they send the form. */
-export function confirmation(e: EnquiryForMail) {
-  if (e.form === 'cv') return {
-    subject: `We've received your CV (${e.ref})`,
-    text: [
-      `Dear ${firstName(e.name)},`,
-      `Thank you for sending your CV to Avenyra Global. It is now in our talent pool, and our recruitment team will contact you when a suitable role opens.`,
-      `Your reference is ${e.ref}. To update your details or add anything, simply reply to this email.`,
-      `What you sent us:\n${summary(e)}`,
-      SIGNATURE,
-    ].join('\n\n'),
-  }
+/** To the visitor, straight after they send the form. Wording from Settings. */
+export function confirmation(s: Settings, e: EnquiryForMail) {
+  const t = e.form === 'cv' ? s.confirmCv : s.confirmContact
+  const vars = { name: e.name, ref: e.ref }
   return {
-    subject: `We've received your enquiry (${e.ref})`,
-    text: [
-      `Dear ${firstName(e.name)},`,
-      `Thank you for contacting Avenyra Global. We have received your enquiry and a member of our team will reply within one working day.`,
-      `Your reference is ${e.ref}. If you want to add anything, simply reply to this email and it will reach the same team.`,
-      `What you sent us:\n${summary(e)}`,
-      SIGNATURE,
-    ].join('\n\n'),
+    subject: fillIn(t.subject, s, vars),
+    text: withSignature(`${fillIn(t.body, s, vars)}\n\nWhat you sent us:\n${summary(e)}`, s),
   }
 }
 
-/** To the team, for each new enquiry. Replying to it emails the visitor through the CRM. */
-export function newEnquiryAlert(env: Env, e: EnquiryForMail) {
-  if (e.form === 'cv') return {
-    subject: `New CV ${e.ref}: ${e.name}${e.details?.['Career field'] ? `, ${e.details['Career field']}` : ''}`,
-    text: [
-      `A new CV has been submitted on the Careers page.`,
-      summary(e),
-      `Reply to this email to answer ${firstName(e.name)}: your reply is sent to them from Avenyra Global and saved in the CRM.`,
-      `Open in the CRM (the CV file is there): ${env.CRM_URL}/#/${e.ref}`,
-    ].join('\n\n'),
-  }
+/** To the team, for each new submission. Replying to it emails the visitor through the portal. */
+export function newEnquiryAlert(env: Env, s: Settings, e: EnquiryForMail) {
+  const cv = e.form === 'cv'
   return {
-    subject: `New enquiry ${e.ref}: ${e.name}${e.organisation ? `, ${e.organisation}` : ''}`,
+    subject: cv
+      ? `New CV ${e.ref}: ${e.name}${e.details?.['Career field'] ? `, ${e.details['Career field']}` : ''}`
+      : `New enquiry ${e.ref}: ${e.name}${e.organisation ? `, ${e.organisation}` : ''}`,
     text: [
-      `A new enquiry has arrived from the website.`,
+      cv ? 'A new CV has been submitted on the Careers page.' : 'A new enquiry has arrived from the website.',
       summary(e),
-      `Reply to this email to answer ${firstName(e.name)}: your reply is sent to them from Avenyra Global and saved in the CRM.`,
-      `Open in the CRM: ${env.CRM_URL}/#/${e.ref}`,
+      `Reply to this email to answer ${firstName(e.name)}: your reply is sent to them from ${s.senderName} and saved in the portal.`,
+      `Open in the portal${cv ? ' (the CV file is there)' : ''}: ${env.CRM_URL}/#/${e.ref}`,
     ].join('\n\n'),
   }
 }
@@ -78,14 +61,14 @@ export function replyAlert(env: Env, ref: string, name: string, body: string) {
     text: [
       `${name} replied to ${ref}:`,
       body,
-      `Reply to this email to answer them, or open the thread in the CRM: ${env.CRM_URL}/#/${ref}`,
+      `Reply to this email to answer them, or open the thread in the portal: ${env.CRM_URL}/#/${ref}`,
     ].join('\n\n'),
   }
 }
 
-/** To the visitor: a reply written by the team. */
-export function teamReply(ref: string, body: string, form?: string) {
-  return { subject: `Re: ${subjectFor(ref, form)}`, text: `${body.trim()}\n\n${SIGNATURE}\n\nReference: ${ref}` }
+/** To the visitor: a reply written by the team, with the signature from Settings. */
+export function teamReply(s: Settings, ref: string, body: string, form?: string) {
+  return { subject: `Re: ${subjectFor(s, ref, form)}`, text: `${withSignature(body, s)}\n\nReference: ${ref}` }
 }
 
 export interface DigestRow { ref: string; form: string; name: string; organisation: string | null; status: Status; reason: string }
@@ -93,8 +76,8 @@ export interface DigestRow { ref: string; form: string; name: string; organisati
 export function digest(env: Env, rows: DigestRow[]) {
   const lines = rows.map((r) => `- ${r.ref} · ${r.name}${r.organisation ? `, ${r.organisation}` : ''} · ${statusLabel(r.form, r.status)} · ${r.reason}\n  ${env.CRM_URL}/#/${r.ref}`)
   return {
-    subject: `CRM: ${rows.length} ${rows.length === 1 ? 'submission needs' : 'submissions need'} attention`,
-    text: [`Good morning. These website form submissions need attention today:`, lines.join('\n'), `Open the CRM: ${env.CRM_URL}`].join('\n\n'),
+    subject: `Portal: ${rows.length} ${rows.length === 1 ? 'submission needs' : 'submissions need'} attention`,
+    text: [`Good morning. These website form submissions need attention today:`, lines.join('\n'), `Open the portal: ${env.CRM_URL}`].join('\n\n'),
   }
 }
 

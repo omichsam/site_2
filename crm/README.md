@@ -87,6 +87,22 @@ Then open `https://crm.avenyraglobal.com`. The first visit shows **Set up the po
 1. Enter the setup key, your name, work email and a password. This creates the first admin account. Setup only works while there are no accounts.
 2. Under **Users**, invite the rest of the team. Each person gets an email with a link to choose their own password (valid for 7 days, works once). The link is also shown to you, to share another way if the email doesn't arrive.
 
+## Settings (admins)
+
+Open **Settings** in the portal. Changes apply straight away, with no redeploy:
+
+- **Sending:** the sender name and address visitors see. The address must be on the domain verified with Resend (the domain of `MAIL_FROM`). Use *Test contact confirmation* or *Test CV confirmation* to email yourself a sample.
+- **Alerts and follow-up:**
+  - who gets team alerts and the daily digest
+  - optional separate lists for Contact form and CV alerts
+  - turning the digest on or off
+  - the reply-time target shown on the Overview
+  - the reply time promised to senders
+- **Confirmation emails:** the subject and message sent to people who fill in each form, with a live preview, and the signature added to confirmations and replies.
+- **Reply templates:** add, rename, reorder or remove the templates the team picks from when replying.
+
+These fields are filled in automatically: `{first_name}`, `{name}`, `{ref}`, `{reply_time}`, `{company}` (the sender name) and `{my_name}` (the person replying). The values in `wrangler.toml` (`MAIL_FROM`, `TEAM_EMAIL`) are only the starting defaults. API keys stay as Wrangler secrets and are never shown in the portal.
+
 ## Accounts
 
 - **Roles:** *Staff* handle the forms. *Admins* can also invite people, change roles and deactivate accounts. There must always be at least one admin, and admins can't remove their own admin access.

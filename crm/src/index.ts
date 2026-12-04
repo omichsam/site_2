@@ -1,9 +1,10 @@
 import { accountRoute, publicAccountRoute } from './accounts'
-import { currentUser } from './auth'
+import { currentUser, type User } from './auth'
 import { createEnquiry, getEnquiry, logEvent, replyToContact, type EnquiryRow, type NewEnquiry } from './enquiries'
 import { handleEmail } from './inbound'
 import { sendMail } from './mail'
-import { digest, type DigestRow } from './templates'
+import { defaults, PLACEHOLDERS, save, settings, validate, verifiedDomain } from './settings'
+import { confirmation, digest, type DigestRow } from './templates'
 import { type Env, clean, clientIp, DONE, fail, FORMS, isEmail, json, list, nowIso, overLimit, randomHex, statusLabel, STATUSES, type Status } from './util'
 
 const REF = '(?:AVG|CV)-\\d+'
@@ -169,8 +170,9 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
 
   const account = await accountRoute(req, env, path, me)
   if (account) return account
+  if (path.startsWith('/api/settings')) return settingsRoute(req, env, path, me)
   if (path === '/api/stats') return json({ ok: true, ...(await stats(env)) })
-  if (path === '/api/overview') return json({ ok: true, ...(await overview(env)) })
+  if (path === '/api/overview') return json({ ok: true, ...(await overview(env, Number(url.searchParams.get('days')) || 30)) })
   if (path === '/api/enquiries' && req.method === 'GET') return json({ ok: true, items: await listEnquiries(env, url) })
   if (path === '/api/export.csv') return exportCsv(env)
 
@@ -286,12 +288,16 @@ async function stats(env: Env) {
   }
 }
 
-/** Numbers for the Overview screen: the last 30 days, and what needs action now. */
-async function overview(env: Env) {
-  const since = daysAgoIso(30)
+/** Numbers for the Overview: a chosen period (7, 30 or 90 days) compared with the one before, and what needs action now. */
+async function overview(env: Env, requestedDays: number) {
+  const days = [7, 30, 90].includes(requestedDays) ? requestedDays : 30
+  const since = daysAgoIso(days)
+  const prevSince = daysAgoIso(days * 2)
   const db = env.DB
-  const [daily, types, pages, replies, pipeline, attention] = await Promise.all([
-    db.prepare(`SELECT date(created_at, '+3 hours') AS d, form, COUNT(*) AS n FROM enquiries WHERE created_at >= ? GROUP BY d, form`).bind(daysAgoIso(14)).all<{ d: string; form: string; n: number }>(),
+  const targetMs = (await settings(env)).replyTargetHours * 3600000
+  const [daily, prev, types, pages, replies, pipeline, attention, sent, firsts, owned, users] = await Promise.all([
+    db.prepare(`SELECT date(created_at, '+3 hours') AS d, form, COUNT(*) AS n FROM enquiries WHERE created_at >= ? GROUP BY d, form`).bind(since).all<{ d: string; form: string; n: number }>(),
+    db.prepare(`SELECT COUNT(*) AS n FROM enquiries WHERE created_at >= ? AND created_at < ?`).bind(prevSince, since).first<{ n: number }>(),
     db.prepare(`SELECT form, COALESCE(CASE WHEN form = 'cv' THEN json_extract(details, '$."Career field"') ELSE enquiry_type END, 'Not stated') AS label, COUNT(*) AS n
       FROM enquiries WHERE created_at >= ? GROUP BY form, label ORDER BY n DESC`).bind(since).all<{ form: string; label: string; n: number }>(),
     db.prepare(`SELECT COALESCE(NULLIF(rtrim(substr(source_page, 1, instr(source_page || '?', '?') - 1), '/'), ''), '/') AS page, COUNT(*) AS n
@@ -303,35 +309,65 @@ async function overview(env: Env) {
         json_extract(e.details, '$."Career field"') AS career_field, c.name, c.organisation
       FROM enquiries e JOIN contacts c ON c.id = e.contact_id
       WHERE (${NEEDS_REPLY_SQL}) OR (${DUE_SQL}) ORDER BY COALESCE(e.last_inbound_at, e.created_at) LIMIT 8`).bind(today()).all<EnquiryRow & { career_field: string | null }>(),
+    // Team: replies sent in the period, who answered first and how fast, and what each person owns.
+    db.prepare(`SELECT author, COUNT(*) AS n FROM messages WHERE kind = 'out' AND created_at >= ? AND author IS NOT NULL GROUP BY author`).bind(since).all<{ author: string; n: number }>(),
+    db.prepare(`SELECT e.created_at, m.author, m.created_at AS t FROM enquiries e
+      JOIN messages m ON m.id = (SELECT id FROM messages WHERE enquiry_id = e.id AND kind = 'out' ORDER BY created_at, id LIMIT 1)
+      WHERE e.created_at >= ?`).bind(since).all<{ created_at: string; author: string; t: string }>(),
+    db.prepare(`SELECT owner, COUNT(*) AS n, SUM(status = 'won') AS won, SUM(status = 'lost') AS lost, SUM(status NOT IN ('won','lost','closed')) AS open
+      FROM enquiries WHERE owner IS NOT NULL AND owner != '' GROUP BY owner`).all<{ owner: string; n: number; won: number; lost: number; open: number }>(),
+    db.prepare(`SELECT name FROM users WHERE active = 1`).all<{ name: string }>(),
   ])
 
-  // Submissions per day for the last 14 days, oldest first.
-  const days = Array.from({ length: 14 }, (_, i) => new Date(Date.now() + NAIROBI - (13 - i) * 86400000).toISOString().slice(0, 10))
-  const series = days.map((d) => ({
-    date: d,
-    enquiry: daily.results.find((r) => r.d === d && r.form === 'enquiry')?.n ?? 0,
-    cv: daily.results.find((r) => r.d === d && r.form === 'cv')?.n ?? 0,
-  }))
+  // The chart: one bar per day up to 30 days, one per week for 90 days. Oldest first.
+  const dayList = Array.from({ length: days }, (_, i) => new Date(Date.now() + NAIROBI - (days - 1 - i) * 86400000).toISOString().slice(0, 10))
+  const count = (d: string, form: string) => daily.results.find((r) => r.d === d && r.form === form)?.n ?? 0
+  const perDay = dayList.map((d) => ({ date: d, enquiry: count(d, 'enquiry'), cv: count(d, 'cv') }))
+  const series = days <= 30 ? perDay : Array.from({ length: Math.ceil(days / 7) }, (_, w) => {
+    const chunk = perDay.slice(w * 7, w * 7 + 7)
+    return { date: chunk[0].date, end: chunk[chunk.length - 1].date, enquiry: chunk.reduce((a, d) => a + d.enquiry, 0), cv: chunk.reduce((a, d) => a + d.cv, 0) }
+  })
 
   const hours = replies.results.filter((r) => r.first_out).map((r) => (Date.parse(r.first_out!) - Date.parse(r.created_at)) / 3600000).sort((a, b) => a - b)
   const median = hours.length ? hours[Math.floor((hours.length - 1) / 2)] : null
-  const within24 = replies.results.filter((r) => r.first_out && Date.parse(r.first_out) - Date.parse(r.created_at) <= 86400000).length
+  const withinTarget = replies.results.filter((r) => r.first_out && Date.parse(r.first_out) - Date.parse(r.created_at) <= targetMs).length
   const waiting = replies.results.filter((r) => !r.first_out).length
 
   const pipe = (form: string) => Object.fromEntries(STATUSES.map((s) => [s, pipeline.results.find((r) => r.form === form && r.status === s)?.n ?? 0]))
   const enquiryPipe = pipe('enquiry')
   const decided = enquiryPipe.won + enquiryPipe.lost
-  const newToday = series[series.length - 1]
+  const today_ = perDay[perDay.length - 1]
 
+  // One row per active user, plus anyone else who replied or owns something.
+  const names = [...new Set([...users.results.map((u) => u.name), ...sent.results.map((r) => r.author), ...owned.results.map((r) => r.owner)])]
+    .filter((n) => n && !n.includes('@'))
+  const team = names.map((name) => {
+    const mine = firsts.results.filter((f) => f.author === name).map((f) => (Date.parse(f.t) - Date.parse(f.created_at)) / 3600000).sort((a, b) => a - b)
+    const o = owned.results.find((r) => r.owner === name)
+    return {
+      name,
+      replies: sent.results.find((r) => r.author === name)?.n ?? 0,
+      firstReplies: mine.length,
+      medianFirstHours: mine.length ? mine[Math.floor((mine.length - 1) / 2)] : null,
+      owned: o?.n ?? 0, open: o?.open ?? 0, won: o?.won ?? 0, lost: o?.lost ?? 0,
+    }
+  }).sort((a, b) => b.replies - a.replies || b.owned - a.owned || a.name.localeCompare(b.name))
+
+  const total = replies.results.length
   return {
+    days,
     series,
-    last30: { total: replies.results.length, byForm: Object.fromEntries(FORMS.map((f) => [f, types.results.filter((t) => t.form === f).reduce((a, t) => a + t.n, 0)])) },
-    newToday: newToday.enquiry + newToday.cv,
+    total,
+    previous: prev?.n ?? 0,
+    change: prev?.n ? Math.round(((total - prev.n) / prev.n) * 100) : null,
+    byForm: Object.fromEntries(FORMS.map((f) => [f, types.results.filter((t) => t.form === f).reduce((a, t) => a + t.n, 0)])),
+    newToday: today_.enquiry + today_.cv,
     types: types.results,
     pages: pages.results,
-    response: { medianHours: median, within24, answered: hours.length, waiting },
+    response: { medianHours: median, withinTarget, targetHours: targetMs / 3600000, answered: hours.length, waiting },
     winRate: decided ? Math.round((enquiryPipe.won / decided) * 100) : null,
     pipeline: { enquiry: enquiryPipe, cv: pipe('cv') },
+    team,
     attention: attention.results.map((r) => ({
       ref: r.ref, form: r.form, status: r.status, name: r.name, organisation: r.organisation, owner: r.owner,
       label: r.form === 'cv' ? r.career_field : r.enquiry_type,
@@ -391,6 +427,8 @@ async function exportCsv(env: Env) {
 }
 
 async function sendDigest(env: Env) {
+  const s = await settings(env)
+  if (!s.digest) return
   const d = today()
   const rows = await env.DB.prepare(`SELECT e.ref, e.form, e.status, e.follow_up_on, e.created_at, e.last_inbound_at, e.last_outbound_at, c.name, c.organisation
     FROM enquiries e JOIN contacts c ON c.id = e.contact_id
@@ -405,5 +443,51 @@ async function sendDigest(env: Env) {
     reason: needsReply(r) ? (r.status === 'new' ? 'not answered yet' : 'replied, waiting for us') : `follow-up due ${r.follow_up_on}`,
   }))
   const mail = digest(env, items)
-  for (const to of list(env.TEAM_EMAIL)) await sendMail(env, { to, subject: mail.subject, text: mail.text })
+  for (const to of s.teamEmails) await sendMail(env, { to, subject: mail.subject, text: mail.text })
+}
+
+// ---------- Settings page ----------
+
+async function settingsRoute(req: Request, env: Env, path: string, me: User) {
+  if (path === '/api/settings' && req.method === 'GET') {
+    const rows = await env.DB.prepare('SELECT key, updated_at, updated_by FROM settings').all<{ key: string; updated_at: string; updated_by: string }>()
+    const keyFor = { resend: env.RESEND_API_KEY, brevo: env.BREVO_API_KEY, log: 'test' }
+    return json({
+      ok: true,
+      settings: await settings(env),
+      defaults: defaults(env),
+      meta: {
+        provider: env.MAIL_PROVIDER,
+        providerReady: !!keyFor[env.MAIL_PROVIDER],
+        verifiedDomain: verifiedDomain(env),
+        replyDomain: env.REPLY_DOMAIN,
+        placeholders: PLACEHOLDERS,
+        updated: Object.fromEntries(rows.results.map((r) => [r.key, { at: r.updated_at, by: r.updated_by }])),
+      },
+    })
+  }
+  if (me.role !== 'admin') return fail('Only admins can change settings.', 403)
+
+  if (path === '/api/settings' && req.method === 'PUT') {
+    const checked = validate(env, (await req.json().catch(() => ({}))) as Record<string, unknown>)
+    if (!checked.ok) return fail(checked.error)
+    await save(env, checked.value, me.name)
+    return json({ ok: true, settings: await settings(env) })
+  }
+
+  if (path === '/api/settings/test' && req.method === 'POST') {
+    if (await overLimit(env, `test-mail:${me.id}`, 5, 600)) return fail('Too many test emails. Try again in a few minutes.', 429)
+    const form = ((await req.json().catch(() => ({}))) as { form?: string }).form === 'cv' ? 'cv' : 'enquiry'
+    const s = await settings(env)
+    const sample = confirmation(s, {
+      ref: form === 'cv' ? 'CV-1000' : 'AVG-1000', form, name: me.name, email: me.email,
+      organisation: form === 'cv' ? null : 'Example Organisation', enquiry_type: form === 'cv' ? null : 'Request a consultation',
+      details: form === 'cv' ? { 'Career field': 'Finance & Payroll' } : undefined,
+      message: 'This is a test message from the Settings page.',
+    })
+    const sent = await sendMail(env, { to: me.email, subject: `[Test] ${sample.subject}`, text: sample.text })
+    if (sent.status === 'failed') return fail(`The test email could not be sent: ${sent.error}`, 502)
+    return json({ ok: true, delivery: sent.status, to: me.email })
+  }
+  return fail('Not found', 404)
 }

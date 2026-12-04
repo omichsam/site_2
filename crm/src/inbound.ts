@@ -4,6 +4,7 @@
 //    sent on to the visitor from Avenyra Global and saved to the thread.
 import PostalMime from 'postal-mime'
 import { getByToken, logEvent, recordInbound, replyToContact } from './enquiries'
+import { settings, teamAddresses } from './settings'
 import { type Env, list } from './util'
 
 const MAX_BYTES = 5 * 1024 * 1024
@@ -50,7 +51,7 @@ export async function handleEmail(message: ForwardableEmailMessage, env: Env) {
   if (!body) return
 
   // From the team: a TEAM_EMAIL address, or any active portal user's own email.
-  const team = list(env.TEAM_EMAIL).map((t) => t.toLowerCase())
+  const team = teamAddresses(env, await settings(env))
   const staff = await env.DB.prepare('SELECT name FROM users WHERE email = ? AND active = 1').bind(from).first<{ name: string }>()
   if (staff || team.includes(from)) {
     const sent = await replyToContact(env, enquiry, body, staff?.name ?? from)

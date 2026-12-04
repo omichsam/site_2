@@ -1,6 +1,7 @@
 // Sending email through a free transactional provider. Every message is also
 // written to the outbox table, so a failed send is visible in the CRM.
-import { type Env, escapeHtml, parseAddress } from './util'
+import { settings } from './settings'
+import { type Env, escapeHtml } from './util'
 
 export interface Mail {
   to: string
@@ -25,17 +26,19 @@ export function toHtml(text: string) {
 export async function sendMail(env: Env, mail: Mail): Promise<SendResult> {
   const subject = mail.subject.replace(/[\r\n]+/g, ' ').slice(0, 200)
   let result: SendResult
+  // Sender name and address come from the Settings page.
+  const s = await settings(env)
+  const fromName = s.senderName.replace(/[<>"\r\n]/g, '')
   try {
     if (env.MAIL_PROVIDER === 'log') {
       result = { status: 'logged' }
     } else if (env.MAIL_PROVIDER === 'brevo') {
       if (!env.BREVO_API_KEY) throw new Error('BREVO_API_KEY is not set')
-      const from = parseAddress(env.MAIL_FROM)
       const res = await fetch('https://api.brevo.com/v3/smtp/email', {
         method: 'POST',
         headers: { 'api-key': env.BREVO_API_KEY, 'content-type': 'application/json', accept: 'application/json' },
         body: JSON.stringify({
-          sender: { name: from.name || 'Avenyra Global', email: from.email },
+          sender: { name: fromName, email: s.senderEmail },
           to: [{ email: mail.to }],
           subject,
           textContent: mail.text,
@@ -51,7 +54,7 @@ export async function sendMail(env: Env, mail: Mail): Promise<SendResult> {
         method: 'POST',
         headers: { authorization: `Bearer ${env.RESEND_API_KEY}`, 'content-type': 'application/json' },
         body: JSON.stringify({
-          from: env.MAIL_FROM,
+          from: `${fromName} <${s.senderEmail}>`,
           to: [mail.to],
           subject,
           text: mail.text,

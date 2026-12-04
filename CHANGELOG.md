@@ -21,6 +21,17 @@ Each release is also named after a place in Kenya, in alphabetical order (see [d
   - Changing or resetting a password signs that account out everywhere.
   - Replies, notes and history are signed with the account's name.
   - The first admin is created on a one-time setup screen with the `SETUP_KEY` secret.
+- Portal Settings page for admins:
+  - Change the sender name and address, who gets alerts (per form) and the daily digest.
+  - Set the reply-time target and the reply time promised to senders.
+  - Edit the wording of the confirmation emails, with a live preview and a test email, and the signature.
+  - Edit the reply templates.
+  - No redeploy needed.
+- The portal Overview has a new look:
+  - A light canvas with a large headline figure, compared with the previous period (7, 30 or 90 days).
+  - Highlight tiles: most replies, waiting longest, needs reply, first reply and win rate.
+  - Where submissions came from, what people ask about, pipeline bars, submissions per day or week, and a team table with replies, first-reply time and wins.
+- Planned features are shown in the portal: a "Coming next" card on the Overview, a Coming next page (Next / Planned / Exploring), and "Soon" entries in the menu for job postings, the insights editor and funnel analytics.
 - The privacy policy says that CVs sent through the form are stored in the private portal.
 - Phone and tablet menu: a drawer slides in from the left over a dimmed page, with the pages, Contact Us and Request a Consultation, and the phone number and email. The X, a tap outside, Escape or any link closes it. Keyboard focus moves into the drawer and stays there until it closes, and the page behind does not scroll.
 - The two home page hero buttons stay side by side at every width. On phones and small laptops they read "Discuss Your Needs" and "Our Solutions".
