@@ -117,6 +117,8 @@ async function publicCv(req: Request, env: Env, ctx: ExecutionContext) {
   const g = await gate(req, env, 'cv')
   if (g instanceof Response) return g
   const cors = g
+  const files = env.FILES
+  if (!files) return fail('CV uploads are not available yet. Please email your CV to us instead.', 503, cors)
   if (Number(req.headers.get('content-length') ?? 0) > CV_MAX + 64 * 1024) return fail('The CV file is too large. The limit is 5 MB.', 413, cors)
 
   const data = await req.formData().catch(() => null)
@@ -141,7 +143,7 @@ async function publicCv(req: Request, env: Env, ctx: ExecutionContext) {
 
   const key = `cv/${new Date().toISOString().slice(0, 7)}/${randomHex(16)}.${ext}`
   const fileName = (file.name.replace(/[^\w.\- ()]+/g, '_').slice(-120)) || `cv.${ext}`
-  await env.FILES.put(key, file.stream(), { httpMetadata: { contentType: kind.mime }, customMetadata: { name: fileName } })
+  await files.put(key,file.stream(), { httpMetadata: { contentType: kind.mime }, customMetadata: { name: fileName } })
 
   const details: Record<string, string> = Object.fromEntries(([
     ['Location', text('location', 120)],
@@ -223,6 +225,7 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
 
 async function downloadCv(env: Env, e: EnquiryRow, author: string) {
   if (!e.cv_key) return fail('This submission has no CV file.', 404)
+  if (!env.FILES) return fail('CV file storage is not set up yet.', 503)
   const obj = await env.FILES.get(e.cv_key)
   if (!obj) return fail('The CV file could not be found.', 404)
   await logEvent(env, e.id, 'CV downloaded', author)
@@ -567,7 +570,7 @@ async function systemInfo(env: Env) {
 async function applyRetention(env: Env) {
   const s = await settings(env)
   const monthsAgo = (m: number) => new Date(Date.now() - m * 30.44 * 86400000).toISOString()
-  if (s.cvMonths > 0) {
+  if (s.cvMonths > 0 && env.FILES) {
     const old = await env.DB.prepare('SELECT id, cv_key FROM enquiries WHERE cv_key IS NOT NULL AND created_at < ? LIMIT 200').bind(monthsAgo(s.cvMonths)).all<{ id: number; cv_key: string }>()
     for (const r of old.results) {
       await env.FILES.delete(r.cv_key)
@@ -578,7 +581,7 @@ async function applyRetention(env: Env) {
   if (s.retentionMonths > 0) {
     const old = await env.DB.prepare(`SELECT id, cv_key FROM enquiries WHERE status IN ('won','lost','closed') AND updated_at < ? LIMIT 200`).bind(monthsAgo(s.retentionMonths)).all<{ id: number; cv_key: string | null }>()
     for (const r of old.results) {
-      if (r.cv_key) await env.FILES.delete(r.cv_key)
+      if (r.cv_key) await env.FILES?.delete(r.cv_key)
       await env.DB.batch([
         env.DB.prepare('DELETE FROM messages WHERE enquiry_id = ?').bind(r.id),
         env.DB.prepare('DELETE FROM enquiries WHERE id = ?').bind(r.id),

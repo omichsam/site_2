@@ -18,14 +18,15 @@ run_worker_first = ["/api/*"]
 [[d1_databases]]
 binding = "DB"
 database_name = "avenyra-crm"
-# Replace with the id printed by `npx wrangler d1 create avenyra-crm`.
-database_id = "00000000-0000-0000-0000-000000000000"
+database_id = "9277e3ec-4da6-4288-b7ff-ab180018a19b"
 migrations_dir = "migrations"
 
-[[r2_buckets]]
-# Uploaded CVs from the Careers page. Create with `npx wrangler r2 bucket create avenyra-crm-files`.
-binding = "FILES"
-bucket_name = "avenyra-crm-files"
+# Uploaded CVs from the Careers page. Switched off until R2 is enabled on the account:
+# then run `npx wrangler r2 bucket create avenyra-crm-files` and remove the # from the three lines below.
+# Without it the portal works, but the CV form answers "not available yet".
+# [[r2_buckets]]
+# binding = "FILES"
+# bucket_name = "avenyra-crm-files"
 
 [triggers]
 # 05:00 UTC = 08:00 in Nairobi, every day.
@@ -35,7 +36,7 @@ crons = ["0 5 * * *"]
 # Where the website lives (allowed to post the Contact form). Comma-separate several.
 SITE_ORIGIN = "https://avenyraglobal.com,https://www.avenyraglobal.com,https://omichsam.github.io"
 # Public address of this dashboard, used in links inside emails.
-CRM_URL = "https://crm.avenyraglobal.com"
+CRM_URL = "https://avenyra-crm.avenyra-crm.workers.dev"
 # Sender shown on every email. The domain must be verified with the mail provider.
 MAIL_FROM = "Avenyra Global <hello@avenyraglobal.com>"
 # Replies go to reply+<token>@REPLY_DOMAIN and come back into the CRM thread.
@@ -45,7 +46,7 @@ REPLY_DOMAIN = "reply.avenyraglobal.com"
 TEAM_EMAIL = "info@avenyraglobal.com"
 # "resend" or "brevo" in production; "log" only records emails in the CRM (local testing).
 # Settings → Email in the portal overrides this (and can use your own mailbox over SMTP).
-MAIL_PROVIDER = "resend"
+MAIL_PROVIDER = "log"
 # Secrets (set with `npx wrangler secret put NAME`, never in this file):
 #   SETUP_KEY        one-time key for creating the first admin account
 #   SETTINGS_KEY     encrypts email keys and passwords saved on Settings → Email

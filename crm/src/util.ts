@@ -1,8 +1,8 @@
 export interface Env {
   DB: D1Database
   ASSETS: Fetcher
-  /** R2 bucket for uploaded CVs. */
-  FILES: R2Bucket
+  /** R2 bucket for uploaded CVs. Until it is bound, the CV form is switched off. */
+  FILES?: R2Bucket
   SITE_ORIGIN: string
   CRM_URL: string
   MAIL_FROM: string
