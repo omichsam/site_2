@@ -8907,9 +8907,9 @@ function clientPortalPanel(companyId, company) {
     let d
     try { d = await call(`/api/clients/company/${companyId}`) } catch (x) { box.remove(); return }
     const manage = d.canManage
-    const name = h('input', { type: 'text', maxlength: 120, placeholder: 'Full name', 'aria-label': 'Name' })
-    const email = h('input', { type: 'email', maxlength: 254, placeholder: 'name@company.com', 'aria-label': 'Email address' })
-    const role = h('input', { type: 'text', maxlength: 80, placeholder: 'Job title (optional)', 'aria-label': 'Job title' })
+    const name = h('input', { type: 'text', maxlength: 120, placeholder: 'e.g. Jane Wanjiku' })
+    const email = h('input', { type: 'email', maxlength: 254, placeholder: 'name@company.com' })
+    const role = h('input', { type: 'text', maxlength: 80, placeholder: 'Optional' })
     const invite = h('button', { class: 'btn btn-primary btn-small', type: 'button', text: 'Invite' })
     invite.addEventListener('click', async () => {
       invite.disabled = true
@@ -8929,15 +8929,23 @@ function clientPortalPanel(companyId, company) {
           if (!confirm(`Remove ${u.name || u.email}'s access to the client portal?`)) return
           try { await call(`/api/clients/users/${u.id}`, { method: 'DELETE' }); toast('Access removed'); draw() } catch (x) { toast(x.message, true) }
         } })) : null)
+    const cpField = (lbl, input) => h('label', { class: 'cp-field' }, h('span', { text: lbl }), input)
     fill(box,
-      h('div', { class: 'panel-h' }, h('h3', { text: 'Client portal' }), h('a', { class: 'link-btn', href: d.portal, target: '_blank', rel: 'noopener', text: 'Open ↗' })),
-      h('div', { class: 'pad stack-sm' },
-        h('p', { class: 'fine', text: `People at ${company.name} sign in with their email (a code each time) to follow their vacancies, review the candidates you share and give feedback. They only see what you share.` }),
-        d.users.length ? h('ul', { class: 'todo' }, ...d.users.map(userRow)) : h('p', { class: 'muted', text: 'No one has access yet.' }),
-        manage ? h('div', { class: 'cp-invite' }, name, email, role, invite) : null,
-        h('div', {}, h('span', { class: 'fine', text: 'Vacancies for this client' }),
-          d.jobs.length ? h('ul', { class: 'plain-list' }, ...d.jobs.map((j) => h('li', {}, h('a', { href: `#/jobs/${j.id}`, text: `${j.title}${j.ref ? ` (${j.ref})` : ''}` }), h('span', { class: 'fine', text: ` · ${j.status} · ${j.shared} shared` }))))
-            : h('p', { class: 'fine', text: 'None yet. Choose this company as the client on a vacancy (Publish step → Client company).' }))))
+      h('div', { class: 'panel-h' }, h('h3', { text: 'Client portal' }),
+        h('a', { class: 'btn btn-quiet btn-small', href: d.portal, target: '_blank', rel: 'noopener' }, 'Open the portal', h('span', { 'aria-hidden': 'true', text: ' ↗' }))),
+      h('div', { class: 'pad cp-body' },
+        h('p', { class: 'fine cp-intro', text: `People at ${company.name} sign in with their email (a code each time) to follow their vacancies, review the candidates you share and give feedback. They only see what you share.` }),
+        h('div', { class: 'cp-sect' },
+          h('h4', { text: `Who has access${d.users.length ? ` (${d.users.length})` : ''}` }),
+          d.users.length ? h('ul', { class: 'todo' }, ...d.users.map(userRow)) : h('p', { class: 'cp-empty', text: manage ? 'No one has access yet. Invite someone below.' : 'No one has access yet.' })),
+        manage ? h('div', { class: 'cp-sect' },
+          h('h4', { text: 'Invite someone' }),
+          h('div', { class: 'cp-invite' }, cpField('Full name', name), cpField('Email', email), cpField('Job title', role), invite),
+          h('p', { class: 'fine', text: 'They get an email with a link to sign in.' })) : null,
+        h('div', { class: 'cp-sect' },
+          h('h4', { text: 'Vacancies for this client' }),
+          d.jobs.length ? h('ul', { class: 'cp-jobs' }, ...d.jobs.map((j) => h('li', {}, h('a', { href: `#/jobs/${j.id}`, text: `${j.title}${j.ref ? ` (${j.ref})` : ''}` }), h('span', { class: 'fine', text: `${JOB_STATUS[j.status] || j.status} · ${j.shared} shared` }))))
+            : h('p', { class: 'cp-empty', text: 'None yet. To link one, choose this company as the client when publishing a vacancy (Publish step → Client company).' }))))
   }
   draw()
   return box
