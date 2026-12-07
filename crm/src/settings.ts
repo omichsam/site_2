@@ -250,6 +250,8 @@ export interface NavConfig {
   groupOrder: string[]
   /** Up to four sections for the bar at the bottom of a phone screen. */
   phone: string[]
+  /** Set when the open-groups choice changes: every device forgets its own open and closed groups once. */
+  groupsReset?: string
 }
 export const NAV_DEFAULTS: NavConfig = { design: 'classic', style: 'light', width: 'normal', icons: true, counts: true, heads: true, foldable: true, startMini: false, roadmap: true, items: {}, groups: {}, order: [], groupOrder: [], phone: [] }
 
@@ -282,6 +284,7 @@ function cleanNav(raw: unknown): NavConfig {
     foldable: bool(x.foldable, true), startMini: bool(x.startMini, false), roadmap: bool(x.roadmap, true),
     items: entries(x.items), groups: entries(x.groups),
     order: keys(x.order, 120), groupOrder: keys(x.groupOrder, 30), phone: keys(x.phone, 4),
+    ...(clean(x.groupsReset, 40) ? { groupsReset: clean(x.groupsReset, 40) } : {}),
   }
 }
 /** Settings → Workflow → Forms: what the website may send. */

@@ -223,6 +223,8 @@ function navArrange(model, cfg, keepHidden = false) {
   return order.map((x) => x[0]).filter((g) => keepHidden || !(cfg.groups[g[0]]?.hidden && g[0] !== 'home'))
 }
 function navGroups(item = navItem, cfg = navCfg()) {
+  // The admin changed which groups start open: forget this device's own choices once, so the new setting shows.
+  if (cfg.groupsReset && localStorage.getItem('crm-nav-groups-at') !== cfg.groupsReset) { localStorage.removeItem(NAV_KEY); localStorage.setItem('crm-nav-groups-at', cfg.groupsReset) }
   const saved = navSaved()
   const mode = general().navGroups
   return navArrange(navModel(item), cfg).map(([key, label, items]) => {
@@ -1795,9 +1797,9 @@ function navSettingsPanels(g, touch, panel) {
   const behaviour = panel('Behaviour', null,
     h('div', { class: 'pad stack' },
       h('div', { class: 'grid-form' },
-        fieldBox('When someone signs in, groups are', h('select', { onchange: (e) => { g.navGroups = e.target.value; touch(); preview() } },
+        fieldBox('When someone signs in, groups are', h('select', { onchange: (e) => { g.navGroups = e.target.value; n.groupsReset = new Date().toISOString(); touch(); preview() } },
           ...options([['open', 'All open'], ['current', 'Closed, except the one you are in'], ['closed', 'All closed']], g.navGroups || 'open')),
-          'Once someone opens or closes a group, the menu remembers it on their device.'),
+          'Applies to everyone when you save. After that, the menu remembers the groups each person opens or closes.'),
         h('div', {})),
       h('div', {},
         switchRow('People can fold groups', 'Click a heading to open or close its group.', n.foldable, (v) => set('foldable', v)),
