@@ -57,7 +57,9 @@ export const defaultSettings = {
       { label: 'About Us', href: '/about', visible: true },
       { label: 'Our Services', href: '/services', visible: true },
       { label: 'Industries', href: '/industries', visible: true },
-      { label: 'Careers', href: '/careers', visible: true },
+      { label: 'Jobs', href: '/jobs', visible: true },
+      { label: 'Talent Pool', href: '/talent-pool', visible: true },
+      { label: 'Careers', href: '/careers', visible: false },
       { label: 'Insights', href: '/insights', visible: true },
       { label: 'Contact Us', href: '/contact', visible: true },
     ] as NavItem[],
@@ -79,6 +81,8 @@ export const defaultSettings = {
       { label: 'About Us', href: '/about', visible: true },
       { label: 'Industries', href: '/industries', visible: true },
       { label: 'Careers', href: '/careers', visible: true },
+      { label: 'Jobs', href: '/jobs', visible: true },
+      { label: 'Talent Pool', href: '/talent-pool', visible: true },
       { label: 'Insights', href: '/insights', visible: true },
       { label: 'Contact Us', href: '/contact', visible: true },
     ] as NavItem[],
@@ -128,7 +132,9 @@ export const visible = (items: NavItem[]) => items.filter((i) => i.visible !== f
 
 /** Whether a site path belongs to a section that has been switched off. */
 export function pageEnabled(path: string) {
-  const section = path.split(/[/?#]/)[1] as keyof SiteSettings['pages']
+  const first = path.split(/[/?#]/)[1]
+  // Jobs and the talent pool belong to the Careers section.
+  const section = (first === 'jobs' || first === 'talent-pool' ? 'careers' : first) as keyof SiteSettings['pages']
   return settings.pages[section] !== false
 }
 

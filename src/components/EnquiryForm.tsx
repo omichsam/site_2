@@ -61,8 +61,12 @@ const EXTRA_FIELDS: Field[] = [
   { label: 'Notice period', name: 'notice' },
 ]
 
-export default function EnquiryForm({ kind = 'enquiry', defaultType, defaultSolution, jobs = [], jobSlug = '', onJobChange, applyForm = null }: {
+export default function EnquiryForm({ kind = 'enquiry', defaultType, defaultSolution, jobs = [], jobSlug = '', onJobChange, applyForm = null, stepped = false, poolDefault = false }: {
   kind?: 'enquiry' | 'cv'; defaultType?: string; defaultSolution?: string
+  /** Show the form one short step at a time (details → experience → CV and send), with a progress bar. */
+  stepped?: boolean
+  /** CV form: tick "keep my CV for future vacancies" from the start (the talent pool page). */
+  poolDefault?: boolean
   /** CV form: open jobs from the portal, the one chosen, and a callback when it changes. */
   jobs?: LiveJob[]; jobSlug?: string; onJobChange?: (slug: string) => void
   /** CV form: what the portal asks for a general CV (a chosen job brings its own). */
@@ -121,6 +125,24 @@ export default function EnquiryForm({ kind = 'enquiry', defaultType, defaultSolu
   const isCv = kind === 'cv'
   const formRef = useRef<HTMLFormElement>(null)
   const started = useRef(false)
+
+  // Stepped mode: every field stays in the one form (so it all sends together);
+  // only the current step shows, and Next checks that step's fields first.
+  const STEPS = ['Your details', kind === 'cv' ? 'Your experience' : 'The requirement', kind === 'cv' ? 'CV and send' : 'Send']
+  const [step, setStep] = useState(0)
+  const stepRefs = useRef<(HTMLDivElement | null)[]>([])
+  const shown = (i: number) => !stepped || step === i
+  const goTo = (next: number) => {
+    if (next > step) {
+      const controls = stepRefs.current[step]?.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>('input, select, textarea') ?? []
+      for (const control of controls) if (!control.reportValidity()) return
+    }
+    setStep(next)
+    requestAnimationFrame(() => {
+      formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+      stepRefs.current[next]?.querySelector<HTMLElement>('input, select, textarea')?.focus({ preventScroll: true })
+    })
+  }
 
   // Funnel counts (portal only): the form came into view, and someone started filling it in.
   useEffect(() => {
@@ -198,6 +220,7 @@ export default function EnquiryForm({ kind = 'enquiry', defaultType, defaultSolu
       trackForm(kind, 'submit')
       form.reset()
       setPicked({})
+      setStep(0)
     } catch (err) {
       setSent({ state: 'error', message: err instanceof Error ? err.message : 'Your details could not be sent.', mailto: link })
     }
@@ -227,7 +250,20 @@ export default function EnquiryForm({ kind = 'enquiry', defaultType, defaultSolu
           <a href={mailto}>Open the email draft again</a>
         </div>
       )}
-      <div className={styles.formGrid}>
+      {stepped && (
+        <div className={styles.formSteps}>
+          <div className={styles.formStepsBar} aria-hidden="true"><span style={{ width: `${((step + 1) / STEPS.length) * 100}%` }} /></div>
+          <ol>
+            {STEPS.map((label, i) => (
+              <li key={label} aria-current={i === step ? 'step' : undefined} data-done={i < step || undefined}>
+                <span>{i < step ? '✓' : i + 1}</span>{label}
+              </li>
+            ))}
+          </ol>
+        </div>
+      )}
+      {/* Step 1: who they are (and the job, when there is a choice). */}
+      <div ref={(el) => { stepRefs.current[0] = el }} className={styles.formGrid} hidden={!shown(0)}>
         {useCrm && isCv && jobs.length > 0 && (
           <label className={`${styles.formField} ${styles.formFieldWide}`}>
             <span>Applying for</span>
@@ -237,43 +273,68 @@ export default function EnquiryForm({ kind = 'enquiry', defaultType, defaultSolu
             </select>
           </label>
         )}
-        {groupedFields().map((group) => group.fields.length > 0 && (
+        {groupedFields().slice(0, stepped ? 1 : 3).map((group) => group.fields.length > 0 && (
           <div key={group.title || 'note'} className={styles.formGroup} role="group" aria-label={group.title || undefined}>
-            {group.title && <p className={styles.formLegend}>{group.title}</p>}
+            {group.title && !stepped && <p className={styles.formLegend}>{group.title}</p>}
             {group.fields.map(renderField)}
           </div>
         ))}
-        {shownQuestions.map((q) => <Question key={`${jobSlug}-${q.id}`} q={q} onPick={(v) => setPicked((p) => ({ ...p, [q.id]: v }))} />)}
-        {useCrm && isCv && (
-          <label className={`${styles.formField} ${styles.formFieldWide}`}>
-            <span>Your CV (PDF or Word, up to 5 MB){cvRequired ? ' *' : ' (optional)'}</span>
-            <input name="cv" type="file" required={cvRequired} accept=".pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document" />
+      </div>
+      {/* Step 2 (stepped only): experience and the note. */}
+      {stepped && (
+        <div ref={(el) => { stepRefs.current[1] = el }} className={styles.formGrid} hidden={!shown(1)}>
+          {groupedFields().slice(1).map((group) => group.fields.length > 0 && (
+            <div key={group.title || 'note'} className={styles.formGroup} role="group" aria-label={group.title || undefined}>
+              {group.fields.map(renderField)}
+            </div>
+          ))}
+        </div>
+      )}
+      {/* Last step: screening questions, the CV, consent and send. */}
+      <div ref={(el) => { stepRefs.current[2] = el }} className={styles.formStepLast} hidden={!shown(2)}>
+        <div className={styles.formGrid}>
+          {shownQuestions.map((q) => <Question key={`${jobSlug}-${q.id}`} q={q} onPick={(v) => setPicked((p) => ({ ...p, [q.id]: v }))} />)}
+          {useCrm && isCv && (
+            <label className={`${styles.formField} ${styles.formFieldWide}`}>
+              <span>Your CV (PDF or Word, up to 5 MB){cvRequired ? ' *' : ' (optional)'}</span>
+              <input name="cv" type="file" required={cvRequired} accept=".pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document" />
+            </label>
+          )}
+        </div>
+        {useCrm && (
+          // Left empty by people; bots that fill every field are ignored.
+          <label className={styles.visuallyHidden} aria-hidden="true">
+            Leave this empty <input name="website" tabIndex={-1} autoComplete="off" />
           </label>
         )}
-      </div>
-      {useCrm && (
-        // Left empty by people; bots that fill every field are ignored.
-        <label className={styles.visuallyHidden} aria-hidden="true">
-          Leave this empty <input name="website" tabIndex={-1} autoComplete="off" />
-        </label>
-      )}
-      {useCrm && TURNSTILE_SITEKEY && <div className="cf-turnstile" data-sitekey={TURNSTILE_SITEKEY} />}
-      {useCrm && isCv && (
+        {useCrm && TURNSTILE_SITEKEY && <div className="cf-turnstile" data-sitekey={TURNSTILE_SITEKEY} />}
+        {useCrm && isCv && (
+          <label className={styles.consentField}>
+            <input type="checkbox" name="talentPool" value="true" defaultChecked={poolDefault} />
+            <span>Keep my CV and details for future vacancies too (optional). You can change this at any time from your application link.</span>
+          </label>
+        )}
         <label className={styles.consentField}>
-          <input type="checkbox" name="talentPool" value="true" />
-          <span>Keep my CV and details for future vacancies too (optional). You can change this at any time from your application link.</span>
+          <input type="checkbox" required />
+          <span>
+            I agree to Avenyra Global using these details to respond, as described in the{' '}
+            <Link to="/privacy">Privacy Policy</Link>.
+          </span>
         </label>
+      </div>
+      {stepped && step < STEPS.length - 1 ? (
+        <div className={styles.formStepNav}>
+          {step > 0 && <button type="button" className={`${styles.btn} ${styles.btnGhost}`} onClick={() => goTo(step - 1)}>Back</button>}
+          <button type="button" className={`${styles.btn} ${styles.btnPrimary}`} onClick={() => goTo(step + 1)}>Next: {STEPS[step + 1]}</button>
+        </div>
+      ) : (
+        <div className={styles.formStepNav}>
+          {stepped && <button type="button" className={`${styles.btn} ${styles.btnGhost}`} onClick={() => goTo(step - 1)}>Back</button>}
+          <button type="submit" className={`${styles.btn} ${styles.btnPrimary}`} disabled={sent.state === 'sending'}>
+            {useCrm ? (sent.state === 'sending' ? 'Sending…' : isCv ? 'Send CV' : 'Send enquiry') : config.button}
+          </button>
+        </div>
       )}
-      <label className={styles.consentField}>
-        <input type="checkbox" required />
-        <span>
-          I agree to Avenyra Global using these details to respond, as described in the{' '}
-          <Link to="/privacy">Privacy Policy</Link>.
-        </span>
-      </label>
-      <button type="submit" className={`${styles.btn} ${styles.btnPrimary}`} disabled={sent.state === 'sending'}>
-        {useCrm ? (sent.state === 'sending' ? 'Sending…' : isCv ? 'Send CV' : 'Send enquiry') : config.button}
-      </button>
       <p className={styles.formFootnote}>
         {useCrm
           ? `Your ${isCv ? 'CV' : 'enquiry'} goes straight to our ${isCv ? 'recruitment ' : ''}team. You will receive a confirmation email with your reference.`

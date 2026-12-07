@@ -18,6 +18,7 @@
   --maxw: 1180px;
   --display: 'Plus Jakarta Sans Variable', 'Plus Jakarta Sans', 'Inter Variable', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; /* headings */
   --brand: 'Plus Jakarta Sans Variable', 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif; /* wordmark */
+  --serif: 'Playfair Display Variable', 'Playfair Display', Georgia, 'Times New Roman', serif; /* h1/h2, matching the logo's wordmark */
   --sans: 'Inter Variable', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   --label: 'Plus Jakarta Sans Variable', 'Plus Jakarta Sans', 'Inter Variable', -apple-system, BlinkMacSystemFont, sans-serif; /* uppercase eyebrows & tags */
 
@@ -56,6 +57,13 @@
   margin: 0;
   color: var(--indigo);
   line-height: 1.15;
+}
+/* Page and section headings use the logo's serif; smaller headings stay in the sans. */
+.page h1, .page h2 {
+  font-family: var(--serif);
+  font-weight: 700;
+  letter-spacing: -.005em;
+  line-height: 1.12;
 }
 
 .eyebrow {
@@ -519,7 +527,7 @@
   box-shadow: inset 0 1px 0 rgba(255,255,255,.08), 0 30px 60px -30px rgba(0,0,0,.45);
 }
 .footCtaEyebrow { font-family: var(--label); font-weight: 600; font-size: 12px; letter-spacing: .16em; text-transform: uppercase; color: var(--orange); }
-.footCta h2 { margin: 8px 0 6px; font-family: var(--display); font-size: clamp(24px, 2.6vw, 32px); line-height: 1.2; color: var(--white); }
+.footCta h2 { margin: 8px 0 6px; font-family: var(--serif); font-size: clamp(24px, 2.6vw, 32px); line-height: 1.2; color: var(--white); }
 .footCta p { margin: 0; color: rgba(255,255,255,.7); font-size: 15px; }
 .footCtaActions { display: flex; flex-direction: column; align-items: flex-end; gap: 12px; flex-shrink: 0; }
 .footCtaMail { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; color: rgba(255,255,255,.75); transition: color .2s; }
@@ -1317,6 +1325,29 @@
 .formField textarea { resize: vertical; }
 .formField input:focus, .formField select:focus, .formField textarea:focus { outline: none; border-color: var(--periwinkle); box-shadow: 0 0 0 4px rgba(113, 73, 204, .12); }
 .form .btn { justify-self: start; }
+/* The last part of every form (questions, CV, consent); in stepped mode also step 3. */
+.formStepLast { display: grid; gap: 18px; }
+.formStepLast > .formGrid:empty { display: none; }
+.form [hidden] { display: none !important; }
+.formStepNav { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+/* Stepped forms (talent pool): progress bar and numbered steps. */
+.formSteps { display: grid; gap: 12px; }
+.formStepsBar { height: 4px; border-radius: 2px; background: rgba(39, 30, 96, .1); overflow: hidden; }
+.formStepsBar span { display: block; height: 100%; border-radius: 2px; background: var(--orange); transition: width .35s cubic-bezier(.2, .7, .2, 1); }
+.formSteps ol { display: flex; gap: 8px 18px; flex-wrap: wrap; margin: 0; padding: 0; list-style: none; }
+.formSteps li { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; color: var(--inkSoft); }
+.formSteps li span {
+  display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%;
+  border: 1px solid rgba(39, 30, 96, .2); font-size: 11.5px; font-weight: 700; color: var(--inkSoft); background: var(--white);
+}
+.formSteps li[aria-current="step"] { color: var(--indigo); }
+.formSteps li[aria-current="step"] span { border-color: var(--orange); background: var(--orange); color: var(--white); }
+.formSteps li[data-done] span { border-color: var(--indigo); background: var(--indigo); color: var(--white); }
+@media (max-width: 560px) {
+  /* Phones: only the current step's name shows beside the numbers. */
+  .formSteps li:not([aria-current="step"]) { font-size: 0; gap: 0; }
+  .formStepNav .btn { flex: 1; justify-content: center; }
+}
 .page .consentField a { color: var(--periwinkle); text-decoration: underline; text-underline-offset: 3px; }
 .formFootnote { margin: 0; }
 
@@ -1884,4 +1915,114 @@
 @media (max-width: 420px) {
   .portalGrid { margin: 0 -16px; padding: 4px 16px 10px; scroll-padding: 0 16px; }
   .portalGrid > * { flex-basis: 82%; }
+}
+
+/* ---------- Jobs board (/jobs) and talent pool (/talent-pool) ---------- */
+.jobsTools { display: grid; gap: 14px; margin-bottom: 18px; }
+.jobsSearch {
+  display: flex; align-items: center; gap: 10px; max-width: 560px; height: 48px; padding: 0 16px;
+  border: 1px solid rgba(39, 30, 96, .16); border-radius: 999px; background: var(--white); color: var(--inkSoft);
+  box-shadow: 0 1px 2px rgba(39, 30, 96, .05); transition: border-color .2s ease, box-shadow .2s ease;
+}
+.jobsSearch:focus-within { border-color: var(--periwinkle); box-shadow: 0 0 0 4px rgba(113, 73, 204, .14); }
+.jobsSearch input { flex: 1; min-width: 0; height: 100%; border: 0; outline: none; background: none; font-size: 15px; color: var(--ink); }
+.page .jobsSearch input:focus-visible { outline: none; }
+.jobsChips { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
+.jobsChips::-webkit-scrollbar { display: none; }
+.jobsChips button {
+  flex: none; padding: 8px 14px; border: 1px solid rgba(39, 30, 96, .16); border-radius: 999px; background: var(--white);
+  font: inherit; font-size: 13.5px; font-weight: 600; color: var(--indigo); cursor: pointer; transition: background-color .2s ease, border-color .2s ease, color .2s ease;
+}
+.jobsChips button:hover { border-color: var(--indigo); }
+.jobsChips button[aria-pressed="true"] { background: var(--indigo); border-color: var(--indigo); color: var(--white); }
+.jobsCount { margin: 0 0 14px; font-size: 13.5px; color: var(--inkSoft); }
+.jobsGrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.jobsCard { min-width: 0; }
+.page .jobsCard > a {
+  display: flex; flex-direction: column; gap: 10px; height: 100%; padding: 22px;
+  border: 1px solid rgba(39, 30, 96, .1); border-radius: 16px; background: var(--white); color: var(--ink);
+  box-shadow: 0 14px 36px -30px rgba(39, 30, 96, .45); transition: transform .25s ease, box-shadow .25s ease, border-color .25s ease;
+}
+.page .jobsCard > a:hover { transform: translateY(-2px); border-color: rgba(113, 73, 204, .35); box-shadow: 0 22px 44px -28px rgba(39, 30, 96, .5); }
+.jobsCard h2 { margin: 0; font-size: 18px; line-height: 1.3; color: var(--indigo); }
+.jobsCard p { margin: 0; flex: 1; font-size: 14px; line-height: 1.55; color: var(--inkSoft); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.jobsCardFoot { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding-top: 12px; border-top: 1px solid var(--line); }
+.jobsCardFoot small { font-size: 12.5px; color: var(--inkSoft); }
+.jobsCardFoot b { display: inline-flex; align-items: center; gap: 6px; font-size: 13.5px; color: var(--orangeText); }
+.jobsCard a:hover .jobsCardFoot svg { transform: translateX(3px); }
+.jobsCardFoot svg { transition: transform .2s ease; }
+
+.poolBand {
+  display: flex; align-items: center; justify-content: space-between; gap: 18px 28px; flex-wrap: wrap;
+  margin-top: 36px; padding: 26px 28px; border-radius: 18px; background: linear-gradient(135deg, var(--indigo), var(--nightPurple)); color: rgba(255, 255, 255, .82);
+}
+.page .poolBand h2 { margin: 0 0 4px; font-size: 21px; color: var(--white); }
+.poolBand p { margin: 0; font-size: 14.5px; }
+
+/* One role */
+.jobView { padding-top: 36px; }
+.jobViewBack { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 22px; font-size: 13px; color: var(--inkSoft); }
+.page .jobViewBack a { color: var(--inkSoft); }
+.page .jobViewBack a:hover { color: var(--indigo); }
+.jobViewBack [aria-current] { color: var(--indigo); font-weight: 600; }
+.jobViewGrid { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 40px; align-items: start; }
+.page .jobViewMain h1 { margin: 8px 0 12px; font-size: clamp(28px, 3.4vw, 40px); line-height: 1.15; }
+.jobViewLede { margin: 0 0 16px; font-size: 17px; line-height: 1.6; color: var(--inkSoft); }
+.jobViewBlock { margin-top: 30px; }
+.page .jobViewBlock h2 { margin: 0 0 12px; font-size: 19px; }
+.jobViewBlock p { margin: 0 0 12px; line-height: 1.7; color: var(--ink); }
+.jobViewList { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.jobViewList li { display: flex; gap: 10px; align-items: flex-start; line-height: 1.6; color: var(--ink); }
+.jobViewList svg { flex: none; margin-top: 5px; color: var(--orange); }
+.jobViewSide { position: sticky; top: 100px; display: grid; gap: 14px; }
+.jobApplyCard { display: grid; gap: 12px; padding: 22px; border: 1px solid rgba(39, 30, 96, .1); border-radius: 18px; background: var(--white); box-shadow: 0 20px 50px -38px rgba(39, 30, 96, .5); }
+.page .jobApplyCard .btn { justify-content: center; width: 100%; border-radius: 999px; }
+.jobApplyNote { margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--inkSoft); text-align: center; }
+.jobFactsList { display: grid; margin: 4px 0 0; border-top: 1px solid var(--line); }
+.jobFactsList > div { display: flex; justify-content: space-between; gap: 12px; padding: 9px 0; border-bottom: 1px solid var(--line); font-size: 13.5px; }
+.jobFactsList dt { color: var(--inkSoft); }
+.jobFactsList dd { margin: 0; font-weight: 600; color: var(--indigo); text-align: right; }
+.jobShare { justify-self: center; padding: 4px 8px; border: 0; background: none; font: inherit; font-size: 13px; font-weight: 600; color: var(--periwinkle); cursor: pointer; }
+.page .jobPoolLink { display: grid; gap: 4px; padding: 16px 18px; border: 1px dashed rgba(39, 30, 96, .22); border-radius: 14px; color: var(--indigo); }
+.jobPoolLink b { font-size: 14.5px; }
+.jobPoolLink span { display: inline-flex; align-items: center; gap: 6px; font-size: 13.5px; font-weight: 600; color: var(--orangeText); }
+.jobApplyBar { display: none; }
+
+/* Talent pool */
+.poolPage { padding-top: 36px; background: linear-gradient(180deg, var(--cream), var(--offwhite) 70%); }
+.poolGrid { display: grid; grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr); gap: 48px; align-items: start; }
+.poolIntro { position: sticky; top: 110px; }
+.page .poolIntro h1 { margin: 10px 0 14px; font-size: clamp(30px, 3.6vw, 44px); line-height: 1.12; }
+.poolLede { margin: 0 0 22px; font-size: 16.5px; line-height: 1.65; color: var(--inkSoft); }
+.page .poolBenefits { display: grid; gap: 14px; margin: 0 0 28px; padding: 0; list-style: none; }
+.poolBenefits li { display: flex; gap: 12px; align-items: flex-start; }
+.poolBenefits li > span:first-child { display: inline-grid; place-items: center; flex: none; width: 26px; height: 26px; border-radius: 50%; background: var(--orange); color: var(--white); }
+.poolBenefits li > span:last-child { display: grid; gap: 2px; font-size: 14px; line-height: 1.5; color: var(--inkSoft); }
+.poolBenefits b { font-size: 15px; color: var(--indigo); }
+.poolFormCard { padding: 28px; }
+
+@media (max-width: 980px) {
+  .jobsGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .jobViewGrid, .poolGrid { grid-template-columns: minmax(0, 1fr); gap: 28px; }
+  .jobViewSide, .poolIntro { position: static; }
+}
+@media (max-width: 720px) {
+  .jobsGrid { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .page .jobsCard > a { padding: 18px; }
+  .poolBand { padding: 22px 20px; }
+  .poolBand .btn { width: 100%; justify-content: center; }
+  .jobView { padding-top: 24px; padding-bottom: 96px; }
+  .jobViewLede { font-size: 15.5px; }
+  /* The Apply card's button is replaced by the bar fixed to the bottom of the screen. */
+  .page .jobApplyCard > .btn { display: none; }
+  .jobApplyBar {
+    display: block; position: fixed; left: 0; right: 0; bottom: 0; z-index: 40;
+    padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); background: rgba(255, 255, 255, .96);
+    border-top: 1px solid rgba(39, 30, 96, .1); box-shadow: 0 -10px 30px -20px rgba(29, 22, 80, .35);
+    backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+  }
+  .page .jobApplyBar .btn { width: 100%; justify-content: center; border-radius: 999px; }
+  .poolPage { padding-top: 24px; }
+  .page .poolBenefits { gap: 10px; }
+  .poolFormCard { padding: 20px 16px; }
 }

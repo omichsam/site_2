@@ -8,6 +8,8 @@ import { ROUTER_BASENAME } from './lib/asset.ts'
 // headings, the wordmark and labels; Inter for reading text.
 import '@fontsource-variable/inter/wght.css'
 import '@fontsource-variable/plus-jakarta-sans/wght.css'
+// Playfair Display: page and section headings, matching the serif of the Avenyra wordmark.
+import '@fontsource-variable/playfair-display/wght.css'
 import './index.css'
 
 const app = (

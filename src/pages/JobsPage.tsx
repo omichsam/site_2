@@ -1,0 +1,239 @@
+import { useEffect, useMemo, useState } from 'react'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
+import styles from '../styles/site.module.css'
+import Layout from '../components/Layout'
+import Reveal from '../components/Reveal'
+import PageHero from '../components/PageHero'
+import { ArrowRightIcon, CheckIcon, PinIcon, TeamIcon } from '../components/icons'
+import { CONTACT } from '../content/company'
+import { jobs as builtInJobs } from '../content/jobs'
+import { CRM_API, useLiveCareers, type LiveJob } from '../lib/portal'
+import { longDate } from '../lib/format'
+import { copy } from '../content/copy'
+
+const c = copy.jobs
+
+/** Where Apply goes: the job's application in the applicant portal, or an email without the portal. */
+export const applyHref = (job: LiveJob) =>
+  CRM_API
+    ? `${CRM_API}/account#apply=${encodeURIComponent(job.slug)}`
+    : `mailto:${CONTACT.email}?subject=${encodeURIComponent(`Application: ${job.title}`)}&body=${encodeURIComponent('Please attach your CV (PDF or DOCX) before sending.')}`
+
+// Jobs: every open vacancy, with search and a field filter. Opening one shows
+// its full details on this page (/jobs?role=<slug>), so roles published in the
+// portal after the last build still have a working, shareable link.
+export default function JobsPage() {
+  const careers = useLiveCareers()
+  const jobs: LiveJob[] = careers?.jobs ?? builtInJobs
+  const loading = !!CRM_API && careers === null
+  const { search } = useLocation()
+  const navigate = useNavigate()
+  // Read ?role= after the first render, so the prerendered list hydrates cleanly.
+  const [role, setRole] = useState('')
+  useEffect(() => { setRole(new URLSearchParams(search).get('role') ?? '') }, [search])
+
+  const open = (slug: string) => { navigate(`/jobs?role=${encodeURIComponent(slug)}`); window.scrollTo({ top: 0 }) }
+
+  if (role) {
+    const job = jobs.find((j) => j.slug === role)
+    return (
+      <Layout>
+        {job ? <JobView job={job} /> : (
+          <section className={styles.section}>
+            <div className={`${styles.wrap} ${styles.legal}`}>
+              <div className={styles.eyebrow}>Jobs</div>
+              <h1>{loading ? 'Loading the role…' : 'This role is no longer open.'}</h1>
+              {!loading && <p>It may have been filled or closed. Have a look at the roles open now, or join the talent pool.</p>}
+              {!loading && (
+                <div className={styles.jobEmptyActions}>
+                  <Link to="/jobs" className={`${styles.btn} ${styles.btnPrimary}`}>See open roles</Link>
+                  <Link to="/talent-pool" className={styles.workforceLink}>{c.poolButton} <ArrowRightIcon /></Link>
+                </div>
+              )}
+            </div>
+          </section>
+        )}
+      </Layout>
+    )
+  }
+
+  return (
+    <Layout>
+      <PageHero
+        crumbs={[{ label: 'Jobs' }]}
+        eyebrow={c.hero.eyebrow}
+        title={c.hero.title}
+        lede={c.hero.lede}
+        image={c.hero.image}
+        imageAlt={c.hero.imageAlt}
+        badge={{ icon: <TeamIcon />, title: c.hero.badgeTitle, detail: c.hero.badgeDetail }}
+        hidePhotoOnPhone
+      />
+      <JobBoard jobs={jobs} loading={loading} onOpen={open} />
+    </Layout>
+  )
+}
+
+function JobBoard({ jobs, loading, onOpen }: { jobs: LiveJob[]; loading: boolean; onOpen: (slug: string) => void }) {
+  const [query, setQuery] = useState('')
+  const [field, setField] = useState('')
+  const fields = useMemo(() => [...new Set(jobs.map((j) => j.field).filter(Boolean))].sort(), [jobs])
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean)
+  const shown = jobs.filter((j) => (!field || j.field === field)
+    && words.every((w) => [j.title, j.field, j.location, j.summary, j.employmentType, j.workMode ?? ''].join(' ').toLowerCase().includes(w)))
+
+  return (
+    <section className={styles.section}>
+      <div className={styles.wrap}>
+        {jobs.length > 0 && (
+          <div className={styles.jobsTools}>
+            <label className={styles.jobsSearch}>
+              <span className={styles.visuallyHidden}>{c.searchLabel}</span>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5" /><path d="m20 20-4.2-4.2" /></svg>
+              <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder={c.searchPlaceholder} />
+            </label>
+            {fields.length > 1 && (
+              <div className={styles.jobsChips} role="group" aria-label="Filter by field">
+                {['', ...fields].map((f) => (
+                  <button key={f || 'all'} type="button" aria-pressed={field === f} onClick={() => setField(f)}>{f || c.allFields}</button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {jobs.length > 0 && (
+          <p className={styles.jobsCount} aria-live="polite">
+            {shown.length} {shown.length === 1 ? 'role' : 'roles'}{field || words.length ? ' match' : ' open'}
+          </p>
+        )}
+
+        {shown.length > 0 ? (
+          <div className={styles.jobsGrid}>
+            {shown.map((job, i) => (
+              <Reveal key={job.slug} delay={(i % 3) * 70} className={styles.jobsCard}>
+                <a href={`/jobs?role=${encodeURIComponent(job.slug)}`} onClick={(e) => { e.preventDefault(); onOpen(job.slug) }}>
+                  <span className={styles.jobField}>{job.field}</span>
+                  <h2>{job.title}</h2>
+                  <p>{job.summary}</p>
+                  <span className={styles.jobMeta}>
+                    <span><PinIcon size={14} /> {job.location}</span>
+                    <span>{job.employmentType}</span>
+                    {job.workMode && <span>{job.workMode}</span>}
+                  </span>
+                  <span className={styles.jobsCardFoot}>
+                    <small>{job.closingDate ? `Closes ${longDate(job.closingDate)}` : 'Open until filled'}</small>
+                    <b>View role <ArrowRightIcon size={14} /></b>
+                  </span>
+                </a>
+              </Reveal>
+            ))}
+          </div>
+        ) : (
+          <div className={styles.jobEmpty}>
+            <div>
+              <h3>{loading ? 'Loading roles…' : jobs.length ? c.noMatch : c.emptyTitle}</h3>
+              {!loading && !jobs.length && <p>{c.emptyText}</p>}
+            </div>
+          </div>
+        )}
+
+        <PoolBand />
+      </div>
+    </section>
+  )
+}
+
+function PoolBand() {
+  return (
+    <Reveal className={styles.poolBand}>
+      <div>
+        <h2>{c.poolTitle}</h2>
+        <p>{c.poolText}</p>
+      </div>
+      <Link to="/talent-pool" className={`${styles.btn} ${styles.btnPrimary}`}>{c.poolButton} <ArrowRightIcon /></Link>
+    </Reveal>
+  )
+}
+
+/** One role in full: details on the left, a sticky Apply card on the right (below the title on phones). */
+function JobView({ job }: { job: LiveJob }) {
+  useEffect(() => { document.title = `${job.title} | Jobs | Avenyra Global` }, [job.title])
+  const lists: [string, string[] | undefined][] = [
+    ['Key responsibilities', job.responsibilities], ['Minimum qualifications', job.qualifications],
+    ['Skills', job.skills], ['Competencies', job.competencies], ['What we offer', job.benefits],
+  ]
+  const facts: [string, string | null | undefined][] = [
+    ['Location', job.location], ['Work mode', job.workMode], ['Employment type', job.employmentType], ['Field', job.field],
+    ['Department', job.department], ['Salary', job.salary], ['Reports to', job.reportingLine],
+    ['Positions', job.openings && job.openings > 1 ? String(job.openings) : null],
+    ['Posted', job.datePosted ? longDate(job.datePosted) : null], ['Closes', job.closingDate ? longDate(job.closingDate) : 'Open until filled'],
+  ]
+  const share = () => {
+    const url = window.location.href
+    if (navigator.share) navigator.share({ title: job.title, url }).catch(() => {})
+    else navigator.clipboard?.writeText(url).then(() => alert('Link copied.')).catch(() => {})
+  }
+
+  return (
+    <section className={`${styles.section} ${styles.jobView}`}>
+      <div className={styles.wrap}>
+        <nav className={styles.jobViewBack} aria-label="Breadcrumb">
+          <Link to="/">Home</Link><span aria-hidden="true">/</span><Link to="/jobs">Jobs</Link><span aria-hidden="true">/</span><span aria-current="page">{job.title}</span>
+        </nav>
+        <div className={styles.jobViewGrid}>
+          <article className={styles.jobViewMain}>
+            <span className={styles.jobField}>{job.field}</span>
+            <h1>{job.title}</h1>
+            <p className={styles.jobViewLede}>{job.summary}</p>
+            <div className={styles.jobMeta}>
+              <span><PinIcon size={14} /> {job.location}</span>
+              <span>{job.employmentType}</span>
+              {job.workMode && <span>{job.workMode}</span>}
+              {job.salary && <span>{job.salary}</span>}
+            </div>
+
+            {job.description && (
+              <div className={styles.jobViewBlock}>
+                <h2>About the role</h2>
+                {job.description.split(/\n{2,}/).map((para, i) => <p key={i}>{para}</p>)}
+              </div>
+            )}
+            {lists.slice(0, 2).map(([title, items]) => items?.length ? (
+              <div key={title} className={styles.jobViewBlock}>
+                <h2>{title}</h2>
+                <ul className={styles.jobViewList}>{items.map((x) => <li key={x}><CheckIcon size={14} /> {x}</li>)}</ul>
+              </div>
+            ) : null)}
+            {job.experience && <div className={styles.jobViewBlock}><h2>Experience</h2><p>{job.experience}</p></div>}
+            {lists.slice(2).map(([title, items]) => items?.length ? (
+              <div key={title} className={styles.jobViewBlock}>
+                <h2>{title}</h2>
+                <ul className={styles.jobViewList}>{items.map((x) => <li key={x}><CheckIcon size={14} /> {x}</li>)}</ul>
+              </div>
+            ) : null)}
+          </article>
+
+          <aside className={styles.jobViewSide}>
+            <div className={styles.jobApplyCard}>
+              <a href={applyHref(job)} className={`${styles.btn} ${styles.btnPrimary}`} rel="noopener">{c.apply} <ArrowRightIcon /></a>
+              <p className={styles.jobApplyNote}>{CRM_API ? c.applyNote : 'Your email app opens. Attach your CV before sending.'}</p>
+              <dl className={styles.jobFactsList}>
+                {facts.filter(([, v]) => v).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}
+              </dl>
+              <button type="button" className={styles.jobShare} onClick={share}>Share this role</button>
+            </div>
+            <Link to="/talent-pool" className={styles.jobPoolLink}>
+              <b>{c.poolTitle}</b>
+              <span>{c.poolButton} <ArrowRightIcon size={14} /></span>
+            </Link>
+          </aside>
+        </div>
+      </div>
+      {/* Phones: Apply stays in reach at the bottom of the screen. */}
+      <div className={styles.jobApplyBar}>
+        <a href={applyHref(job)} className={`${styles.btn} ${styles.btnPrimary}`} rel="noopener">{c.apply} <ArrowRightIcon /></a>
+      </div>
+    </section>
+  )
+}

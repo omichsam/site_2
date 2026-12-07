@@ -6,9 +6,12 @@ const app = document.getElementById('app')
 let data = null
 let jobs = []
 const TABS = ['applications', 'vacancies', 'profile', 'alerts', 'privacy']
-const hashTab = () => { const t = location.hash.slice(1); return TABS.includes(t) ? t : 'applications' }
+// #apply=<slug> (from the website's Apply button) opens Vacancies with that job's form ready.
+const applyTarget = () => { const m = location.hash.match(/^#apply=([\w-]+)$/); return m ? m[1] : '' }
+const hashTab = () => { const t = location.hash.slice(1); return applyTarget() ? 'vacancies' : TABS.includes(t) ? t : 'applications' }
 let tab = hashTab()
 const openApply = new Set()
+let scrollTo = ''
 
 const STANDARD = [
   ['phone', 'phone', 'Phone number', 'tel'], ['location', 'location', 'Where you are based', 'text'], ['qualification', 'qualification', 'Highest qualification', 'text'],
@@ -23,7 +26,12 @@ async function start() {
     if (me.kind !== 'applicant') { const e = new Error('Please sign in.'); e.signedOut = true; throw e }
     const [d, j] = await Promise.all([api('/applicant'), fetch('/api/jobs').then((r) => r.json()).catch(() => ({ jobs: [] }))])
     data = d; jobs = j.jobs || []
+    const want = applyTarget()
+    if (want && jobs.some((x) => x.slug === want) && !data.applied.includes(want)) { openApply.add(want); scrollTo = want }
     draw()
+    if (want && !jobs.some((x) => x.slug === want)) flash('That vacancy has closed. Here are the ones open now.')
+    else if (want && data.applied.includes(want)) flash('You have already applied for this vacancy. You can follow it under “My applications”.')
+    if (scrollTo) { document.getElementById(`job-${scrollTo}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); scrollTo = '' }
   } catch (e) {
     if (e.signedOut) {
       app.replaceChildren(topBar('Avenyra careers'), h('div', { id: 'flash' }),
@@ -71,7 +79,7 @@ function vacancies() {
     h('p', { class: 'muted', text: 'Switch on job alerts and we will email you when a new one is published.' }))
   return h('div', { class: 'stack' }, ...jobs.map((j) => {
     const applied = data.applied.includes(j.slug)
-    return h('section', { class: 'card job-card' },
+    return h('section', { class: 'card job-card', id: `job-${j.slug}` },
       h('div', { class: 'row-head' },
         h('div', {}, h('h2', { text: j.title }), h('p', { class: 'fine', text: [j.location, j.employmentType, j.workMode, j.closingDate ? `closes ${when(j.closingDate)}` : ''].filter(Boolean).join(' · ') })),
         applied ? h('span', { class: 'status successful', text: 'Applied' }) : null),

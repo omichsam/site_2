@@ -7,6 +7,8 @@ import ServicesPage from './pages/ServicesPage'
 import ServiceDetailPage from './pages/ServiceDetailPage'
 import IndustriesPage from './pages/IndustriesPage'
 import CareersPage from './pages/CareersPage'
+import JobsPage from './pages/JobsPage'
+import TalentPoolPage from './pages/TalentPoolPage'
 import InsightsPage from './pages/InsightsPage'
 import InsightDetailPage from './pages/InsightDetailPage'
 import ContactPage from './pages/ContactPage'
@@ -43,6 +45,8 @@ export default function App() {
       <Route path="/services/:slug" element={<ServiceDetailPage />} />
       {on.industries && <Route path="/industries" element={<IndustriesPage />} />}
       {on.careers && <Route path="/careers" element={<CareersPage />} />}
+      {on.careers && <Route path="/jobs" element={<JobsPage />} />}
+      {on.careers && <Route path="/talent-pool" element={<TalentPoolPage />} />}
       {on.insights && <Route path="/insights" element={<InsightsPage />} />}
       {on.insights && <Route path="/insights/:slug" element={<InsightDetailPage />} />}
       <Route path="/contact" element={<ContactPage />} />
