@@ -1474,12 +1474,21 @@
 
 /* ---------- Footer: link lists fold on phones (Footer.tsx, MobileCollapse.tsx) ---------- */
 @media (max-width: 720px) {
-  .footTop { gap: 0; }
-  .footBrand { margin-bottom: 18px; }
+  .footer { padding-top: 40px; }
+  .footTop { gap: 0; padding-bottom: 20px; }
+  /* Brand block: smaller logo beside the motto; the blurb hides. */
+  .footBrand { display: grid; gap: 10px; margin-bottom: 14px; }
+  .footBrand .brand { margin-bottom: 0; }
+  .footBrandImg { height: 52px; }
+  .footBrand > p:not(.footMotto) { display: none; }
+  .footBrand .footMotto { margin-top: 0; font-size: 14px; }
   .footColTitle { display: none; }
-  .footTop > .footCol:last-child { margin-top: 30px; }
   .footCol :global(.m-collapse-toggle) { font-family: var(--label); }
   .footCol :global(.m-collapse-body) ul { margin-bottom: 6px; }
+  .footCol ul li { margin-bottom: 10px; font-size: 14px; }
+  .footContactIcon { width: 30px; height: 30px; }
+  .footBottom { padding-top: 16px; gap: 10px 16px; }
+  .footBottom p, .footLegal a { font-size: 12px; }
 }
 
 /* Small laptops: the hero and careers blocks split into two columns and the

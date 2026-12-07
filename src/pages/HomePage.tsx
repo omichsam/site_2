@@ -16,6 +16,7 @@ import { copy } from '../content/copy'
 import { settings } from '../content/settings'
 import { CRM_API } from '../lib/portal'
 import SavingsCalculator from '../components/SavingsCalculator'
+import MobileCollapse from '../components/MobileCollapse'
 
 const c = copy.home
 
@@ -96,17 +97,20 @@ export default function HomePage() {
             <div className={styles.eyebrow}>{c.about.eyebrow}</div>
             <h2>{c.about.title}</h2>
             <p className={styles.workforceLede}>{c.about.text}</p>
-            <ul className={styles.workforceList}>
-              {principles.map((item, i) => (
-                <li key={item.title}>
-                  <span className={styles.workforceListIcon}>{PRINCIPLE_ICONS[i % 3]}</span>
-                  <span>
-                    <b>{item.title}</b>
-                    <span>{item.text}</span>
-                  </span>
-                </li>
-              ))}
-            </ul>
+            {/* Phones: the principles fold under one tappable line. */}
+            <MobileCollapse label={`Our principles (${principles.length})`}>
+              <ul className={styles.workforceList}>
+                {principles.map((item, i) => (
+                  <li key={item.title}>
+                    <span className={styles.workforceListIcon}>{PRINCIPLE_ICONS[i % 3]}</span>
+                    <span>
+                      <b>{item.title}</b>
+                      <span>{item.text}</span>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </MobileCollapse>
             <Link to="/about" className={`${styles.workforceLink} ${styles.moreLink}`}>
               {c.about.link} <ArrowRightIcon />
             </Link>
@@ -157,17 +161,19 @@ export default function HomePage() {
               <div className={styles.eyebrow}>{c.why.eyebrow}</div>
               <h2>{c.why.title}</h2>
             </Reveal>
-            <div className={styles.whyList}>
-              {differentiators.map((item, i) => (
-                <Reveal key={item.title} delay={i * 100} className={styles.whyItem}>
-                  <div className={styles.whyItemNum}>{String(i + 1).padStart(2, '0')}</div>
-                  <div>
-                    <h3>{item.title}</h3>
-                    <p>{item.text}</p>
-                  </div>
-                </Reveal>
-              ))}
-            </div>
+            <MobileCollapse label={`How we work with you (${differentiators.length})`}>
+              <div className={styles.whyList}>
+                {differentiators.map((item, i) => (
+                  <Reveal key={item.title} delay={i * 100} className={styles.whyItem}>
+                    <div className={styles.whyItemNum}>{String(i + 1).padStart(2, '0')}</div>
+                    <div>
+                      <h3>{item.title}</h3>
+                      <p>{item.text}</p>
+                    </div>
+                  </Reveal>
+                ))}
+              </div>
+            </MobileCollapse>
           </div>
         </div>
       </section>
@@ -241,17 +247,19 @@ export default function HomePage() {
                   <Photo src={c.whyKenya.photo.src} alt={c.whyKenya.photo.alt} />
                 </Reveal>
               )}
-              <div className={styles.detailCards}>
-                {c.whyKenya.items.map((item, i) => (
-                  <Reveal key={i} delay={i * 80} className={styles.detailCard}>
-                    <span className={styles.whyItemNum}>{String(i + 1).padStart(2, '0')}</span>
-                    <div>
-                      <h3>{item.title}</h3>
-                      <p>{item.text}</p>
-                    </div>
-                  </Reveal>
-                ))}
-              </div>
+              <MobileCollapse label={`See the ${c.whyKenya.items.length} reasons`}>
+                <div className={styles.detailCards}>
+                  {c.whyKenya.items.map((item, i) => (
+                    <Reveal key={i} delay={i * 80} className={styles.detailCard}>
+                      <span className={styles.whyItemNum}>{String(i + 1).padStart(2, '0')}</span>
+                      <div>
+                        <h3>{item.title}</h3>
+                        <p>{item.text}</p>
+                      </div>
+                    </Reveal>
+                  ))}
+                </div>
+              </MobileCollapse>
             </div>
           </div>
         </section>

@@ -51,7 +51,7 @@ export default function Footer() {
             <SocialLinks />
           </div>
 
-          {/* On phones these two link lists fold under their headings. */}
+          {/* On phones the link lists and contact details fold under their headings. */}
           <nav className={styles.footCol} aria-label="Services">
             <h2 className={styles.footColTitle}>Services</h2>
             <MobileCollapse label="Services" tone="dark">
@@ -77,22 +77,24 @@ export default function Footer() {
           </nav>
 
           <div className={styles.footCol}>
-            <h2>Get in Touch</h2>
-            <ul className={styles.footContact}>
-              <li>
-                <span className={styles.footContactIcon}><PinIcon /></span>
-                {CONTACT.mapUrl ? <a href={CONTACT.mapUrl} target="_blank" rel="noopener noreferrer">{CONTACT.location}</a> : CONTACT.location}
-              </li>
-              <li>
-                <span className={styles.footContactIcon}><PhoneIcon /></span>
-                <a href={telHref(CONTACT.phone)}>{CONTACT.phone}</a>
-              </li>
-              <li>
-                <span className={styles.footContactIcon}><EnvelopeIcon /></span>
-                <a href={`mailto:${CONTACT.email}`}>{CONTACT.email}</a>
-              </li>
-              {CONTACT.hours && <li><span className={styles.footContactIcon}><ClockIcon /></span>{CONTACT.hours}</li>}
-            </ul>
+            <h2 className={styles.footColTitle}>Get in Touch</h2>
+            <MobileCollapse label="Get in touch" tone="dark">
+              <ul className={styles.footContact}>
+                <li>
+                  <span className={styles.footContactIcon}><PinIcon /></span>
+                  {CONTACT.mapUrl ? <a href={CONTACT.mapUrl} target="_blank" rel="noopener noreferrer">{CONTACT.location}</a> : CONTACT.location}
+                </li>
+                <li>
+                  <span className={styles.footContactIcon}><PhoneIcon /></span>
+                  <a href={telHref(CONTACT.phone)}>{CONTACT.phone}</a>
+                </li>
+                <li>
+                  <span className={styles.footContactIcon}><EnvelopeIcon /></span>
+                  <a href={`mailto:${CONTACT.email}`}>{CONTACT.email}</a>
+                </li>
+                {CONTACT.hours && <li><span className={styles.footContactIcon}><ClockIcon /></span>{CONTACT.hours}</li>}
+              </ul>
+            </MobileCollapse>
           </div>
         </div>
 
