@@ -167,3 +167,45 @@
   .cta { justify-self: stretch; justify-content: center; }
 }
 @media (prefers-reduced-motion: reduce) { .bar { transition: none; } }
+
+/* ---- phones: fold-away inputs and quality list ---- */
+.inputsToggle { display: none; }
+.qToggle { all: unset; display: block; cursor: default; }
+.qToggle .chev { display: none; }
+.chev {
+  flex: none; width: 10px; height: 10px; margin-right: 4px;
+  border-right: 2px solid currentColor; border-bottom: 2px solid currentColor;
+  transform: translateY(-2px) rotate(45deg); transition: transform .25s ease;
+}
+[aria-expanded="true"] > .chev { transform: translateY(2px) rotate(-135deg); }
+
+@media (max-width: 720px) {
+  .band [class*="secHeadRow"] > p { display: none; }
+  .calc { border-radius: 16px; }
+  .inputsToggle {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%;
+    padding: 14px 18px; border: 0; border-bottom: 1px solid var(--line); background: var(--cream);
+    color: var(--indigo); text-align: left; cursor: pointer; font: inherit;
+  }
+  .inputsToggleText { display: grid; gap: 2px; min-width: 0; }
+  .inputsToggleText b { font-size: 14.5px; }
+  .inputsToggleText small { font-size: 12.5px; color: var(--inkSoft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .inputs { display: none; padding-top: 6px; }
+  .inputs.open { display: grid; }
+  .results { padding: 20px 18px; }
+  .saveFigure { font-size: 38px; }
+  .savePct { margin-bottom: 14px; font-size: 14.5px; }
+  .bars { gap: 12px; margin-bottom: 14px; }
+  .track { height: 10px; }
+  .perPerson, .disclaimer { display: none; }
+  .how { margin: 4px 0 14px; }
+
+  .quality { margin-top: 16px; padding: 0; border-radius: 16px; }
+  .quality h3 { margin: 0; font-size: 16px; }
+  .qToggle { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; box-sizing: border-box; padding: 16px 18px; cursor: pointer; }
+  .qToggle .chev { display: block; }
+  .qToggle:focus-visible { outline: 3px solid var(--orange); outline-offset: -3px; border-radius: 16px; }
+  .quality ul { display: none; padding: 0 18px 18px; gap: 14px; }
+  .quality ul.open { display: grid; }
+  .quality li > span:last-child { font-size: 13.5px; }
+}

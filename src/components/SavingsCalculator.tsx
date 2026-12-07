@@ -24,6 +24,9 @@ export default function SavingsCalculator() {
   const [withOverhead, setWithOverhead] = useState(true)
   // The salary at home starts from our typical figure; once someone types their own, it is kept until they change the role or market.
   const [ownSalary, setOwnSalary] = useState<string | null>(null)
+  // Phones only: the inputs and the quality list fold away (CSS ignores these on wider screens).
+  const [inputsOpen, setInputsOpen] = useState(false)
+  const [qualityOpen, setQualityOpen] = useState(false)
 
   const m = markets.find((x) => x.key === marketKey) ?? markets[0]
   const r = roles.find((x) => x.key === roleKey) ?? roles[0]
@@ -54,7 +57,14 @@ export default function SavingsCalculator() {
 
         <Reveal className={s.calc}>
           {/* ---- inputs ---- */}
-          <form className={s.inputs} onSubmit={(e) => e.preventDefault()} aria-label="Your team">
+          <button type="button" className={s.inputsToggle} aria-expanded={inputsOpen} aria-controls={`${id}-inputs`} onClick={() => setInputsOpen((v) => !v)}>
+            <span className={s.inputsToggleText}>
+              <b>{inputsOpen ? 'Your figures' : 'Adjust your figures'}</b>
+              <small>{m.label} · {r.label} · {team} {team === 1 ? 'person' : 'people'}</small>
+            </span>
+            <span className={s.chev} aria-hidden="true" />
+          </button>
+          <form id={`${id}-inputs`} className={`${s.inputs} ${inputsOpen ? s.open : ''}`} onSubmit={(e) => e.preventDefault()} aria-label="Your team">
             <label className={s.field}>
               <span>Where would you otherwise hire?</span>
               <select value={marketKey} onChange={(e) => pickMarket(e.target.value)}>
@@ -130,8 +140,13 @@ export default function SavingsCalculator() {
 
         {/* ---- quality ---- */}
         <Reveal className={s.quality}>
-          <h3>{c.qualityTitle}</h3>
-          <ul>
+          <h3>
+            <button type="button" className={s.qToggle} aria-expanded={qualityOpen} aria-controls={`${id}-quality`} onClick={() => setQualityOpen((v) => !v)}>
+              {c.qualityTitle}
+              <span className={s.chev} aria-hidden="true" />
+            </button>
+          </h3>
+          <ul id={`${id}-quality`} className={qualityOpen ? s.open : undefined}>
             {c.quality.map((q) => (
               <li key={q.title}>
                 <span className={s.qIcon} aria-hidden="true"><CheckIcon size={16} /></span>

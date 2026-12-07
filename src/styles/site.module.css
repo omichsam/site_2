@@ -585,15 +585,30 @@
 }
 .footTopBtn:hover { background: var(--periwinkle); border-color: var(--periwinkle); color: var(--white); }
 
-/* ---------- reveal on scroll (single, restrained — no duplicate transitions) ---------- */
-/* Fade-up on scroll. An animation (not a transition) so it never delays a
-   card's own hover transitions; --reveal-delay staggers items in a row. */
-.reveal { opacity: 0; transform: translateY(24px); }
-.revealIn { opacity: 1; transform: none; animation: revealUp .7s cubic-bezier(.2, .7, .2, 1) var(--reveal-delay, 0ms) backwards; }
-@keyframes revealUp { from { opacity: 0; transform: translateY(24px); } to { opacity: 1; transform: none; } }
+/* ---------- reveal on scroll (Reveal.tsx) ---------- */
+/* Sections fade in as they scroll into view, from below when scrolling down
+   and from above when scrolling up. An animation (not a transition) so it never
+   delays a card's own hover transitions; --reveal-delay staggers items in a row. */
+.reveal { --reveal-shift: 18px; opacity: 0; transform: translate3d(0, var(--reveal-shift), 0); }
+.revealFromTop { --reveal-shift: -18px; }
+.revealIn {
+  opacity: 1; transform: none;
+  animation: revealIn .75s cubic-bezier(.22, .61, .36, 1) var(--reveal-delay, 0ms) both;
+  backface-visibility: hidden;
+}
+@keyframes revealIn {
+  from { opacity: 0; transform: translate3d(0, var(--reveal-shift), 0); }
+  to { opacity: 1; transform: none; }
+}
+/* Phones: a shorter shift and quicker stagger keep fast thumb scrolling smooth. */
+@media (max-width: 720px) {
+  .reveal { --reveal-shift: 12px; }
+  .revealFromTop { --reveal-shift: -12px; }
+  .revealIn { animation-duration: .6s; animation-delay: calc(var(--reveal-delay, 0ms) * .5); }
+}
 
 @media (prefers-reduced-motion: reduce) {
-  .reveal, .revealIn { opacity: 1 !important; transform: none !important; transition: none !important; }
+  .reveal, .revealIn { opacity: 1 !important; transform: none !important; animation: none !important; }
 }
 
 .industryChips { display: flex; flex-wrap: wrap; gap: 10px; }
