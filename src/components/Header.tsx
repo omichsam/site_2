@@ -13,6 +13,7 @@ const DRAWER_LINKS = nav
 
 export default function Header() {
   const [menuOpen, setMenuOpen] = useState(false)
+  const [scrolled, setScrolled] = useState(false)
   const { pathname } = useLocation()
   const drawerRef = useRef<HTMLElement>(null)
   const burgerRef = useRef<HTMLButtonElement>(null)
@@ -49,6 +50,14 @@ export default function Header() {
     }
   }, [menuOpen])
 
+  // Once the page scrolls, the header gains a soft shadow to lift it off the content.
+  useEffect(() => {
+    const onScroll = () => setScrolled(window.scrollY > 8)
+    onScroll()
+    window.addEventListener('scroll', onScroll, { passive: true })
+    return () => window.removeEventListener('scroll', onScroll)
+  }, [])
+
   // Close if the screen grows past the phone/tablet layout while open.
   useEffect(() => {
     const wide = window.matchMedia('(min-width: 901px)')
@@ -59,7 +68,7 @@ export default function Header() {
 
   return (
     <>
-      <header className={styles.header}>
+      <header className={`${styles.header} ${scrolled ? styles.headerScrolled : ''}`}>
         <div className={styles.wrap}>
           <nav className={styles.nav} aria-label="Primary">
             <Link to="/" className={styles.brand}>
@@ -77,7 +86,12 @@ export default function Header() {
             </ul>
 
             <div className={styles.navcta}>
-              {settings.navigation.ctaLabel && <Link to={settings.navigation.ctaHref} className={styles.navBtnPrimary}>{settings.navigation.ctaLabel}</Link>}
+              {settings.navigation.ctaLabel && (
+                <Link to={settings.navigation.ctaHref} className={styles.navBtnPrimary}>
+                  {settings.navigation.ctaLabel}
+                  <ArrowRightIcon size={14} />
+                </Link>
+              )}
             </div>
 
             <button
@@ -89,7 +103,7 @@ export default function Header() {
               aria-controls="mobile-navigation"
               onClick={() => setMenuOpen(true)}
             >
-              <span /><span /><span />
+              <span /><span />
             </button>
           </nav>
         </div>
@@ -119,6 +133,7 @@ export default function Header() {
           </button>
         </div>
 
+        <p className={styles.drawerLabel}>Menu</p>
         <nav className={styles.drawerNav} aria-label="Main">
           {DRAWER_LINKS.map((link) => (
             <Link
@@ -139,6 +154,7 @@ export default function Header() {
               {settings.navigation.ctaLabel}
             </Link>
           )}
+          <p className={styles.drawerLabel}>Talk to us</p>
           <div className={styles.drawerContact}>
             <a href={telHref(CONTACT.phone)}><PhoneIcon /> {CONTACT.phone}</a>
             <a href={`mailto:${CONTACT.email}`}><EnvelopeIcon /> {CONTACT.email}</a>

@@ -21,10 +21,10 @@ const FONT = "'Segoe UI', 'Helvetica Neue', Arial, sans-serif"
 const SERIF = "Georgia, 'Times New Roman', serif" // titles, matching the site's serif headings
 const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 
-// The Avenyra Global logo with a white wordmark (public/brand, made from the supplied artwork; 1129 × 480).
+// The Avenyra Global logo with a white wordmark (public/brand, drawn from the supplied artwork; 725 × 240).
 const LOGO_LIGHT = `data:image/png;base64,${(await fs.readFile(path.join(root, 'public', 'brand', 'avenyra-logo-light.png'))).toString('base64')}`
 const LOGO_H = 80
-const LOGO_W = Math.round((LOGO_H * 1129) / 480)
+const LOGO_W = Math.round((LOGO_H * 725) / 240)
 
 function wrap(text, maxChars) {
   const lines = []

@@ -33,14 +33,14 @@ interface IconProps {
 // }
 
 // The Avenyra Global logo (mark and wordmark), from the supplied artwork in public/brand.
-// "light" has a white wordmark for dark backgrounds. The image is 1129 × 480.
+// "light" has a white wordmark for dark backgrounds. The image is 725 × 240.
 export function BrandLogo({ light = false, alt, className }: { light?: boolean; alt: string; className?: string }) {
   return (
     <img
       src={`${import.meta.env.BASE_URL}brand/avenyra-logo${light ? '-light' : ''}.png`}
       alt={alt}
-      width={1129}
-      height={480}
+      width={725}
+      height={240}
       className={className}
       decoding="async"
     />

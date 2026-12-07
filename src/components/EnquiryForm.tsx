@@ -87,6 +87,34 @@ export default function EnquiryForm({ kind = 'enquiry', defaultType, defaultSolu
   const shownQuestions: ApplyQuestion[] = []
   for (const q of questions) if (!q.showIf || (shownQuestions.some((p) => p.id === q.showIf!.q) && picked[q.showIf.q] === q.showIf.equals)) shownQuestions.push(q)
   const cvRequired = !live || live.fields.cv !== 'optional'
+  const detailNames = new Set(['fullName', 'email', 'phone', 'organisation', 'location'])
+  const groupedFields = () => {
+    const groups: { title: string; fields: Field[] }[] = [
+      { title: 'Your details', fields: [] },
+      { title: kind === 'cv' ? 'Your experience' : 'The requirement', fields: [] },
+      { title: '', fields: [] },
+    ]
+    for (const field of config.fields) {
+      const bucket = field.rows || field.name === 'message' ? 2 : detailNames.has(field.name) ? 0 : 1
+      groups[bucket].fields.push(field)
+    }
+    return groups
+  }
+  const renderField = (field: Field) => (
+    <label key={field.name} className={`${styles.formField} ${field.wide ? styles.formFieldWide : ''}`}>
+      <span>{field.label}{field.required ? ' *' : ''}</span>
+      {field.options ? (
+        <select name={field.name} defaultValue={defaults[field.name] ?? ''}>
+          <option value="">Select</option>
+          {field.options.map((option) => <option key={option} value={option}>{option}</option>)}
+        </select>
+      ) : field.rows ? (
+        <textarea name={field.name} rows={field.rows} required={field.required} key={`${field.name}-${jobSlug}`} />
+      ) : (
+        <input name={field.name} type={field.type ?? 'text'} required={field.required} />
+      )}
+    </label>
+  )
   const [mailto, setMailto] = useState<string | null>(null)
   const [sent, setSent] = useState<Sent>({ state: 'idle' })
   const useCrm = !!CRM_API
@@ -209,20 +237,11 @@ export default function EnquiryForm({ kind = 'enquiry', defaultType, defaultSolu
             </select>
           </label>
         )}
-        {config.fields.map((field) => (
-          <label key={field.name} className={`${styles.formField} ${field.wide ? styles.formFieldWide : ''}`}>
-            <span>{field.label}{field.required ? ' *' : ''}</span>
-            {field.options ? (
-              <select name={field.name} defaultValue={defaults[field.name] ?? ''}>
-                <option value="">Select</option>
-                {field.options.map((option) => <option key={option} value={option}>{option}</option>)}
-              </select>
-            ) : field.rows ? (
-              <textarea name={field.name} rows={field.rows} required={field.required} key={`${field.name}-${jobSlug}`} />
-            ) : (
-              <input name={field.name} type={field.type ?? 'text'} required={field.required} />
-            )}
-          </label>
+        {groupedFields().map((group) => group.fields.length > 0 && (
+          <div key={group.title || 'note'} className={styles.formGroup} role="group" aria-label={group.title || undefined}>
+            {group.title && <p className={styles.formLegend}>{group.title}</p>}
+            {group.fields.map(renderField)}
+          </div>
         ))}
         {shownQuestions.map((q) => <Question key={`${jobSlug}-${q.id}`} q={q} onPick={(v) => setPicked((p) => ({ ...p, [q.id]: v }))} />)}
         {useCrm && isCv && (

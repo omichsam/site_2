@@ -11,27 +11,107 @@
   box-shadow: 0 24px 60px -40px rgba(39, 30, 96, .35);
 }
 
-/* ---- inputs ---- */
-.inputs { display: grid; gap: 18px; align-content: start; padding: 32px; background: var(--cream); }
-.field { display: grid; gap: 7px; font-size: 14px; font-weight: 600; color: var(--indigo); }
-.field > label { font-weight: 600; }
+/* ---- inputs ----
+   Compact controls: 42px fields, 14.5px text, custom chevron, soft focus ring. */
+.inputs { display: grid; grid-template-columns: minmax(0, .85fr) minmax(0, 1.15fr); gap: 18px 14px; align-content: start; padding: 28px; background: var(--cream); }
+.inputs > :nth-child(n + 3) { grid-column: 1 / -1; }
+/* The two selects share a row: labels sit on top, fields line up at the bottom. */
+.field { display: grid; gap: 6px; align-content: end; font-size: 13px; font-weight: 600; letter-spacing: .005em; color: var(--indigo); }
+.field > label, .field > span { font-weight: 600; line-height: 1.35; }
 .field select, .field input[type="number"], .field input[type="text"] {
   width: 100%;
-  min-height: 46px;
-  padding: 10px 14px;
-  border: 1px solid var(--line);
+  height: 42px;
+  padding: 0 12px;
+  border: 1px solid rgba(39, 30, 96, .16);
   border-radius: 10px;
-  background: #fff;
-  font-size: 15.5px;
+  background-color: #fff;
+  font-family: var(--sans);
+  font-size: 14.5px;
   font-weight: 500;
   color: var(--ink);
+  box-shadow: 0 1px 2px rgba(39, 30, 96, .05);
+  transition: border-color .2s ease, box-shadow .2s ease;
 }
-.field select:focus-visible, .field input:focus-visible { outline: 3px solid var(--periwinkle); outline-offset: 1px; }
-.field small { font-size: 13px; font-weight: 400; color: var(--inkSoft); }
+.field select {
+  appearance: none; -webkit-appearance: none;
+  padding-right: 34px;
+  text-overflow: ellipsis; white-space: nowrap; overflow: hidden;
+  cursor: pointer;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none'%3E%3Cpath d='M3 4.5l3 3 3-3' stroke='%23271E60' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 12px center;
+}
+.field select:hover, .field input[type="number"]:hover, .field input[type="text"]:hover { border-color: rgba(39, 30, 96, .32); }
+.page .field select:focus, .page .field input:focus,
+.page .field select:focus-visible, .page .field input:focus-visible {
+  outline: none;
+  border-color: var(--periwinkle);
+  box-shadow: 0 0 0 4px rgba(113, 73, 204, .14);
+}
+.field small { font-size: 12.5px; font-weight: 400; line-height: 1.45; color: var(--inkSoft); }
+
+/* Modern Chrome/Edge: style the open list too. Other browsers keep their native list. */
+@supports (appearance: base-select) {
+  .field select, .field select::picker(select) { appearance: base-select; }
+  .field select { background-image: none; display: flex; align-items: center; gap: 8px; padding-right: 12px; }
+  .field select::picker-icon {
+    content: ""; width: 12px; height: 12px; margin-left: auto;
+    background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none'%3E%3Cpath d='M3 4.5l3 3 3-3' stroke='%23271E60' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
+    transition: transform .2s ease;
+  }
+  .field select:open::picker-icon { transform: rotate(180deg); }
+  .field select::picker(select) {
+    margin-top: 6px; padding: 6px;
+    border: 1px solid rgba(39, 30, 96, .12); border-radius: 12px;
+    background: #fff;
+    box-shadow: 0 18px 40px -16px rgba(29, 22, 80, .35);
+    max-height: 320px;
+  }
+  .field option {
+    display: flex; align-items: center; gap: 8px;
+    padding: 8px 10px; border-radius: 8px;
+    font-size: 14px; font-weight: 500; color: var(--ink);
+    cursor: pointer;
+  }
+  .field option:hover, .field option:focus-visible { background: rgba(113, 73, 204, .08); outline: none; }
+  .field option:checked { background: rgba(223, 110, 40, .1); color: var(--indigo); font-weight: 600; }
+  .field option::checkmark { content: "¹3"; color: var(--orange); order: 1; margin-left: auto; }
+  .field optgroup { padding-top: 4px; }
+  .field optgroup legend {
+    padding: 6px 10px 4px;
+    font-family: var(--label); font-size: 10.5px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: var(--softPeriwinkle);
+  }
+}
+
+/* Team size: slim track that fills orange up to the thumb. */
 .rangeRow { display: flex; align-items: center; gap: 14px; }
-.rangeRow input[type="range"] { flex: 1; accent-color: var(--orange); height: 28px; }
-.rangeRow input.teamNum[type="number"] { width: 84px; flex: none; text-align: center; padding: 10px 8px; }
-.check { display: flex; align-items: flex-start; gap: 10px; font-size: 14px; color: var(--ink); cursor: pointer; }
+.rangeRow input[type="range"] {
+  flex: 1; height: 24px; margin: 0; cursor: pointer;
+  -webkit-appearance: none; appearance: none; background: transparent;
+}
+.rangeRow input[type="range"]::-webkit-slider-runnable-track {
+  height: 6px; border-radius: 3px;
+  background: linear-gradient(to right, var(--orange) var(--fill, 0%), rgba(39, 30, 96, .14) var(--fill, 0%));
+}
+.rangeRow input[type="range"]::-moz-range-track { height: 6px; border-radius: 3px; background: rgba(39, 30, 96, .14); }
+.rangeRow input[type="range"]::-moz-range-progress { height: 6px; border-radius: 3px; background: var(--orange); }
+.rangeRow input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none; appearance: none;
+  width: 20px; height: 20px; margin-top: -7px; border-radius: 50%;
+  background: #fff; border: 2px solid var(--orange);
+  box-shadow: 0 2px 6px rgba(39, 30, 96, .2);
+  transition: transform .15s ease;
+}
+.rangeRow input[type="range"]::-moz-range-thumb {
+  width: 16px; height: 16px; border-radius: 50%;
+  background: #fff; border: 2px solid var(--orange);
+  box-shadow: 0 2px 6px rgba(39, 30, 96, .2);
+}
+.rangeRow input[type="range"]:hover::-webkit-slider-thumb { transform: scale(1.1); }
+.page .rangeRow input[type="range"]:focus-visible { outline: none; box-shadow: none; }
+.page .rangeRow input[type="range"]:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 4px rgba(113, 73, 204, .2); }
+.rangeRow input.teamNum[type="number"] { width: 72px; flex: none; text-align: center; padding: 0 6px; }
+.check { display: flex; align-items: flex-start; gap: 10px; font-size: 13.5px; line-height: 1.45; color: var(--ink); cursor: pointer; }
 .check input { width: 18px; height: 18px; margin-top: 1px; accent-color: var(--indigo); flex: none; }
 .linkBtn { padding: 0; border: 0; background: none; font: inherit; font-weight: 600; color: var(--orangeText); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
 
@@ -76,6 +156,9 @@
   .quality ul { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 600px) {
+  .inputs { grid-template-columns: minmax(0, 1fr); }
+  .inputs > :nth-child(n + 3) { grid-column: auto; }
+  .field { align-content: start; }
   .inputs, .results { padding: 22px 18px; }
   .quality { padding: 22px 18px; }
   .quality ul { grid-template-columns: minmax(0, 1fr); }

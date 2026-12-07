@@ -1,4 +1,4 @@
-import { useId, useMemo, useState } from 'react'
+import { useId, useMemo, useState, type CSSProperties } from 'react'
 import { Link } from 'react-router-dom'
 import site from '../styles/site.module.css'
 import s from '../styles/savings.module.css'
@@ -74,7 +74,8 @@ export default function SavingsCalculator() {
             <div className={s.field}>
               <label htmlFor={`${id}-team`}>Team size</label>
               <div className={s.rangeRow}>
-                <input id={`${id}-team`} type="range" min={1} max={50} value={team} onChange={(e) => setTeam(Number(e.target.value))} aria-valuetext={`${team} ${team === 1 ? 'person' : 'people'}`} />
+                <input id={`${id}-team`} type="range" min={1} max={50} value={team}
+                  style={{ '--fill': `${Math.min(100, ((team - 1) / 49) * 100)}%` } as CSSProperties} onChange={(e) => setTeam(Number(e.target.value))} aria-valuetext={`${team} ${team === 1 ? 'person' : 'people'}`} />
                 <input className={s.teamNum} type="number" min={1} max={500} value={team} aria-label="Team size, in people"
                   onChange={(e) => setTeam(Math.max(1, Math.min(500, Math.round(Number(e.target.value) || 1))))} />
               </div>

@@ -130,6 +130,9 @@ export default function HomePage() {
         </div>
       </section>
 
+      {/* The cost comparison sits with the services, before the longer story. */}
+      <SavingsCalculator />
+
       {/* ================= WHY AVENYRA (mosaic + list) ================= */}
       <section className={styles.section}>
         <div className={`${styles.wrap} ${styles.why}`}>
@@ -181,7 +184,7 @@ export default function HomePage() {
           </Reveal>
           <IndustrySlides>
             {industries.map((industry, i) => (
-              <Reveal key={industry.slug} delay={(i % 4) * 90} className={[0, 3, 4, 7].includes(i) ? styles.industryTileWide : undefined}>
+              <Reveal key={industry.slug} delay={(i % 4) * 90}>
                 <Link to={`/industries#${industry.slug}`} className={styles.industryTile}>
                   <Photo src={industry.image} alt={industry.imageAlt} sizes="(max-width: 720px) 100vw, 560px" />
                   <span className={styles.industryTileBody}>
@@ -227,16 +230,21 @@ export default function HomePage() {
       {/* ================= WHY KENYA ================= */}
       {c.whyKenya.show && c.whyKenya.items.length > 0 && (
         <section id="why-kenya" className={`${styles.section} ${styles.sectionAlt}`}>
-          <div className={`${styles.wrap} ${styles.workforceSplit}`}>
-            <div>
-              <Reveal className={styles.secHead} style={{ marginBottom: 8 }}>
-                <div className={styles.eyebrow}>{c.whyKenya.eyebrow}</div>
-                <h2>{c.whyKenya.title}</h2>
-              </Reveal>
-              <div className={styles.whyList}>
+          <div className={styles.wrap}>
+            <Reveal className={styles.secHead}>
+              <div className={styles.eyebrow}>{c.whyKenya.eyebrow}</div>
+              <h2>{c.whyKenya.title}</h2>
+            </Reveal>
+            <div className={styles.detailSplit}>
+              {c.whyKenya.photo.src && (
+                <Reveal className={`${styles.detailPhoto} ${styles.phoneHide}`}>
+                  <Photo src={c.whyKenya.photo.src} alt={c.whyKenya.photo.alt} />
+                </Reveal>
+              )}
+              <div className={styles.detailCards}>
                 {c.whyKenya.items.map((item, i) => (
-                  <Reveal key={i} delay={i * 100} className={styles.whyItem}>
-                    <div className={styles.whyItemNum}>{String(i + 1).padStart(2, '0')}</div>
+                  <Reveal key={i} delay={i * 80} className={styles.detailCard}>
+                    <span className={styles.whyItemNum}>{String(i + 1).padStart(2, '0')}</span>
                     <div>
                       <h3>{item.title}</h3>
                       <p>{item.text}</p>
@@ -245,19 +253,9 @@ export default function HomePage() {
                 ))}
               </div>
             </div>
-            {c.whyKenya.photo.src && (
-              <Reveal className={`${styles.workforceMedia} ${styles.phoneHide}`}>
-                <div className={styles.workforcePhoto}>
-                  <Photo src={c.whyKenya.photo.src} alt={c.whyKenya.photo.alt} />
-                </div>
-              </Reveal>
-            )}
           </div>
         </section>
       )}
-
-      {/* ================= EMPLOYER SAVINGS CALCULATOR ================= */}
-      <SavingsCalculator />
 
       {/* ================= CAREERS (photo collage) ================= */}
       {settings.pages.careers && <section className={styles.section}>
@@ -297,17 +295,20 @@ export default function HomePage() {
             </div>
             <p>{c.portals.text}</p>
           </Reveal>
+          {/* Three compact cards: icon and title, one line, one button. */}
           <div className={styles.portalGrid}>
             {([
-              [c.portals.applicant, `${CRM_API}/account`, <CompassIcon key="a" />, true],
-              [c.portals.client, `${CRM_API}/client`, <TeamIcon key="c" />, false],
-              [c.portals.recruiter, `${CRM_API}/`, <CheckIcon key="r" />, false],
-            ] as const).map(([p, href, iconEl, main], i) => (
-              <Reveal key={href} delay={i * 110} className={styles.portalCard}>
-                <span className={styles.portalIcon} aria-hidden="true">{iconEl}</span>
-                <h3>{p.title}</h3>
+              [c.portals.applicant, `${CRM_API}/account`, <CompassIcon key="a" size={18} />, 'featured'],
+              [c.portals.client, `${CRM_API}/client`, <TeamIcon key="c" size={18} />, 'dark'],
+              [c.portals.recruiter, `${CRM_API}/`, <CheckIcon key="s" size={16} />, 'ghost'],
+            ] as const).map(([p, href, iconEl, tone], i) => (
+              <Reveal key={href} delay={i * 90} className={`${styles.portalCard} ${tone === 'featured' ? styles.portalCardFeatured : ''}`}>
+                <div className={styles.portalTop}>
+                  <span className={styles.portalIcon} aria-hidden="true">{iconEl}</span>
+                  <h3>{p.title}</h3>
+                </div>
                 <p>{p.text}</p>
-                <a href={href} className={`${styles.btn} ${main ? styles.btnPrimary : styles.btnGhost} ${styles.portalBtn}`} rel="noopener">
+                <a href={href} className={`${styles.btn} ${tone === 'featured' ? styles.btnPrimary : tone === 'dark' ? styles.portalBtnDark : styles.btnGhost} ${styles.portalBtn}`} rel="noopener">
                   {p.cta} <ArrowRightIcon />
                 </a>
                 <small className={styles.portalNote}>{p.note}</small>
@@ -318,7 +319,7 @@ export default function HomePage() {
       </section>}
 
       {/* ================= INSIGHTS ================= */}
-      {settings.pages.insights && articles.length > 0 && <section className={`${styles.section} ${styles.sectionAlt}`}>
+      {settings.pages.insights && articles.length > 0 && <section className={styles.section}>
         <div className={styles.wrap}>
           <Reveal className={`${styles.secHead} ${styles.secHeadRow}`}>
             <div>

@@ -69,13 +69,13 @@ export default function CareersPage() {
         hidePhotoOnPhone
       >
         <div className={`${styles.heroCtas} ${styles.heroCtasRow}`}>
-          <a href="#opportunities" className={`${styles.btn} ${styles.btnPrimary}`}>
-            <span className={styles.labelLong}>{c.ctaJobs}</span>
-            <span className={styles.labelShort}>{c.ctaJobsShort}</span>
+          <a href={jobs.length ? '#opportunities' : '#submit-cv'} className={`${styles.btn} ${styles.btnPrimary}`}>
+            <span className={styles.labelLong}>{jobs.length ? c.ctaJobs : c.ctaCv}</span>
+            <span className={styles.labelShort}>{jobs.length ? c.ctaJobsShort : c.ctaCvShort}</span>
           </a>
-          <a href="#submit-cv" className={`${styles.btn} ${styles.btnGhost}`}>
-            <span className={styles.labelLong}>{c.ctaCv}</span>
-            <span className={styles.labelShort}>{c.ctaCvShort}</span>
+          <a href={jobs.length ? '#submit-cv' : '#opportunities'} className={`${styles.btn} ${styles.btnGhost}`}>
+            <span className={styles.labelLong}>{jobs.length ? c.ctaCv : c.ctaJobs}</span>
+            <span className={styles.labelShort}>{jobs.length ? c.ctaCvShort : c.ctaJobsShort}</span>
           </a>
         </div>
       </PageHero>
