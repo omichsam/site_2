@@ -1838,7 +1838,26 @@
 .portalCardFeatured p { color: rgba(255, 255, 255, .8); }
 .portalCardFeatured .portalIcon { background: rgba(255, 255, 255, .12); color: var(--orange); }
 .portalCardFeatured .portalNote { color: rgba(255, 255, 255, .7); }
+/* Phones and tablets: the cards become a sideways swipe row, and the small
+   notes and the section's intro line hide to keep the page short. */
 @media (max-width: 900px) {
-  .portalGrid { grid-template-columns: 1fr; gap: 12px; }
+  .portalGrid {
+    display: flex; gap: 12px; overflow-x: auto; overscroll-behavior-x: contain;
+    scroll-snap-type: x mandatory; scrollbar-width: none;
+    margin: 0 -32px; padding: 4px 32px 10px; scroll-padding: 0 32px;
+  }
+  .portalGrid::-webkit-scrollbar { display: none; }
+  .portalGrid > * { flex: 0 0 min(72%, 300px); scroll-snap-align: start; }
   .portalCard { padding: 18px; }
+  .portalCard:hover { transform: none; }
+  .portalNote { display: none; }
+  :global(#portals) .secHeadRow > p { display: none; }
+}
+@media (max-width: 720px) {
+  .portalGrid { margin: 0 -20px; padding: 4px 20px 10px; scroll-padding: 0 20px; }
+  .portalGrid > * { flex-basis: 78%; }
+}
+@media (max-width: 420px) {
+  .portalGrid { margin: 0 -16px; padding: 4px 16px 10px; scroll-padding: 0 16px; }
+  .portalGrid > * { flex-basis: 82%; }
 }
