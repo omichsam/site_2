@@ -1,7 +1,9 @@
 # Deploy on every push to main:
 #   1. website → built here, then uploaded to cPanel (Host Pinnacle) over FTPS
 #   2. portal  → Cloudflare Worker (only when CLOUDFLARE_API_TOKEN is set)
-# Run it by hand from the Actions tab with "Run workflow".
+# Run it by hand from the Actions tab with "Run workflow". The portal also runs
+# it when someone presses Publish (Website → Publishing in the portal): the build
+# downloads the content published there (scripts/pull-content.mjs).
 # Setup: docs/DEPLOY.md
 name: Deploy
 
@@ -34,9 +36,11 @@ jobs:
       - name: Install
         run: npm ci
 
-      - name: Build (type-check, bundle, prerender every page)
+      - name: Build (download published content, type-check, bundle, prerender every page)
         run: npm run build
         env:
+          # Where the build downloads content published in the portal. Falls back to CRM_API.
+          CMS_API: ${{ vars.CMS_API || vars.CRM_API }}
           # Repository variables (Settings → Secrets and variables → Actions → Variables).
           VITE_SITE_URL: ${{ vars.SITE_URL || 'https://avenyraglobal.com' }}
           VITE_CRM_API: ${{ vars.CRM_API }}
@@ -87,6 +91,13 @@ jobs:
         if: env.HAS_TOKEN == 'true'
         working-directory: crm
         run: npm ci
+
+      # The portal's editors start from the website's built-in content; refresh it from src/content.
+      - name: Refresh the website defaults for the portal
+        if: env.HAS_TOKEN == 'true'
+        run: |
+          npm ci
+          npm run cms:defaults
 
       - name: Type-check
         if: env.HAS_TOKEN == 'true'

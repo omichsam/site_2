@@ -5,24 +5,46 @@ import type { Job } from '../content/jobs'
 
 export const CRM_API = (import.meta.env.VITE_CRM_API ?? '').replace(/\/$/, '')
 
-export type LiveJob = Omit<Job, 'closingDate'> & { closingDate: string | null; description?: string | null }
+/** What the application form asks, set in the portal (Settings → Recruitment, or per vacancy). */
+export type FieldRule = 'required' | 'optional' | 'hidden'
+export type ApplyQuestion = {
+  id: string; label: string; type: 'text' | 'long' | 'choice' | 'multi' | 'dropdown' | 'yesno' | 'number' | 'date' | 'file' | 'rating'
+  options: string[]; required: boolean; help?: string
+  /** Only asked when an earlier question has this answer. */
+  showIf?: { q: string; equals: string } | null
+}
+export type ApplyForm = {
+  fields: Partial<Record<'phone' | 'location' | 'qualification' | 'experience' | 'linkedin' | 'salary' | 'notice' | 'coverLetter', FieldRule>> & { cv?: 'required' | 'optional' }
+  questions: ApplyQuestion[]
+}
+export type LiveJob = Omit<Job, 'closingDate'> & {
+  closingDate: string | null; description?: string | null; department?: string | null; workMode?: string | null; salary?: string | null; openings?: number | null
+  responsibilities?: string[]; qualifications?: string[]; skills?: string[]; competencies?: string[]; benefits?: string[]
+  experience?: string | null; reportingLine?: string | null; form?: ApplyForm
+}
 
 /**
- * Open jobs published in the portal. Null until loaded (and always null without
- * the portal), so the prerendered page keeps the jobs from content/jobs.ts.
+ * Open jobs published in the portal, and the form for a general CV. Null until
+ * loaded (and always null without the portal), so the prerendered page keeps the
+ * jobs from content/jobs.ts.
  */
-export function useLiveJobs() {
-  const [jobs, setJobs] = useState<LiveJob[] | null>(null)
+export function useLiveCareers() {
+  const [data, setData] = useState<{ jobs: LiveJob[]; form: ApplyForm | null } | null>(null)
   useEffect(() => {
     if (!CRM_API) return
     let alive = true
     fetch(`${CRM_API}/api/jobs`)
       .then((r) => (r.ok ? r.json() : null))
-      .then((data: { jobs?: LiveJob[] } | null) => { if (alive && data?.jobs) setJobs(data.jobs) })
+      .then((res: { jobs?: LiveJob[]; form?: ApplyForm } | null) => { if (alive && res?.jobs) setData({ jobs: res.jobs, form: res.form ?? null }) })
       .catch(() => { /* keep the built-in list */ })
     return () => { alive = false }
   }, [])
-  return jobs
+  return data
+}
+
+/** Open jobs only. */
+export function useLiveJobs() {
+  return useLiveCareers()?.jobs ?? null
 }
 
 /**

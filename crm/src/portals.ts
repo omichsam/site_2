@@ -1,0 +1,608 @@
+// Portals for people outside the team (pages in public/: account.html, client.html).
+//
+//  - Applicants: anyone signs in with their email and a one-time code (no password). They see all
+//    their applications, keep a profile and a CV, apply to open vacancies with them, and choose job
+//    alerts. Each application still opens on its private page (/my-application#<token>).
+//  - Client employers: people at a client company, invited by the team (Contacts → company →
+//    Client portal). They see only their company's vacancies, the candidates the team has shared,
+//    give feedback on them, and ask for a new vacancy.
+//
+// Sessions: a random token in an HttpOnly, Secure, SameSite=Lax cookie (avg_portal), stored as a
+// hash, separate from staff sessions. Changes need the header x-portal: 1, which other sites
+// can't send without permission. Codes are 6 digits, kept as a hash, valid for 10 minutes and
+// 5 tries; requests are rate-limited by connection and by address.
+import { logActivity } from './activity'
+import { type User, sha256 } from './auth'
+import { deleteBlob, fileLimit, openBlob, putBlob } from './blobs'
+import { getEnquiry, logEvent, stageOf, type EnquiryRow } from './enquiries'
+import { publicStep, wantedDocs } from './ats'
+import { sendMail } from './mail'
+import { notify } from './notify'
+import { can, denied } from './permissions'
+import { nextRef, slugify } from './recruitment'
+import { settings, type Settings } from './settings'
+import { type Env, clean, clientIp, fail, isEmail, json, nowIso, overLimit, randomHex } from './util'
+
+type Kind = 'applicant' | 'client'
+interface Account {
+  id: number; kind: Kind; email: string; name: string | null; contact_id: number | null; company_id: number | null; job_title: string | null
+  status: string; prefs: string | null; alerts_sent_at: string | null; invited_by: string | null; created_at: string; last_seen_at: string | null
+}
+type Submit = (env: Env, ctx: ExecutionContext, data: FormData, opts: { savedCv?: { key: string; name: string; size: number; type: string } | null; source?: string }) =>
+  Promise<{ ref: string; contactId: number | null } | { error: string; status: number }>
+
+const COOKIE = 'avg_portal'
+const DAYS: Record<Kind, number> = { applicant: 30, client: 7 }
+const CODE_MINUTES = 10
+const parse = <T>(s: string | null | undefined, fallback: T): T => { try { return s ? (JSON.parse(s) as T) : fallback } catch { return fallback } }
+const crm = (env: Env) => env.CRM_URL.replace(/\/$/, '')
+const site = (env: Env) => (env.SITE_ORIGIN ?? '').split(',')[0]?.trim().replace(/\/$/, '') || crm(env)
+const CV_TYPES: Record<string, { mime: string; magic: number[] }> = {
+  pdf: { mime: 'application/pdf', magic: [0x25, 0x50, 0x44, 0x46] },
+  docx: { mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', magic: [0x50, 0x4b, 0x03, 0x04] },
+  doc: { mime: 'application/msword', magic: [0xd0, 0xcf, 0x11, 0xe0] },
+}
+const fileHeaders = (name: string, type: string) => ({
+  'content-type': type, 'content-disposition': `attachment; filename="${name.replace(/["\\\r\n]/g, '_')}"`, 'x-content-type-options': 'nosniff', 'cache-control': 'private, no-store',
+})
+/** How a person outside the team is named in the log and on the conversation. */
+const who = (a: Account, company = '') => `${a.name || a.email} (${a.kind === 'client' ? company || 'client' : 'applicant'})`
+
+// ---------------- sessions ----------------
+
+const cookieValue = (req: Request) => (req.headers.get('cookie') ?? '').split(/;\s*/).find((c) => c.startsWith(`${COOKIE}=`))?.slice(COOKIE.length + 1) ?? ''
+const setCookie = (token: string, days: number) => `${COOKIE}=${token}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${days * 86400}`
+const clearCookie = () => `${COOKIE}=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0`
+
+async function currentAccount(env: Env, req: Request): Promise<Account | null> {
+  const token = cookieValue(req)
+  if (!/^[a-f0-9]{64}$/.test(token)) return null
+  const a = await env.DB.prepare(`SELECT a.* FROM portal_sessions s JOIN portal_accounts a ON a.id = s.account_id
+    WHERE s.token_hash = ? AND s.expires_at > ? AND a.status = 'active'`).bind(await sha256(token), nowIso()).first<Account>()
+  if (a && (!a.last_seen_at || Date.now() - Date.parse(a.last_seen_at) > 3600e3)) await env.DB.prepare('UPDATE portal_accounts SET last_seen_at = ? WHERE id = ?').bind(nowIso(), a.id).run()
+  return a
+}
+
+async function startSession(env: Env, a: Account, req: Request) {
+  const token = randomHex(32)
+  const days = DAYS[a.kind]
+  await env.DB.batch([
+    env.DB.prepare('INSERT INTO portal_sessions (token_hash, account_id, expires_at, user_agent) VALUES (?, ?, ?, ?)')
+      .bind(await sha256(token), a.id, new Date(Date.now() + days * 86400e3).toISOString(), (req.headers.get('user-agent') ?? '').slice(0, 200)),
+    env.DB.prepare('UPDATE portal_accounts SET last_seen_at = ? WHERE id = ?').bind(nowIso(), a.id),
+    // At most 5 devices: the oldest sign-ins end.
+    env.DB.prepare(`DELETE FROM portal_sessions WHERE account_id = ? AND token_hash NOT IN (SELECT token_hash FROM portal_sessions WHERE account_id = ? ORDER BY created_at DESC LIMIT 5)`).bind(a.id, a.id),
+  ])
+  return setCookie(token, days)
+}
+
+const codeHash = (kind: Kind, email: string, code: string) => sha256(`${kind}:${email}:${code}`)
+
+/** Emails a sign-in code. Clients only get one if they have an active account; the answer is the same either way. */
+async function sendCode(req: Request, env: Env, b: Record<string, unknown>) {
+  const kind: Kind = b.kind === 'client' ? 'client' : 'applicant'
+  const email = clean(b.email, 254).toLowerCase()
+  if (!isEmail(email)) return fail('Enter a valid email address.')
+  if (await overLimit(env, `pcode-ip:${clientIp(req)}`, 20, 3600)) return fail('Too many codes asked for from this connection. Please try again later.', 429)
+  if (await overLimit(env, `pcode:${kind}:${email}`, 5, 900)) return fail('Several codes have already been sent to this address. Please check your email, or try again in 15 minutes.', 429)
+  const done = json({ ok: true, sent: true })
+  if (kind === 'client') {
+    const a = await env.DB.prepare(`SELECT id FROM portal_accounts WHERE kind = 'client' AND email = ? AND status = 'active'`).bind(email).first()
+    if (!a) return done
+  }
+  const code = String(crypto.getRandomValues(new Uint32Array(1))[0] % 1_000_000).padStart(6, '0')
+  await env.DB.batch([
+    env.DB.prepare(`DELETE FROM portal_codes WHERE kind = ? AND email = ? AND id NOT IN (SELECT id FROM portal_codes WHERE kind = ? AND email = ? ORDER BY id DESC LIMIT 2)`).bind(kind, email, kind, email),
+    env.DB.prepare('INSERT INTO portal_codes (kind, email, code_hash, expires_at) VALUES (?, ?, ?, ?)').bind(kind, email, await codeHash(kind, email, code), new Date(Date.now() + CODE_MINUTES * 60e3).toISOString()),
+  ])
+  const s = await settings(env)
+  const page = kind === 'client' ? 'client portal' : 'applicant account'
+  await sendMail(env, {
+    to: email,
+    subject: `${code} is your ${s.senderName} sign-in code`,
+    text: `Your code to sign in to your ${s.senderName} ${page} is:\n\n${code}\n\nIt works for ${CODE_MINUTES} minutes. If you didn't ask for it, you can ignore this email: nobody can sign in without the code.\n\n${s.senderName}`,
+  }).catch((err) => console.error('portal code', err))
+  return done
+}
+
+async function verifyCode(req: Request, env: Env, b: Record<string, unknown>) {
+  const kind: Kind = b.kind === 'client' ? 'client' : 'applicant'
+  const email = clean(b.email, 254).toLowerCase()
+  const code = clean(b.code, 12).replace(/\D/g, '')
+  if (!isEmail(email) || code.length !== 6) return fail('Enter the 6-digit code from the email.')
+  if (await overLimit(env, `pverify-ip:${clientIp(req)}`, 30, 3600)) return fail('Too many tries from this connection. Please try again later.', 429)
+  const rows = (await env.DB.prepare('SELECT id, code_hash, attempts FROM portal_codes WHERE kind = ? AND email = ? AND expires_at > ? ORDER BY id DESC LIMIT 3')
+    .bind(kind, email, nowIso()).all<{ id: number; code_hash: string; attempts: number }>()).results
+  const usable = rows.filter((r) => r.attempts < 5)
+  const hash = await codeHash(kind, email, code)
+  if (!usable.some((r) => r.code_hash === hash)) {
+    if (rows.length) await env.DB.prepare(`UPDATE portal_codes SET attempts = attempts + 1 WHERE kind = ? AND email = ?`).bind(kind, email).run()
+    return fail(rows.length && !usable.length ? 'Too many wrong tries. Ask for a new code.' : 'That code is not right, or it has expired. Check the latest email, or ask for a new code.')
+  }
+  await env.DB.prepare('DELETE FROM portal_codes WHERE kind = ? AND email = ?').bind(kind, email).run()
+  if (kind === 'applicant') {
+    await env.DB.prepare(`INSERT INTO portal_accounts (kind, email, contact_id, name) VALUES ('applicant', ?, (SELECT id FROM contacts WHERE email = ?), (SELECT name FROM contacts WHERE email = ?))
+      ON CONFLICT(kind, email) DO UPDATE SET contact_id = COALESCE(portal_accounts.contact_id, excluded.contact_id), name = COALESCE(portal_accounts.name, excluded.name)`).bind(email, email, email).run()
+  }
+  const a = await env.DB.prepare(`SELECT * FROM portal_accounts WHERE kind = ? AND email = ? AND status = 'active'`).bind(kind, email).first<Account>()
+  if (!a) return fail('This address doesn’t have access to the client portal. Ask your contact at Avenyra to invite you.', 403)
+  const cookie = await startSession(env, a, req)
+  await logActivity(env, who(a), 'login', kind === 'client' ? 'company' : 'contact', kind === 'client' ? a.company_id : a.contact_id, `Signed in to the ${kind === 'client' ? 'client portal' : 'applicant account'}`, { source: 'website' })
+  return json({ ok: true, kind }, 200, { 'set-cookie': cookie })
+}
+
+// ---------------- the public routes ----------------
+
+export async function portalRoute(req: Request, env: Env, url: URL, ctx: ExecutionContext, submit: Submit): Promise<Response> {
+  const path = url.pathname.replace(/\/$/, '')
+  const get = req.method === 'GET'
+  if (!get && req.headers.get('x-portal') !== '1') return fail('Not allowed', 403)
+  if (await overLimit(env, `portal:${clientIp(req)}`, 900, 3600)) return fail('Too many requests. Please try again in a while.', 429)
+  const body = async () => (req.headers.get('content-type')?.includes('application/json') ? ((await req.json().catch(() => ({}))) as Record<string, unknown>) : {})
+
+  if (path === '/api/p/code' && req.method === 'POST') return sendCode(req, env, await body())
+  if (path === '/api/p/verify' && req.method === 'POST') return verifyCode(req, env, await body())
+  if (path === '/api/p/signout' && req.method === 'POST') {
+    const token = cookieValue(req)
+    if (/^[a-f0-9]{64}$/.test(token)) await env.DB.prepare('DELETE FROM portal_sessions WHERE token_hash = ?').bind(await sha256(token)).run()
+    return json({ ok: true }, 200, { 'set-cookie': clearCookie() })
+  }
+  const a = await currentAccount(env, req)
+  // Who is signed in (kind null: nobody). Asked by the pages before anything else, so it never fails.
+  if (path === '/api/p/me' && get) return json(a ? { ok: true, kind: a.kind, email: a.email, name: a.name } : { ok: true, kind: null })
+  if (!a) return fail('Please sign in.', 401, { 'set-cookie': clearCookie() })
+  if (a.kind === 'applicant' && path.startsWith('/api/p/applicant')) return applicantRoute(req, env, path, a, ctx, submit, body)
+  if (a.kind === 'client' && path.startsWith('/api/p/client')) return clientRoute(req, env, path, a, body)
+  return fail('Not found', 404)
+}
+
+// ---------------- applicants ----------------
+
+interface Profile { name: string; phone: string; location: string; education: string; experience: string; skills: string; linkedin: string; summary: string }
+const PROFILE_FIELDS = ['location', 'education', 'experience', 'skills', 'linkedin', 'summary'] as const
+type CandRow = Record<(typeof PROFILE_FIELDS)[number], string | null> & { pool_consent: number; erase_requested_at: string | null; keep_until: string | null
+  profile_cv_key: string | null; profile_cv_name: string | null; profile_cv_type: string | null; profile_cv_size: number | null; profile_cv_at: string | null }
+type Alerts = { on: boolean; fields: string[]; words: string }
+
+/** The contact record for this account, made from the account when there is none yet. */
+async function ensureContact(env: Env, a: Account, name?: string, phone?: string) {
+  const nm = name || a.name || a.email.split('@')[0]
+  await env.DB.prepare(`INSERT INTO contacts (email, name, phone) VALUES (?, ?, ?) ON CONFLICT(email) DO UPDATE SET
+      name = CASE WHEN ? <> '' THEN excluded.name ELSE contacts.name END, phone = COALESCE(excluded.phone, contacts.phone), updated_at = ?`)
+    .bind(a.email, nm, phone || null, name ?? '', nowIso()).run()
+  const c = await env.DB.prepare('SELECT id FROM contacts WHERE email = ?').bind(a.email).first<{ id: number }>()
+  if (!c) throw new Error('contact')
+  await env.DB.prepare('INSERT INTO candidates (contact_id) VALUES (?) ON CONFLICT(contact_id) DO NOTHING').bind(c.id).run()
+  if (a.contact_id !== c.id || (name && a.name !== name)) await env.DB.prepare('UPDATE portal_accounts SET contact_id = ?, name = COALESCE(?, name) WHERE id = ?').bind(c.id, name || null, a.id).run()
+  a.contact_id = c.id
+  if (name) a.name = name
+  return c.id
+}
+
+async function applicantData(env: Env, s: Settings, a: Account) {
+  const contact = a.contact_id ? await env.DB.prepare('SELECT id, name, phone FROM contacts WHERE id = ?').bind(a.contact_id).first<{ id: number; name: string; phone: string | null }>() : null
+  const cand = contact ? await env.DB.prepare('SELECT * FROM candidates WHERE contact_id = ?').bind(contact.id).first<CandRow>() : null
+  const apps = contact ? (await env.DB.prepare(`SELECT e.*, j.title AS job_title, j.ref AS job_ref, j.slug AS job_slug, j.location AS job_location
+      FROM enquiries e LEFT JOIN jobs j ON j.id = e.job_id
+      WHERE e.contact_id = ? AND e.form = 'cv' AND COALESCE(e.mail_folder, '') NOT IN ('spam', 'trash') ORDER BY e.created_at DESC LIMIT 100`)
+    .bind(contact.id).all<EnquiryRow & { applicant_token: string | null; job_title: string | null; job_ref: string | null; job_slug: string | null; job_location: string | null }>()).results : []
+  const applications = []
+  for (const e of apps) {
+    if (!e.applicant_token) {
+      e.applicant_token = randomHex(16)
+      await env.DB.prepare('UPDATE enquiries SET applicant_token = ? WHERE id = ? AND applicant_token IS NULL').bind(e.applicant_token, e.id).run()
+    }
+    const step = publicStep(s, stageOf(s, e), e)
+    const todo: string[] = []
+    if (!step.final) {
+      const offer = await env.DB.prepare(`SELECT 1 FROM offers WHERE enquiry_id = ? AND status = 'sent' LIMIT 1`).bind(e.id).first()
+      if (offer) todo.push('Reply to your job offer')
+      const slots = await env.DB.prepare(`SELECT 1 FROM slot_invites i WHERE i.enquiry_id = ? AND NOT EXISTS (SELECT 1 FROM interview_slots b WHERE b.batch = i.batch AND b.enquiry_id = ?)
+          AND EXISTS (SELECT 1 FROM interview_slots sl WHERE sl.batch = i.batch AND sl.enquiry_id IS NULL AND sl.starts_on >= ?) LIMIT 1`).bind(e.id, e.id, nowIso().slice(0, 10)).first()
+      if (slots) todo.push('Choose an interview time')
+      if ((await wantedDocs(env, s, e)).some((d) => d.status === 'missing' || d.status === 'rejected')) todo.push('Send documents')
+    }
+    applications.push({
+      ref: e.ref, applied: e.created_at, step, todo,
+      job: e.job_title ? { title: e.job_title, ref: e.job_ref, slug: e.job_slug, location: e.job_location } : null,
+      link: s.recruitment.applicantLink ? `/my-application#${e.applicant_token}` : null,
+    })
+  }
+  const prefs = parse<{ alerts?: Alerts }>(a.prefs, {})
+  const fields = (await env.DB.prepare(`SELECT DISTINCT field FROM jobs WHERE field IS NOT NULL AND field <> '' AND status IN ('open', 'closed', 'paused') ORDER BY field LIMIT 60`).all<{ field: string }>()).results.map((r) => r.field)
+  return {
+    company: s.senderName, contactEmail: s.senderEmail, email: a.email, site: site(env),
+    profile: {
+      name: contact?.name ?? a.name ?? '', phone: contact?.phone ?? '',
+      ...(Object.fromEntries(PROFILE_FIELDS.map((k) => [k, cand?.[k] ?? ''])) as Record<(typeof PROFILE_FIELDS)[number], string>),
+      cv: cand?.profile_cv_key ? { name: cand.profile_cv_name, size: cand.profile_cv_size, at: cand.profile_cv_at } : null,
+    },
+    applications,
+    applied: applications.filter((x) => x.job?.slug && !['withdrawn'].includes(x.step.key)).map((x) => x.job!.slug),
+    alerts: { on: false, fields: [], words: '', ...(prefs.alerts ?? {}) }, fields,
+    privacy: { pool: !!cand?.pool_consent, keepUntil: cand?.keep_until ?? null, eraseRequested: !!cand?.erase_requested_at, poolMonths: s.recruitment.poolMonths },
+    cvMaxMb: Math.floor(fileLimit(env, s.intake.cvMaxMb * 1024 * 1024) / 1048576),
+  }
+}
+
+async function applicantRoute(req: Request, env: Env, path: string, a: Account, ctx: ExecutionContext, submit: Submit, body: () => Promise<Record<string, unknown>>): Promise<Response> {
+  const s = await settings(env)
+  const sub = path.slice('/api/p/applicant'.length)
+  const me = who(a)
+  if (sub === '' && req.method === 'GET') return json({ ok: true, ...(await applicantData(env, s, a)) })
+
+  if (sub === '/profile' && req.method === 'PUT') {
+    const b = await body()
+    const p: Profile = {
+      name: clean(b.name, 120), phone: clean(b.phone, 40), location: clean(b.location, 120), education: clean(b.education, 2000, true), experience: clean(b.experience, 2000, true),
+      skills: clean(b.skills, 2000, true), linkedin: clean(b.linkedin, 200), summary: clean(b.summary, 2000, true),
+    }
+    if (!p.name) return fail('Enter your full name.')
+    if (p.linkedin && !/^https?:\/\/[^\s<>"]+$/i.test(p.linkedin)) return fail('Enter the LinkedIn or portfolio link as a full web address (https://…).')
+    const cid = await ensureContact(env, a, p.name, p.phone)
+    await env.DB.prepare(`UPDATE candidates SET ${PROFILE_FIELDS.map((k) => `${k} = ?`).join(', ')}, updated_by = ?, updated_at = ? WHERE contact_id = ?`)
+      .bind(...PROFILE_FIELDS.map((k) => p[k] || null), `${p.name} (applicant)`, nowIso(), cid).run()
+    await logActivity(env, me, 'updated', 'contact', cid, 'Profile updated by the applicant in their account', { source: 'website' })
+    return json({ ok: true, ...(await applicantData(env, s, a)) })
+  }
+
+  if (sub === '/cv' && req.method === 'POST') {
+    const max = fileLimit(env, s.intake.cvMaxMb * 1024 * 1024)
+    if (Number(req.headers.get('content-length') ?? 0) > max + 64 * 1024) return fail(`The file is too large. The limit is ${Math.floor(max / 1048576)} MB.`, 413)
+    if (await overLimit(env, `pcv:${a.id}`, 20, 86400)) return fail('You have changed your CV many times today. Please try again tomorrow.', 429)
+    const data = await req.formData().catch(() => null)
+    const file = data?.get('file')
+    if (!file || typeof file === 'string' || !file.size) return fail('Choose your CV file.')
+    if (file.size > max) return fail(`The file is too large. The limit is ${Math.floor(max / 1048576)} MB.`, 413)
+    const ext = (file.name.split('.').pop() ?? '').toLowerCase()
+    const kind = CV_TYPES[ext]
+    const head = new Uint8Array(await file.slice(0, 4).arrayBuffer())
+    if (!kind || !kind.magic.every((x, i) => head[i] === x)) return fail('Please choose a PDF or Word file (.pdf, .docx or .doc).')
+    const name = file.name.replace(/[^\w.\- ()]+/g, '_').slice(-120) || `cv.${ext}`
+    const cid = await ensureContact(env, a)
+    const old = await env.DB.prepare('SELECT profile_cv_key FROM candidates WHERE contact_id = ?').bind(cid).first<{ profile_cv_key: string | null }>()
+    const key = await putBlob(env, 'profile-cv', file, { name, type: kind.mime, ext })
+    await env.DB.prepare('UPDATE candidates SET profile_cv_key = ?, profile_cv_name = ?, profile_cv_type = ?, profile_cv_size = ?, profile_cv_at = ? WHERE contact_id = ?')
+      .bind(key, name, kind.mime, file.size, nowIso(), cid).run()
+    await deleteBlob(env, old?.profile_cv_key)
+    return json({ ok: true, ...(await applicantData(env, s, a)) })
+  }
+  if (sub === '/cv' && (req.method === 'GET' || req.method === 'DELETE')) {
+    const c = a.contact_id ? await env.DB.prepare('SELECT profile_cv_key, profile_cv_name, profile_cv_type FROM candidates WHERE contact_id = ?').bind(a.contact_id).first<{ profile_cv_key: string | null; profile_cv_name: string | null; profile_cv_type: string | null }>() : null
+    if (!c?.profile_cv_key) return fail('There is no CV in your account.', 404)
+    if (req.method === 'DELETE') {
+      await deleteBlob(env, c.profile_cv_key)
+      await env.DB.prepare('UPDATE candidates SET profile_cv_key = NULL, profile_cv_name = NULL, profile_cv_type = NULL, profile_cv_size = NULL, profile_cv_at = NULL WHERE contact_id = ?').bind(a.contact_id).run()
+      return json({ ok: true, ...(await applicantData(env, s, a)) })
+    }
+    const file = await openBlob(env, c.profile_cv_key)
+    if (!file) return fail('The file could not be found. Please upload it again.', 404)
+    return new Response(file, { headers: fileHeaders(c.profile_cv_name ?? 'cv', c.profile_cv_type ?? 'application/octet-stream') })
+  }
+
+  if (sub === '/apply' && req.method === 'POST') {
+    if (!s.intake.cvOpen) return fail(s.intake.closedMessage, 503)
+    if (await overLimit(env, `papply:${a.id}`, 15, 86400)) return fail('You have sent many applications today. Please try again tomorrow.', 429)
+    const data = await req.formData().catch(() => null)
+    if (!data) return fail('Invalid request')
+    const slug = clean(data.get('job'), 80)
+    if (!slug) return fail('Choose the vacancy to apply for.')
+    const mine = await applicantData(env, s, a)
+    if (mine.applied.includes(slug)) return fail('You have already applied for this vacancy. You can follow it under “My applications”.')
+    if (!mine.profile.name) return fail('Add your full name to your profile first.')
+    // Who they are comes from the account, not from the form; profile answers fill what wasn't typed.
+    data.set('fullName', mine.profile.name)
+    data.set('email', a.email)
+    const fill: [string, string][] = [['phone', mine.profile.phone], ['location', String(mine.profile.location ?? '')], ['linkedin', String(mine.profile.linkedin ?? '')]]
+    for (const [k, v] of fill) if (!clean(data.get(k), 200) && v) data.set(k, v)
+    const cand = a.contact_id ? await env.DB.prepare('SELECT profile_cv_key, profile_cv_name, profile_cv_type, profile_cv_size FROM candidates WHERE contact_id = ?').bind(a.contact_id)
+      .first<{ profile_cv_key: string | null; profile_cv_name: string | null; profile_cv_type: string | null; profile_cv_size: number | null }>() : null
+    const saved = cand?.profile_cv_key ? { key: cand.profile_cv_key, name: cand.profile_cv_name ?? 'cv.pdf', type: cand.profile_cv_type ?? 'application/pdf', size: cand.profile_cv_size ?? 0 } : null
+    const r = await submit(env, ctx, data, { savedCv: saved, source: 'Applicant account' })
+    if ('error' in r) return fail(r.error, r.status)
+    if (r.contactId && a.contact_id !== r.contactId) await env.DB.prepare('UPDATE portal_accounts SET contact_id = ? WHERE id = ?').bind(r.contactId, a.id).run()
+    a.contact_id = r.contactId ?? a.contact_id
+    return json({ ok: true, ref: r.ref, ...(await applicantData(env, s, a)) }, 201)
+  }
+
+  if (sub === '/alerts' && req.method === 'PUT') {
+    const b = await body()
+    const fields = Array.isArray(b.fields) ? [...new Set(b.fields.map((x) => clean(x, 80)).filter(Boolean))].slice(0, 20) : []
+    const alerts: Alerts = { on: b.on === true, fields, words: clean(b.words, 200) }
+    const prefs = { ...parse<Record<string, unknown>>(a.prefs, {}), alerts }
+    // Turning alerts on starts from now: no flood of older vacancies.
+    await env.DB.prepare('UPDATE portal_accounts SET prefs = ?, alerts_sent_at = CASE WHEN ? THEN COALESCE(alerts_sent_at, ?) ELSE alerts_sent_at END WHERE id = ?')
+      .bind(JSON.stringify(prefs), alerts.on ? 1 : 0, nowIso(), a.id).run()
+    a.prefs = JSON.stringify(prefs)
+    return json({ ok: true, ...(await applicantData(env, s, a)) })
+  }
+
+  if (sub === '/privacy' && req.method === 'POST') {
+    const b = await body()
+    const cid = await ensureContact(env, a)
+    if (b.erase === true) {
+      await env.DB.prepare('UPDATE candidates SET erase_requested_at = COALESCE(erase_requested_at, ?), pool_consent = 0 WHERE contact_id = ?').bind(nowIso(), cid).run()
+      await logActivity(env, me, 'updated', 'contact', cid, 'The applicant asked for their data to be deleted (from their account)', { source: 'website' })
+      await notify(env, { perm: 'recruit.privacy' }, { kind: 'approval', title: `Data deletion request: ${a.name || a.email}`, body: 'Delete their data from the candidate profile (Candidates → profile → Delete data).', link: `#/candidates/${cid}` })
+    } else {
+      const keep = b.pool === true
+      const months = s.recruitment.poolMonths
+      const until = keep && months ? new Date(Date.now() + months * 30.44 * 86400e3).toISOString().slice(0, 10) : null
+      await env.DB.prepare('UPDATE candidates SET pool_consent = ?, consent_at = ?, keep_until = ?, renewal_sent_at = NULL, updated_at = ? WHERE contact_id = ?').bind(keep ? 1 : 0, nowIso(), until, nowIso(), cid).run()
+      await logActivity(env, me, 'updated', 'contact', cid, `Talent pool consent ${keep ? 'given' : 'withdrawn'} by the applicant (from their account)`, { source: 'website' })
+    }
+    return json({ ok: true, ...(await applicantData(env, s, a)) })
+  }
+
+  // Closing the account: the sign-in, alerts and saved CV go. Applications stay with the team
+  // (they follow the usual retention), unless the applicant also asks for their data to be deleted.
+  if (sub === '' && req.method === 'DELETE') {
+    if (a.contact_id) {
+      const c = await env.DB.prepare('SELECT profile_cv_key FROM candidates WHERE contact_id = ?').bind(a.contact_id).first<{ profile_cv_key: string | null }>()
+      await deleteBlob(env, c?.profile_cv_key)
+      await env.DB.prepare('UPDATE candidates SET profile_cv_key = NULL, profile_cv_name = NULL, profile_cv_type = NULL, profile_cv_size = NULL, profile_cv_at = NULL WHERE contact_id = ?').bind(a.contact_id).run()
+    }
+    await env.DB.batch([
+      env.DB.prepare('DELETE FROM portal_sessions WHERE account_id = ?').bind(a.id),
+      env.DB.prepare('DELETE FROM portal_accounts WHERE id = ?').bind(a.id),
+    ])
+    await logActivity(env, me, 'deleted', 'contact', a.contact_id, 'The applicant closed their account', { source: 'website' })
+    return json({ ok: true }, 200, { 'set-cookie': clearCookie() })
+  }
+  return fail('Not found', 404)
+}
+
+/** Every morning: new vacancies that match each applicant's alerts, in one email. */
+export async function jobAlerts(env: Env) {
+  const accounts = (await env.DB.prepare(`SELECT * FROM portal_accounts WHERE kind = 'applicant' AND status = 'active' AND prefs LIKE '%"on":true%' LIMIT 2000`).all<Account>()).results
+  if (!accounts.length) return
+  const today = new Date().toISOString().slice(0, 10)
+  const jobs = (await env.DB.prepare(`SELECT slug, title, field, location, summary, employment_type, published_at, closing_date FROM jobs
+      WHERE status = 'open' AND (closing_date IS NULL OR closing_date >= ?) AND published_at > ? ORDER BY published_at DESC`).bind(today, new Date(Date.now() - 14 * 86400e3).toISOString())
+    .all<{ slug: string; title: string; field: string | null; location: string | null; summary: string | null; employment_type: string | null; published_at: string; closing_date: string | null }>()).results
+  const s = await settings(env)
+  for (const a of accounts) {
+    const al = parse<{ alerts?: Alerts }>(a.prefs, {}).alerts
+    if (!al?.on) continue
+    const since = a.alerts_sent_at ?? a.created_at
+    const words = al.words.toLowerCase().split(/[,;]+|\s+/).map((w) => w.trim()).filter((w) => w.length > 1)
+    const match = jobs.filter((j) => j.published_at > since
+      && (!al.fields.length || (j.field && al.fields.includes(j.field)))
+      && (!words.length || words.some((w) => `${j.title} ${j.summary ?? ''} ${j.field ?? ''} ${j.location ?? ''}`.toLowerCase().includes(w))))
+    if (match.length) {
+      const lines = match.slice(0, 15).map((j) => `• ${j.title}${j.location ? `, ${j.location}` : ''}${j.closing_date ? ` (closes ${j.closing_date})` : ''}\n  ${site(env)}/careers`)
+      await sendMail(env, {
+        to: a.email,
+        subject: match.length === 1 ? `New vacancy: ${match[0].title}` : `${match.length} new vacancies at ${s.senderName}`,
+        text: `Hello${a.name ? ` ${a.name.split(/\s+/)[0]}` : ''},\n\nNew vacancies that match your job alerts:\n\n${lines.join('\n\n')}\n\nApply in a few clicks from your account, with your saved CV: ${crm(env)}/account\n\nTo change or stop these emails, open Job alerts in your account.\n\n${s.senderName}`,
+      }).catch((err) => console.error('job alert', err))
+    }
+    await env.DB.prepare('UPDATE portal_accounts SET alerts_sent_at = ? WHERE id = ?').bind(nowIso(), a.id).run()
+  }
+}
+
+/** Every morning: expired sign-ins and codes. */
+export const prunePortal = (env: Env) => env.DB.batch([
+  env.DB.prepare('DELETE FROM portal_sessions WHERE expires_at < ?').bind(nowIso()),
+  env.DB.prepare('DELETE FROM portal_codes WHERE expires_at < ?').bind(nowIso()),
+])
+
+// ---------------- client employers ----------------
+
+const DECISIONS: Record<string, string> = { interview: 'Would like to interview', maybe: 'Maybe', decline: 'Not for us' }
+const clientStatus = (st: string) => (st === 'open' ? 'Open' : st === 'paused' ? 'Paused' : st === 'closed' ? 'Closed' : 'Being prepared')
+
+async function clientData(env: Env, s: Settings, a: Account) {
+  const company = await env.DB.prepare('SELECT id, name FROM companies WHERE id = ?').bind(a.company_id).first<{ id: number; name: string }>()
+  if (!company) return null
+  const jobs = (await env.DB.prepare(`SELECT id, ref, title, location, status, openings, employment_type, published_at, closing_date, created_at, created_by FROM jobs
+      WHERE client_company_id = ? ORDER BY CASE status WHEN 'open' THEN 0 WHEN 'paused' THEN 1 WHEN 'closed' THEN 3 ELSE 2 END, created_at DESC LIMIT 100`).bind(company.id)
+    .all<{ id: number; ref: string | null; title: string; location: string | null; status: string; openings: number | null; employment_type: string | null; published_at: string | null; closing_date: string | null; created_at: string; created_by: string | null }>()).results
+  const ids = jobs.map((j) => j.id)
+  const q = ids.map(() => '?').join(',') || 'NULL'
+  const counts = ids.length ? (await env.DB.prepare(`SELECT job_id, COUNT(*) AS total, SUM(client_shared_at IS NOT NULL AND withdrawn_at IS NULL) AS shared, SUM(status = 'won') AS hired,
+      SUM(status NOT IN ('won', 'lost', 'closed') AND withdrawn_at IS NULL) AS active
+      FROM enquiries WHERE form = 'cv' AND job_id IN (${q}) AND COALESCE(mail_folder, '') NOT IN ('spam', 'trash') GROUP BY job_id`).bind(...ids)
+    .all<{ job_id: number; total: number; shared: number; hired: number; active: number }>()).results : []
+  const shared = ids.length ? (await env.DB.prepare(`SELECT e.id, e.ref, e.job_id, e.stage, e.status, e.form, e.client_shared_at, e.client_cv, e.cv_key IS NOT NULL AS has_cv, e.details,
+        c.name, cd.location, cd.education, cd.experience, cd.skills, cd.summary
+      FROM enquiries e JOIN contacts c ON c.id = e.contact_id LEFT JOIN candidates cd ON cd.contact_id = e.contact_id
+      WHERE e.job_id IN (${q}) AND e.client_shared_at IS NOT NULL AND e.withdrawn_at IS NULL AND COALESCE(e.mail_folder, '') NOT IN ('spam', 'trash')
+      ORDER BY e.client_shared_at DESC`).bind(...ids)
+    .all<{ id: number; ref: string; job_id: number; stage: string | null; status: string; form: string; client_shared_at: string; client_cv: number; has_cv: number; details: string | null; name: string
+      location: string | null; education: string | null; experience: string | null; skills: string | null; summary: string | null }>()).results : []
+  const fb = shared.length ? (await env.DB.prepare(`SELECT enquiry_id, author, decision, note, created_at FROM client_feedback WHERE enquiry_id IN (${shared.map(() => '?').join(',')}) ORDER BY created_at`)
+    .bind(...shared.map((x) => x.id)).all<{ enquiry_id: number; author: string; decision: string; note: string | null; created_at: string }>()).results : []
+  const team = (await env.DB.prepare(`SELECT name, email FROM portal_accounts WHERE kind = 'client' AND company_id = ? AND status = 'active' ORDER BY name`).bind(company.id).all<{ name: string | null; email: string }>()).results
+  return {
+    company: { name: company.name }, agency: s.senderName, contactEmail: s.senderEmail, me: { name: a.name, email: a.email },
+    team: team.map((t) => t.name || t.email),
+    jobs: jobs.map((j) => {
+      const c = counts.find((x) => x.job_id === j.id)
+      return {
+        id: j.id, ref: j.ref, title: j.title, location: j.location, status: clientStatus(j.status), statusKey: j.status, openings: j.openings, type: j.employment_type,
+        published: j.published_at, closing: j.closing_date, created: j.created_at, requested: !!j.created_by?.endsWith('(client)'),
+        counts: { applications: c?.total ?? 0, shared: c?.shared ?? 0, active: c?.active ?? 0, hired: c?.hired ?? 0 },
+        candidates: shared.filter((x) => x.job_id === j.id).map((x) => {
+          const d = parse<Record<string, string>>(x.details, {})
+          return {
+            ref: x.ref, name: x.name, stage: s.recruitment.stages.find((st) => st.key === stageOf(s, x as unknown as EnquiryRow))?.label ?? '', sharedAt: x.client_shared_at,
+            location: x.location || d['Location'] || '', experience: x.experience || d['Years of experience'] || '', education: x.education || d['Highest qualification'] || '',
+            skills: x.skills || '', summary: x.summary || '', cv: !!x.client_cv && !!x.has_cv,
+            feedback: fb.filter((f) => f.enquiry_id === x.id).map((f) => ({ author: f.author, decision: f.decision, label: DECISIONS[f.decision] ?? f.decision, note: f.note, at: f.created_at })),
+          }
+        }),
+      }
+    }),
+  }
+}
+
+/** A shared candidate on one of this client's vacancies, or null. */
+async function sharedFor(env: Env, a: Account, ref: string) {
+  const e = await getEnquiry(env, ref)
+  if (!e || !e.job_id || !e.client_shared_at || e.withdrawn_at) return null
+  const job = await env.DB.prepare('SELECT id, title, client_company_id, recruiter, hiring_manager FROM jobs WHERE id = ?').bind(e.job_id)
+    .first<{ id: number; title: string; client_company_id: number | null; recruiter: string | null; hiring_manager: string | null }>()
+  return job && job.client_company_id === a.company_id ? { e: e as EnquiryRow & { client_cv: number }, job } : null
+}
+
+async function clientRoute(req: Request, env: Env, path: string, a: Account, body: () => Promise<Record<string, unknown>>): Promise<Response> {
+  const s = await settings(env)
+  const sub = path.slice('/api/p/client'.length)
+  const company = (await env.DB.prepare('SELECT name FROM companies WHERE id = ?').bind(a.company_id).first<{ name: string }>())?.name ?? ''
+  if (!company) return fail('Your company is no longer set up in the portal. Please contact us.', 403)
+  const me = who(a, company)
+  if (sub === '' && req.method === 'GET') return json({ ok: true, ...(await clientData(env, s, a)) })
+
+  const cv = sub.match(/^\/cv\/([A-Z]+-\d+)$/)
+  if (cv && req.method === 'GET') {
+    const r = await sharedFor(env, a, cv[1])
+    if (!r || !r.e.client_cv || !r.e.cv_key) return fail('This CV isn’t shared with you.', 404)
+    if (await overLimit(env, `pclientcv:${a.id}`, 100, 3600)) return fail('Too many downloads. Please try again later.', 429)
+    const file = await openBlob(env, r.e.cv_key)
+    if (!file) return fail('The CV file could not be found.', 404)
+    await logEvent(env, r.e.id, `CV opened by ${me} in the client portal`, me)
+    return new Response(file, { headers: fileHeaders(`${r.e.name} - ${r.e.cv_name ?? 'CV'}`, r.e.cv_type ?? 'application/octet-stream') })
+  }
+
+  if (sub === '/feedback' && req.method === 'POST') {
+    const b = await body()
+    const r = await sharedFor(env, a, clean(b.ref, 20))
+    if (!r) return fail('This candidate isn’t shared with you.', 404)
+    const decision = String(b.decision)
+    if (!DECISIONS[decision]) return fail('Choose what you think of this candidate.')
+    const note = clean(b.note, 2000, true)
+    if (await overLimit(env, `pfeedback:${a.id}`, 60, 3600)) return fail('Too much feedback at once. Please try again later.', 429)
+    await env.DB.prepare('INSERT INTO client_feedback (enquiry_id, account_id, author, decision, note) VALUES (?, ?, ?, ?, ?)').bind(r.e.id, a.id, me, decision, note || null).run()
+    await logEvent(env, r.e.id, `Client feedback from ${me}: ${DECISIONS[decision]}${note ? ` · “${note}”` : ''}`, me)
+    await logActivity(env, me, 'updated', 'submission', r.e.ref, `${r.e.ref}: client feedback (${DECISIONS[decision]})`, { source: 'website' })
+    await notify(env, { names: [r.e.owner, r.job.recruiter, r.job.hiring_manager] }, { kind: 'application', title: `${company}: ${DECISIONS[decision].toLowerCase()} · ${r.e.name}`, body: note || r.job.title, link: `#/${r.e.ref}` })
+    return json({ ok: true, ...(await clientData(env, s, a)) })
+  }
+
+  if (sub === '/request' && req.method === 'POST') {
+    const b = await body()
+    const title = clean(b.title, 120)
+    if (!title) return fail('Enter the job title.')
+    if (await overLimit(env, `prequest:${a.id}`, 10, 86400)) return fail('You have sent several requests today. Please contact us directly.', 429)
+    const openings = Math.min(Math.max(Math.trunc(Number(b.openings) || 1), 1), 999)
+    const start = /^\d{4}-\d{2}-\d{2}$/.test(String(b.start ?? '')) ? String(b.start) : ''
+    const description = clean(b.description, 6000, true)
+    const reason = [`Requested by ${a.name || a.email} at ${company} through the client portal.`, start ? `Wanted start: ${start}.` : '', clean(b.budget, 120) ? `Budget or salary: ${clean(b.budget, 120)}.` : ''].filter(Boolean).join(' ')
+    const ref = await nextRef(env)
+    const res = await env.DB.prepare(`INSERT INTO jobs (slug, ref, title, location, employment_type, openings, description, request_reason, requested_by, status, created_by, client_company_id)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?)`).bind(slugify(title), ref, title, clean(b.location, 120) || null, clean(b.employmentType, 60) || null, openings,
+      description || null, reason, `${a.name || a.email} (client)`, `${a.name || a.email} (client)`, a.company_id).run()
+    const id = Number(res.meta.last_row_id)
+    await logActivity(env, me, 'created', 'job', id, `Vacancy requested by ${company}: ${title} (${ref})`, { source: 'website' })
+    await notify(env, { perm: 'jobs.manage' }, { kind: 'approval', title: `${company} asked for a vacancy: ${title}`, body: `${openings} position${openings === 1 ? '' : 's'}${start ? ` · start ${start}` : ''} · from ${a.name || a.email}`, link: `#/jobs/${id}` })
+    return json({ ok: true, ref, ...(await clientData(env, s, a)) }, 201)
+  }
+  return fail('Not found', 404)
+}
+
+// ---------------- the team's side (signed in) ----------------
+
+async function emailClient(env: Env, to: string, subject: string, text: string) {
+  await sendMail(env, { to, subject, text }).catch((err) => console.error('client email', err))
+}
+
+/** /api/clients/…: client portal access per company, and sharing candidates with clients. */
+export async function clientsStaffRoute(req: Request, env: Env, path: string, me: User): Promise<Response> {
+  const s = await settings(env)
+  const b = req.method === 'GET' ? {} : ((await req.json().catch(() => ({}))) as Record<string, unknown>)
+
+  if (path === '/api/clients/companies' && req.method === 'GET') {
+    if (!(can(me, 'jobs.view') || can(me, 'jobs.manage') || can(me, 'contacts.view'))) return denied('client companies')
+    const rows = await env.DB.prepare(`SELECT co.id, co.name, (SELECT COUNT(*) FROM portal_accounts a WHERE a.kind = 'client' AND a.company_id = co.id AND a.status = 'active') AS users
+      FROM companies co ORDER BY co.name COLLATE NOCASE LIMIT 1000`).all()
+    return json({ ok: true, companies: rows.results })
+  }
+
+  const co = path.match(/^\/api\/clients\/company\/(\d+)(\/users)?$/)
+  if (co) {
+    const id = Number(co[1])
+    const company = await env.DB.prepare('SELECT id, name FROM companies WHERE id = ?').bind(id).first<{ id: number; name: string }>()
+    if (!company) return fail('Company not found', 404)
+    if (req.method === 'GET' && !co[2]) {
+      if (!(can(me, 'contacts.view') || can(me, 'jobs.view') || can(me, 'jobs.manage'))) return denied('client access')
+      const users = await env.DB.prepare(`SELECT id, name, email, job_title, status, invited_by, created_at, last_seen_at FROM portal_accounts WHERE kind = 'client' AND company_id = ? ORDER BY status, name`).bind(id).all()
+      const jobs = await env.DB.prepare(`SELECT id, ref, title, status, (SELECT COUNT(*) FROM enquiries e WHERE e.job_id = jobs.id AND e.client_shared_at IS NOT NULL) AS shared FROM jobs WHERE client_company_id = ? ORDER BY created_at DESC LIMIT 50`).bind(id).all()
+      return json({ ok: true, users: users.results, jobs: jobs.results, portal: `${crm(env)}/client`, canManage: can(me, 'jobs.manage') })
+    }
+    if (req.method === 'POST' && co[2]) {
+      if (!can(me, 'jobs.manage')) return denied('invite client users')
+      const email = clean(b.email, 254).toLowerCase()
+      const name = clean(b.name, 120)
+      if (!name) return fail('Enter their name.')
+      if (!isEmail(email)) return fail('Enter a valid email address.')
+      const other = await env.DB.prepare(`SELECT company_id FROM portal_accounts WHERE kind = 'client' AND email = ?`).bind(email).first<{ company_id: number | null }>()
+      if (other && other.company_id !== id) return fail('This address already has client access for another company. Remove it there first.')
+      await env.DB.prepare(`INSERT INTO portal_accounts (kind, email, name, company_id, job_title, status, invited_by) VALUES ('client', ?, ?, ?, ?, 'active', ?)
+        ON CONFLICT(kind, email) DO UPDATE SET name = excluded.name, job_title = excluded.job_title, status = 'active', invited_by = excluded.invited_by`)
+        .bind(email, name, id, clean(b.jobTitle, 80) || null, me.name).run()
+      await logActivity(env, me.name, 'created', 'company', id, `Client portal access for ${name} at ${company.name}`)
+      await emailClient(env, email, `${s.senderName}: your client portal`,
+        `Dear ${name.split(/\s+/)[0]},\n\n${me.name} has given you access to the ${s.senderName} client portal for ${company.name}. There you can follow your vacancies, see the candidates we put forward, tell us what you think of them, and ask for a new vacancy.\n\nOpen ${crm(env)}/client and sign in with this email address. We email you a code each time, so there is no password to remember.\n\n${s.senderName}`)
+      return json({ ok: true })
+    }
+    return fail('Not found', 404)
+  }
+
+  const user = path.match(/^\/api\/clients\/users\/(\d+)$/)
+  if (user) {
+    if (!can(me, 'jobs.manage')) return denied('change client access')
+    const u = await env.DB.prepare(`SELECT a.*, co.name AS company FROM portal_accounts a LEFT JOIN companies co ON co.id = a.company_id WHERE a.id = ? AND a.kind = 'client'`).bind(Number(user[1])).first<Account & { company: string | null }>()
+    if (!u) return fail('Not found', 404)
+    if (req.method === 'PATCH') {
+      const status = b.status === 'disabled' ? 'disabled' : 'active'
+      await env.DB.prepare('UPDATE portal_accounts SET status = ? WHERE id = ?').bind(status, u.id).run()
+      if (status === 'disabled') await env.DB.prepare('DELETE FROM portal_sessions WHERE account_id = ?').bind(u.id).run()
+      await logActivity(env, me.name, 'updated', 'company', u.company_id, `Client portal access ${status === 'disabled' ? 'paused' : 'restored'} for ${u.name || u.email}`)
+      return json({ ok: true })
+    }
+    if (req.method === 'DELETE') {
+      await env.DB.batch([env.DB.prepare('DELETE FROM portal_sessions WHERE account_id = ?').bind(u.id), env.DB.prepare('DELETE FROM portal_accounts WHERE id = ?').bind(u.id)])
+      await logActivity(env, me.name, 'deleted', 'company', u.company_id, `Client portal access removed for ${u.name || u.email}`)
+      return json({ ok: true })
+    }
+  }
+
+  const fb = path.match(/^\/api\/clients\/application\/([A-Z]+-\d+)$/)
+  if (fb) {
+    if (!can(me, 'inbox.cv')) return denied('applications')
+    const e = await getEnquiry(env, fb[1]) as (EnquiryRow & { client_cv: number }) | null
+    if (!e || e.form !== 'cv') return fail('Not found', 404)
+    const job = e.job_id ? await env.DB.prepare('SELECT j.client_company_id, co.name FROM jobs j LEFT JOIN companies co ON co.id = j.client_company_id WHERE j.id = ?').bind(e.job_id).first<{ client_company_id: number | null; name: string | null }>() : null
+    if (req.method === 'GET') {
+      const feedback = await env.DB.prepare('SELECT author, decision, note, created_at FROM client_feedback WHERE enquiry_id = ? ORDER BY created_at DESC').bind(e.id).all<{ author: string; decision: string; note: string | null; created_at: string }>()
+      const users = job?.client_company_id ? await env.DB.prepare(`SELECT COUNT(*) AS n FROM portal_accounts WHERE kind = 'client' AND company_id = ? AND status = 'active'`).bind(job.client_company_id).first<{ n: number }>() : null
+      return json({
+        ok: true, client: job?.client_company_id ? { id: job.client_company_id, name: job.name, users: users?.n ?? 0 } : null,
+        shared: !!e.client_shared_at, sharedAt: e.client_shared_at, sharedBy: e.client_shared_by, cv: !!e.client_cv, hasCv: !!e.cv_key,
+        feedback: feedback.results.map((f) => ({ ...f, label: DECISIONS[f.decision] ?? f.decision })),
+        canShare: can(me, 'jobs.manage'), canShareCv: can(me, 'jobs.manage') && can(me, 'inbox.cv_download'),
+      })
+    }
+    if (req.method === 'PUT') {
+      if (!can(me, 'jobs.manage')) return denied('share candidates with clients')
+      if (!job?.client_company_id) return fail('Link this vacancy to a client company first (vacancy → Job information → Client company).')
+      const share = b.share === true
+      const withCv = share && b.cv === true && !!e.cv_key
+      if (withCv && !can(me, 'inbox.cv_download')) return denied('share CVs')
+      const first = share && !e.client_shared_at
+      await env.DB.prepare('UPDATE enquiries SET client_shared_at = ?, client_shared_by = ?, client_cv = ?, updated_at = ? WHERE id = ?')
+        .bind(share ? e.client_shared_at ?? nowIso() : null, share ? me.name : null, withCv ? 1 : 0, nowIso(), e.id).run()
+      await logEvent(env, e.id, share ? `Shared with ${job.name} in the client portal${withCv ? ', with the CV' : ', without the CV'}` : `No longer shared with ${job.name}`, me.name)
+      await logActivity(env, me.name, 'updated', 'submission', e.ref, `${e.ref}: ${share ? `shared with client ${job.name}${withCv ? ' (with CV)' : ''}` : `unshared from client ${job.name}`}`)
+      if (first) {
+        const title = (await env.DB.prepare('SELECT title FROM jobs WHERE id = ?').bind(e.job_id).first<{ title: string }>())?.title ?? 'your vacancy'
+        const users = (await env.DB.prepare(`SELECT email, name FROM portal_accounts WHERE kind = 'client' AND company_id = ? AND status = 'active'`).bind(job.client_company_id).all<{ email: string; name: string | null }>()).results
+        for (const u of users) await emailClient(env, u.email, `New candidate for ${title}`,
+          `Dear ${(u.name ?? '').split(/\s+/)[0] || 'colleague'},\n\nWe have shared a candidate for ${title} with you. You can see their profile${withCv ? ' and CV' : ''} and tell us what you think in the client portal:\n\n${crm(env)}/client\n\n${s.senderName}`)
+      }
+      return json({ ok: true })
+    }
+  }
+  return fail('Not found', 404)
+}

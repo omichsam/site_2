@@ -2,6 +2,8 @@
 // supporting services, each keeping its own page. A pillar shows the photos of
 // its own services, so a photo still belongs to one subject; only Workforce
 // Technology, which has no supporting service pages, has photos of its own.
+import { fromCms, listFromCms } from './cms'
+import { settings } from './settings'
 import { getService, type Service, type ServiceIcon } from './services'
 
 export interface Pillar {
@@ -37,7 +39,7 @@ const GLOBAL = ['payroll-management']
 const REMOTE = ['contract-workforce-management', 'temporary-staffing']
 const HUMAN = ['recruitment-talent-acquisition', 'hr-outsourcing', 'hr-advisory-compliance', 'employee-benefits-administration', 'training-development']
 
-export const pillars: Pillar[] = [
+export const defaultPillars: Pillar[] = [
   {
     slug: 'global-workforce-solutions',
     title: 'Global Workforce Solutions',
@@ -125,6 +127,14 @@ export const pillars: Pillar[] = [
   },
 ]
 
+const blankPillar: Pillar = {
+  slug: '', title: '', summary: '', headline: '', intro: '', includes: [], idealFor: '', serviceSlugs: [], icon: 'briefcase',
+  image: '/images/systems-desk.jpg', imageAlt: '', image2: '/images/data-review.jpg', image2Alt: '',
+}
+
+/** Service pillars from the portal (Website → Service pillars), or the list above. */
+export const pillars: Pillar[] = listFromCms('pillars', defaultPillars, blankPillar).filter((p) => p.slug && p.title)
+
 export function getPillar(slug: string) {
   return pillars.find((p) => p.slug === slug)
 }
@@ -139,10 +149,13 @@ export function pillarServices(pillar: Pillar) {
 }
 
 /** Three entry points shown above the pillars, so the most common needs are one click away. */
-export const entryPoints = [
+export const defaultEntryPoints = [
   { title: 'Recruit Talent in Kenya', detail: 'Search and selection, from brief to shortlist.', to: '/services/recruitment-talent-acquisition', icon: 'search' as ServiceIcon },
   { title: 'Build a Remote Team', detail: 'Dedicated professionals or a managed team.', to: '/services/remote-staffing-managed-workforce', icon: 'monitor' as ServiceIcon },
   { title: 'Establish Workforce Operations in Kenya', detail: 'EOR support, payroll and local administration.', to: '/services/global-workforce-solutions', icon: 'globe' as ServiceIcon },
 ]
 
-export const headcountBands = ['1 person', '2 to 5', '6 to 20', '21 to 50', 'More than 50'] as const
+/** The starting points from the portal (Website → Service pillars → Starting points). */
+export const entryPoints: typeof defaultEntryPoints = fromCms('entryPoints', defaultEntryPoints)
+
+export const headcountBands = settings.forms.headcountBands

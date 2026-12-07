@@ -4,6 +4,9 @@ import styles from '../styles/site.module.css'
 import { ArrowRightIcon, PinIcon } from './icons'
 import ServiceGlyph from './ServiceGlyph'
 import { entryPoints } from '../content/pillars'
+import { copy } from '../content/copy'
+
+const c = copy.home.showcase
 
 // Icons and secondary interactions use periwinkle (brand colour hierarchy).
 const PERIWINKLE = '#7149CC'
@@ -38,8 +41,8 @@ export default function HeroShowcase() {
     <div className={styles.heroShowcase} ref={rootRef}>
       <div className={styles.heroPanel}>
         <div className={styles.heroPanelHead}>
-          <span className={styles.heroPanelTitle}>How we support you</span>
-          <span className={styles.heroPanelChip}><PinIcon size={13} /> Nairobi, Kenya</span>
+          <span className={styles.heroPanelTitle}>{c.title}</span>
+          <span className={styles.heroPanelChip}><PinIcon size={13} /> {c.chip}</span>
         </div>
 
         <ol className={styles.heroPanelList}>
@@ -61,9 +64,9 @@ export default function HeroShowcase() {
         </ol>
 
         <div className={styles.heroPanelFoot}>
-          <span>Four pillars · One Kenya-based partner</span>
+          <span>{c.foot}</span>
           <Link to="/services" className={styles.heroPanelLink}>
-            All solutions <ArrowRightIcon size={14} />
+            {c.link} <ArrowRightIcon size={14} />
           </Link>
         </div>
       </div>

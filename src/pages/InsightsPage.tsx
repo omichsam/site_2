@@ -7,54 +7,59 @@ import { ArrowRightIcon } from '../components/icons'
 import { articles, insightCategories } from '../content/insights'
 import { longDate } from '../lib/format'
 import Photo from '../components/Photo'
+import Extra from '../components/Extra'
+import { copy } from '../content/copy'
+
+const c = copy.insights
 
 export default function InsightsPage() {
-  const [category, setCategory] = useState<string>('All')
+  const [category, setCategory] = useState<string>('')
   const [featured, ...rest] = articles
-  const list = category === 'All' ? rest : articles.filter((a) => a.category === category)
+  const list = category === '' ? rest : articles.filter((a) => a.category === category)
 
   return (
     <Layout>
       <section className={styles.pageHero}>
         <div className={styles.wrap}>
           <nav aria-label="Breadcrumb" className={styles.crumbs}>
-            <Link to="/">Home</Link><span><span aria-hidden="true">/</span><span aria-current="page">Insights</span></span>
+            <Link to="/">Home</Link><span><span aria-hidden="true">/</span><span aria-current="page">{c.eyebrow}</span></span>
           </nav>
-          <div className={styles.eyebrow}>Insights</div>
-          <h1 className={styles.insightsTitle}>Practical notes on people and work.</h1>
+          <div className={styles.eyebrow}>{c.eyebrow}</div>
+          <h1 className={styles.insightsTitle}>{c.title}</h1>
 
           {/* Featured article */}
-          <Reveal>
+          {featured && <Reveal>
             <Link to={`/insights/${featured.slug}`} className={styles.featured}>
               <Photo src={featured.image} alt={featured.imageAlt} priority sizes="(max-width: 980px) 100vw, 640px" />
               <span className={styles.featuredBody}>
-                <span className={styles.solutionEyebrow}>Featured · {featured.category}</span>
+                <span className={styles.solutionEyebrow}>{c.featured} · {featured.category}</span>
                 <b>{featured.title}</b>
                 <small>{featured.description}</small>
                 <span className={styles.featuredMeta}>{longDate(featured.date)} <ArrowRightIcon /></span>
               </span>
             </Link>
-          </Reveal>
+          </Reveal>}
         </div>
       </section>
+      <Extra at="start" />
 
       <section className={`${styles.section} ${styles.sectionAlt}`}>
         <div className={styles.wrap}>
           <div className={styles.filterRow} role="group" aria-label="Filter by topic">
-            {['All', ...insightCategories].map((name) => (
+            {['', ...insightCategories].map((name) => (
               <button
-                key={name}
+                key={name || 'all'}
                 type="button"
                 aria-pressed={category === name}
                 className={`${styles.filterChip} ${category === name ? styles.filterChipActive : ''}`}
                 onClick={() => setCategory(name)}
               >
-                {name}
+                {name || c.all}
               </button>
             ))}
           </div>
           {list.length === 0 ? (
-            <p className={styles.emptyNote}>No articles in this topic yet.</p>
+            <p className={styles.emptyNote}>{c.empty}</p>
           ) : (
             <div className={styles.articleGrid}>
               {list.map((article, i) => (
@@ -68,7 +73,7 @@ export default function InsightsPage() {
                       <small className={styles.articleDate}>{longDate(article.date)}</small>
                       <h3>{article.title}</h3>
                       <p>{article.description}</p>
-                      <span className={styles.audienceCta}>Read more <ArrowRightIcon size={14} /></span>
+                      <span className={styles.audienceCta}>{c.readMore} <ArrowRightIcon size={14} /></span>
                     </div>
                   </Link>
                 </Reveal>

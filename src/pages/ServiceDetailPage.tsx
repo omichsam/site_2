@@ -9,6 +9,10 @@ import { getService } from '../content/services'
 import { getPillar, pillarOf, pillars, pillarServices, type Pillar } from '../content/pillars'
 import { industries } from '../content/industries'
 import Photo from '../components/Photo'
+import Extra from '../components/Extra'
+import { copy } from '../content/copy'
+
+const c = copy.serviceDetail
 
 // /services/:slug shows either one of the four pillars or one of the
 // supporting services beneath them. Both use the same page layout.
@@ -38,7 +42,7 @@ function MoreCards({ eyebrow, title, items }: { eyebrow: string; title: string; 
               <Photo src={item.image} alt="" sizes="80px" />
               <span>
                 <b>{item.title}</b>
-                <small>Learn more <ArrowRightIcon size={13} /></small>
+                <small>{c.learnMore} <ArrowRightIcon size={13} /></small>
               </span>
             </Link>
           ))}
@@ -57,25 +61,26 @@ function PillarView({ pillar }: { pillar: Pillar }) {
     <Layout>
       <PageHero
         crumbs={[{ label: 'Our Services', to: '/services' }, { label: pillar.title }]}
-        eyebrow={`${String(index + 1).padStart(2, '0')} · Service Pillar`}
+        eyebrow={`${String(index + 1).padStart(2, '0')} · ${c.pillarEyebrow}`}
         title={pillar.title}
         lede={pillar.summary}
         image={pillar.image}
         imageAlt={pillar.imageAlt}
-        badge={{ icon: <ServiceGlyph name={pillar.icon} />, title: pillar.title, detail: 'Scoped and agreed in writing' }}
+        badge={{ icon: <ServiceGlyph name={pillar.icon} />, title: pillar.title, detail: c.badgeDetail }}
       >
         <div className={styles.heroCtas}>
           <Link to={`/contact?enquiry=service&solution=${pillar.slug}`} className={`${styles.btn} ${styles.btnPrimary}`}>
-            Discuss This Solution
+            {c.discussPillar}
           </Link>
-          <Link to="/services" className={`${styles.btn} ${styles.btnGhost}`}>All Solutions <ArrowRightIcon /></Link>
+          <Link to="/services" className={`${styles.btn} ${styles.btnGhost}`}>{c.allSolutions} <ArrowRightIcon /></Link>
         </div>
       </PageHero>
+      <Extra at="start" />
 
       <section className={styles.section}>
         <div className={`${styles.wrap} ${styles.workforceSplit}`}>
           <Reveal className={styles.workforceText}>
-            <div className={styles.eyebrow}>Overview</div>
+            <div className={styles.eyebrow}>{c.overview}</div>
             <h2>{pillar.headline}</h2>
             <p className={styles.workforceLede}>{pillar.intro}</p>
           </Reveal>
@@ -91,7 +96,7 @@ function PillarView({ pillar }: { pillar: Pillar }) {
         <div className={`${styles.wrap} ${styles.twoCards}`}>
           <Reveal className={styles.infoCard}>
             <span className={styles.infoCardIcon}><ServiceGlyph name={pillar.icon} /></span>
-            <h2>Our services include</h2>
+            <h2>{c.includesTitle}</h2>
             <ol className={styles.numberList}>
               {pillar.includes.map((item, i) => (
                 <li key={item}><span>{String(i + 1).padStart(2, '0')}</span>{item}</li>
@@ -100,7 +105,7 @@ function PillarView({ pillar }: { pillar: Pillar }) {
           </Reveal>
           <Reveal className={`${styles.infoCard} ${styles.infoCardDark}`} delay={120}>
             <span className={styles.infoCardIcon}><CheckIcon /></span>
-            <h2>Ideal for</h2>
+            <h2>{c.idealForTitle}</h2>
             <p>{pillar.idealFor}</p>
             {related.length > 0 && (
               <ul className={styles.checkList}>
@@ -116,9 +121,9 @@ function PillarView({ pillar }: { pillar: Pillar }) {
       </section>
 
       {related.length > 0 ? (
-        <MoreCards eyebrow="Services in this pillar" title="Commission one service, or the whole pillar." items={related} />
+        <MoreCards eyebrow={c.inPillarEyebrow} title={c.inPillarTitle} items={related} />
       ) : (
-        <MoreCards eyebrow="Other Solutions" title="Combine pillars into one managed programme." items={others} />
+        <MoreCards eyebrow={c.otherPillarsEyebrow} title={c.otherPillarsTitle} items={others} />
       )}
     </Layout>
   )
@@ -143,14 +148,14 @@ function ServiceView({ slug }: { slug: string }) {
         lede={service.introduction}
         image={service.image}
         imageAlt={service.imageAlt}
-        badge={{ icon: <ServiceGlyph name={service.icon} />, title: service.title, detail: 'Scoped and agreed in writing' }}
+        badge={{ icon: <ServiceGlyph name={service.icon} />, title: service.title, detail: c.badgeDetail }}
       >
         <div className={styles.heroCtas}>
           <Link
             to={`/contact?enquiry=service${pillar ? `&solution=${pillar.slug}` : ''}`}
             className={`${styles.btn} ${styles.btnPrimary}`}
           >
-            Discuss This Service
+            {c.discussService}
           </Link>
           {pillar && (
             <Link to={`/services/${pillar.slug}`} className={`${styles.btn} ${styles.btnGhost}`}>
@@ -159,12 +164,13 @@ function ServiceView({ slug }: { slug: string }) {
           )}
         </div>
       </PageHero>
+      <Extra at="start" />
 
       <section className={styles.section}>
         <div className={`${styles.wrap} ${styles.workforceSplit}`}>
           <Reveal className={styles.workforceText}>
-            <div className={styles.eyebrow}>Overview</div>
-            <h2>What the service covers.</h2>
+            <div className={styles.eyebrow}>{c.overview}</div>
+            <h2>{c.serviceOverviewTitle}</h2>
             <p className={styles.workforceLede}>{service.description}</p>
           </Reveal>
           <Reveal className={styles.workforceMedia}>
@@ -179,7 +185,7 @@ function ServiceView({ slug }: { slug: string }) {
         <div className={`${styles.wrap} ${styles.twoCards}`}>
           <Reveal className={styles.infoCard}>
             <span className={styles.infoCardIcon}><ServiceGlyph name={service.icon} /></span>
-            <h2>Typical activities</h2>
+            <h2>{c.activitiesTitle}</h2>
             <ol className={styles.numberList}>
               {service.activities.map((activity, i) => (
                 <li key={activity}><span>{String(i + 1).padStart(2, '0')}</span>{activity}</li>
@@ -188,7 +194,7 @@ function ServiceView({ slug }: { slug: string }) {
           </Reveal>
           <Reveal className={`${styles.infoCard} ${styles.infoCardDark}`} delay={120}>
             <span className={styles.infoCardIcon}><CheckIcon /></span>
-            <h2>What it changes for you</h2>
+            <h2>{c.benefitsTitle}</h2>
             <ul className={styles.checkList}>
               {service.benefits.map((benefit) => (
                 <li key={benefit}><CheckIcon size={16} /> {benefit}</li>
@@ -203,13 +209,13 @@ function ServiceView({ slug }: { slug: string }) {
           <Reveal className={styles.deliveryNote}>
             <span className={styles.workforceListIcon}><CompassIcon /></span>
             <div>
-              <h2>How it is delivered</h2>
+              <h2>{c.deliveryTitle}</h2>
               <p>{service.delivery}</p>
             </div>
           </Reveal>
           {sectors.length > 0 && (
             <Reveal className={styles.sectorStack}>
-              <div className={styles.eyebrow}>Often used in</div>
+              <div className={styles.eyebrow}>{c.sectorsTitle}</div>
               <div className={styles.sectorThumbs}>
                 {sectors.map((sector) => (
                   <Link key={sector.slug} to={`/industries#${sector.slug}`} className={styles.sectorThumb}>
@@ -224,9 +230,9 @@ function ServiceView({ slug }: { slug: string }) {
       </section>
 
       {siblings.length > 0 ? (
-        <MoreCards eyebrow={`More in ${pillar!.title}`} title="Combine services into one managed programme." items={siblings} />
+        <MoreCards eyebrow={`More in ${pillar!.title}`} title={c.siblingsTitle} items={siblings} />
       ) : (
-        <MoreCards eyebrow="Service Pillars" title="Explore the wider workforce support." items={pillars.filter((p) => p.slug !== pillar?.slug)} />
+        <MoreCards eyebrow={c.pillarsEyebrow} title={c.pillarsTitle} items={pillars.filter((p) => p.slug !== pillar?.slug)} />
       )}
     </Layout>
   )

@@ -3,6 +3,7 @@
 #  - serves the CRM dashboard                          /  (public/)
 #  - receives visitors' email replies                  email() via Cloudflare Email Routing
 #  - sends a daily digest of enquiries needing action  scheduled() via the cron below
+#  - sends emails scheduled for later                  scheduled() every minute
 # Setup and deployment: see README.md.
 name = "avenyra-crm"
 main = "src/index.ts"
@@ -13,7 +14,7 @@ compatibility_flags = ["nodejs_compat"]
 directory = "./public"
 binding = "ASSETS"
 # API routes reach the Worker; everything else is the dashboard.
-run_worker_first = ["/api/*"]
+run_worker_first = ["/api/*", "/media/*", "/site-image/*"]
 
 [[d1_databases]]
 binding = "DB"
@@ -29,8 +30,9 @@ migrations_dir = "migrations"
 # bucket_name = "avenyra-crm-files"
 
 [triggers]
-# 05:00 UTC = 08:00 in Nairobi, every day.
-crons = ["0 5 * * *"]
+# 05:00 UTC = 08:00 in Nairobi, every day: digest, reports and clean-ups.
+# Every minute: emails scheduled for later (and past their undo time), and snoozes that end.
+crons = ["0 5 * * *", "* * * * *"]
 
 [vars]
 # Where the website lives (allowed to post the Contact form). Comma-separate several.

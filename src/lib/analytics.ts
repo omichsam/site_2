@@ -6,6 +6,8 @@
 // between pages here doesn't reload the page. count.js ignores localhost, so
 // development and local previews are never counted.
 
+import { CRM_API } from './portal'
+
 interface GoatCounter {
   count: (vars: { path: string; title?: string; event?: boolean }) => void
 }
@@ -42,6 +44,27 @@ function whenReady(fn: () => void) {
 export function trackPage(path: string) {
   const clean = path.length > 1 ? path.replace(/\/$/, '') : path
   whenReady(() => window.goatcounter!.count({ path: clean, title: document.title }))
+  countInPortal(clean)
+}
+
+// The portal's own count (Reports → Website analytics): the page path, where the visit came
+// from (the referring site and any utm_source) and nothing else. No cookies, no IDs. Skipped on
+// localhost, like GoatCounter, so development isn't counted.
+let firstView = true
+function countInPortal(path: string) {
+  if (!CRM_API || typeof navigator === 'undefined' || /^(localhost|127\.|\[::1\])/.test(window.location.hostname)) return
+  // Visit counting switched off in the website settings (no GoatCounter script): count nothing here either.
+  if (!document.querySelector('script[data-goatcounter]')) return
+  const body = JSON.stringify({
+    path,
+    ref: firstView ? document.referrer : '',
+    utm: firstView ? new URLSearchParams(window.location.search).get('utm_source') ?? '' : '',
+  })
+  firstView = false
+  try {
+    if (navigator.sendBeacon?.(`${CRM_API}/api/hit`, new Blob([body], { type: 'text/plain' }))) return
+    fetch(`${CRM_API}/api/hit`, { method: 'POST', body, keepalive: true, headers: { 'content-type': 'text/plain' } }).catch(() => {})
+  } catch { /* counting must never break the page */ }
 }
 
 /** Count an action, e.g. "cta-consultation". Shown under Events in the dashboard. */

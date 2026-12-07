@@ -7,6 +7,10 @@ import { ArrowRightIcon, CheckIcon, PinIcon } from '../components/icons'
 import { industries } from '../content/industries'
 import { services } from '../content/services'
 import Photo from '../components/Photo'
+import Extra from '../components/Extra'
+import { copy } from '../content/copy'
+
+const c = copy.industries
 
 const serviceSlug = (title: string) => services.find((s) => s.title === title)?.slug
 
@@ -16,13 +20,14 @@ export default function IndustriesPage() {
     <Layout>
       <PageHero
         crumbs={[{ label: 'Industries' }]}
-        eyebrow="Industries"
-        title="Supporting organisations across diverse industries."
-        lede="Each sector runs on different shifts, sites, procedures and funding cycles. Our support follows the way your sector actually works."
-        image="/images/meeting-room.jpg"
-        imageAlt="A team meeting around a table in a bright meeting room"
-        badge={{ icon: <PinIcon size={18} />, title: 'Eight sectors', detail: 'Public, private and non-profit' }}
+        eyebrow={c.hero.eyebrow}
+        title={c.hero.title}
+        lede={c.hero.lede}
+        image={c.hero.image}
+        imageAlt={c.hero.imageAlt}
+        badge={{ icon: <PinIcon size={18} />, title: c.hero.badgeTitle, detail: c.hero.badgeDetail }}
       />
+      <Extra at="start" />
 
       {/* Jump grid */}
       <section className={styles.section} style={{ paddingTop: 56, paddingBottom: 40 }}>
@@ -45,16 +50,16 @@ export default function IndustriesPage() {
                 <span className={styles.industryPhotoNum}>{String(i + 1).padStart(2, '0')}</span>
               </div>
               <div>
-                <div className={styles.eyebrow}>Sector {String(i + 1).padStart(2, '0')}</div>
+                <div className={styles.eyebrow}>{c.sectorLabel} {String(i + 1).padStart(2, '0')}</div>
                 <h2 className={styles.industryTitle}>{industry.title}</h2>
                 <p className={styles.workforceLede}>{industry.introduction}</p>
-                <h3 className={styles.miniHead}>Common workforce challenges</h3>
+                <h3 className={styles.miniHead}>{c.challengesTitle}</h3>
                 <ul className={styles.checkGrid}>
                   {industry.challenges.map((challenge) => (
                     <li key={challenge}><CheckIcon size={16} /> {challenge}</li>
                   ))}
                 </ul>
-                <h3 className={styles.miniHead}>Services that help</h3>
+                <h3 className={styles.miniHead}>{c.servicesTitle}</h3>
                 <div className={styles.industryChips}>
                   {industry.services.map((title) => (
                     <Link key={title} to={`/services/${serviceSlug(title) ?? ''}`} className={styles.industryChip}>{title}</Link>
@@ -62,7 +67,7 @@ export default function IndustriesPage() {
                 </div>
                 <p className={styles.supportNote}>{industry.support}</p>
                 <Link to="/contact?enquiry=consultation" className={styles.workforceLink}>
-                  Discuss your sector <ArrowRightIcon />
+                  {c.cta} <ArrowRightIcon />
                 </Link>
               </div>
             </Reveal>

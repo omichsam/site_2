@@ -11,6 +11,12 @@ import { articles } from '../content/insights'
 import { longDate } from '../lib/format'
 import Photo from '../components/Photo'
 import IndustrySlides from '../components/IndustrySlides'
+import Extra from '../components/Extra'
+import { copy } from '../content/copy'
+import { settings } from '../content/settings'
+import { CRM_API } from '../lib/portal'
+
+const c = copy.home
 
 // The last two words of the headline ("in Kenya.") carry the accent on phones.
 const HEADLINE_WORDS = company.headline.split(' ')
@@ -34,33 +40,32 @@ export default function HomePage() {
             </h1>
             <p className={styles.lede}>{company.hero}</p>
             <div className={`${styles.heroCtas} ${styles.heroCtasRow}`}>
-              <Link to="/contact?enquiry=consultation" className={`${styles.btn} ${styles.btnPrimary}`}>
-                <span className={styles.labelLong}>Discuss Your Workforce Needs</span>
-                <span className={styles.labelShort}>Discuss Your Needs</span>
+              <Link to={c.hero.ctaPrimaryLink} className={`${styles.btn} ${styles.btnPrimary}`}>
+                <span className={styles.labelLong}>{c.hero.ctaPrimary}</span>
+                <span className={styles.labelShort}>{c.hero.ctaPrimaryShort}</span>
               </Link>
-              <Link to="/services" className={`${styles.btn} ${styles.btnGhost}`}>
-                <span className={styles.labelLong}>Explore Our Solutions</span>
-                <span className={styles.labelShort}>Our Solutions</span>
+              <Link to={c.hero.ctaSecondaryLink} className={`${styles.btn} ${styles.btnGhost}`}>
+                <span className={styles.labelLong}>{c.hero.ctaSecondary}</span>
+                <span className={styles.labelShort}>{c.hero.ctaSecondaryShort}</span>
                 <ArrowRightIcon />
               </Link>
             </div>
             <div className={styles.heroPeople}>
               <span className={styles.heroPeopleIcon} aria-hidden="true"><TeamIcon size={18} /></span>
-              <span>
-                Serving businesses, institutions, NGOs <br className={styles.brWide} />and people seeking work.
-              </span>
+              <span>{c.hero.audience}</span>
             </div>
           </div>
           <HeroShowcase />
         </div>
       </section>
+      <Extra at="start" />
 
       {/* ================= STRIP ================= */}
       <div className={styles.strip}>
         <div className={styles.wrap}>
           <span className={styles.stripLabel}>{company.tagline}</span>
           <div className={styles.stripItems}>
-            {['Global Workforce', 'Remote Teams', 'Human Capital & HR', 'Workforce Technology'].map((item) => (
+            {c.strip.map((item) => (
               <span key={item}>{item}</span>
             ))}
           </div>
@@ -72,32 +77,28 @@ export default function HomePage() {
         <div className={`${styles.wrap} ${styles.workforceSplit}`}>
           <Reveal className={styles.workforceMedia}>
             <div className={styles.workforcePhoto}>
-              <Photo src="/images/team-high-five.jpg" alt="Colleagues celebrating with a high five over a laptop" style={{ objectPosition: 'center 30%' }} />
+              <Photo src={c.about.photo.src} alt={c.about.photo.alt} style={{ objectPosition: 'center 30%' }} />
             </div>
             <div className={styles.workforceInset}>
-              <Photo src="/images/professional.jpg" alt="An African professional seated by an office window" sizes="200px" />
+              <Photo src={c.about.inset.src} alt={c.about.inset.alt} sizes="200px" />
             </div>
             <div className={styles.workforceBadge}>
               <span className={styles.workforceBadgeIcon}><TeamIcon /></span>
               <span>
-                <b>People first</b>
-                <small>Respect and clarity at every step</small>
+                <b>{c.about.badgeTitle}</b>
+                <small>{c.about.badgeDetail}</small>
               </span>
             </div>
           </Reveal>
 
           <Reveal className={styles.workforceText}>
-            <div className={styles.eyebrow}>Who We Are</div>
-            <h2>Building better workplaces through people-centred solutions.</h2>
-            <p className={styles.workforceLede}>
-              People are the foundation of every successful organisation. Managing a workforce requires more than
-              filling positions; it requires the right people, effective processes and professional human resource
-              support.
-            </p>
+            <div className={styles.eyebrow}>{c.about.eyebrow}</div>
+            <h2>{c.about.title}</h2>
+            <p className={styles.workforceLede}>{c.about.text}</p>
             <ul className={styles.workforceList}>
               {principles.map((item, i) => (
                 <li key={item.title}>
-                  <span className={styles.workforceListIcon}>{PRINCIPLE_ICONS[i]}</span>
+                  <span className={styles.workforceListIcon}>{PRINCIPLE_ICONS[i % 3]}</span>
                   <span>
                     <b>{item.title}</b>
                     <span>{item.text}</span>
@@ -106,7 +107,7 @@ export default function HomePage() {
               ))}
             </ul>
             <Link to="/about" className={`${styles.workforceLink} ${styles.moreLink}`}>
-              More about Avenyra Global <ArrowRightIcon />
+              {c.about.link} <ArrowRightIcon />
             </Link>
           </Reveal>
         </div>
@@ -117,10 +118,10 @@ export default function HomePage() {
         <div className={styles.wrap}>
           <Reveal className={`${styles.secHead} ${styles.secHeadRow}`}>
             <div>
-              <div className={styles.eyebrow}>Our Services</div>
-              <h2>Four integrated workforce solutions. One Kenya-based partner.</h2>
+              <div className={styles.eyebrow}>{c.services.eyebrow}</div>
+              <h2>{c.services.title}</h2>
             </div>
-            <p>Engage one pillar, or combine them around how your team will work in Kenya.</p>
+            <p>{c.services.text}</p>
           </Reveal>
           <Reveal>
             <ServicesTabs />
@@ -133,29 +134,29 @@ export default function HomePage() {
         <div className={`${styles.wrap} ${styles.why}`}>
           <Reveal className={styles.mosaic}>
             <div className={`${styles.mosaicTile} ${styles.mosaicMain}`}>
-              <Photo src="/images/team-portrait.jpg" className={styles.mosaicImg} alt="A team of African professionals standing together in their office" style={{ objectPosition: 'center 25%' }} />
-              <div className={styles.whyVisualTag}><PinIcon size={14} /> Based in Nairobi</div>
-              <h3>Your workforce deserves the right support.</h3>
+              <Photo src={c.why.photo.src} className={styles.mosaicImg} alt={c.why.photo.alt} style={{ objectPosition: 'center 25%' }} />
+              <div className={styles.whyVisualTag}><PinIcon size={14} /> {c.why.photoTag}</div>
+              <h3>{c.why.photoTitle}</h3>
             </div>
             <div className={styles.mosaicTile}>
-              <Photo src="/images/warehouse-boxes.jpg" className={styles.mosaicImg} sizes="(max-width: 720px) 50vw, 240px" alt="A warehouse worker in a safety vest stacking boxes" />
+              <Photo src={c.why.photo2.src} className={styles.mosaicImg} sizes="(max-width: 720px) 50vw, 240px" alt={c.why.photo2.alt} />
             </div>
             <div className={`${styles.mosaicTile} ${styles.mosaicNote}`}>
               <TeamIcon size={20} />
-              <b>One partner</b>
-              <span>Outsourcing, recruitment, payroll and workforce support, together or separately.</span>
+              <b>{c.why.noteTitle}</b>
+              <span>{c.why.noteText}</span>
             </div>
           </Reveal>
 
           <div>
             <Reveal className={styles.secHead} style={{ marginBottom: 8 }}>
-              <div className={styles.eyebrow}>Why Avenyra Global</div>
-              <h2>Support shaped around how your organisation works.</h2>
+              <div className={styles.eyebrow}>{c.why.eyebrow}</div>
+              <h2>{c.why.title}</h2>
             </Reveal>
             <div className={styles.whyList}>
               {differentiators.map((item, i) => (
                 <Reveal key={item.title} delay={i * 100} className={styles.whyItem}>
-                  <div className={styles.whyItemNum}>0{i + 1}</div>
+                  <div className={styles.whyItemNum}>{String(i + 1).padStart(2, '0')}</div>
                   <div>
                     <h3>{item.title}</h3>
                     <p>{item.text}</p>
@@ -168,14 +169,14 @@ export default function HomePage() {
       </section>
 
       {/* ================= INDUSTRIES (photo tiles) ================= */}
-      <section className={`${styles.section} ${styles.sectionAlt}`}>
+      {settings.pages.industries && industries.length > 0 && <section className={`${styles.section} ${styles.sectionAlt}`}>
         <div className={styles.wrap}>
           <Reveal className={`${styles.secHead} ${styles.secHeadRow}`}>
             <div>
-              <div className={styles.eyebrow}>Industries</div>
-              <h2>Supporting organisations across diverse industries.</h2>
+              <div className={styles.eyebrow}>{c.industries.eyebrow}</div>
+              <h2>{c.industries.title}</h2>
             </div>
-            <p>Workforce support for the shifts, sites, projects and procedures each sector runs on.</p>
+            <p>{c.industries.text}</p>
           </Reveal>
           <IndustrySlides>
             {industries.map((industry, i) => (
@@ -192,17 +193,17 @@ export default function HomePage() {
             ))}
           </IndustrySlides>
         </div>
-      </section>
+      </section>}
 
       {/* ================= HOW WE WORK ================= */}
       <section className={styles.processBand}>
         <div className={styles.wrap}>
           <Reveal className={styles.processHead}>
             <div>
-              <div className={`${styles.eyebrow} ${styles.eyebrowLight}`}>How We Work</div>
-              <h2>A simple approach. Meaningful results.</h2>
+              <div className={`${styles.eyebrow} ${styles.eyebrowLight}`}>{c.process.eyebrow}</div>
+              <h2>{c.process.title}</h2>
             </div>
-            <p>Four clear stages, from understanding your workforce needs to ongoing support.</p>
+            <p>{c.process.text}</p>
           </Reveal>
           <Reveal className={styles.timeline}>
             <div className={styles.timelineTrack} aria-hidden="true" />
@@ -222,50 +223,108 @@ export default function HomePage() {
         </div>
       </section>
 
+      {/* ================= WHY KENYA ================= */}
+      {c.whyKenya.show && c.whyKenya.items.length > 0 && (
+        <section id="why-kenya" className={`${styles.section} ${styles.sectionAlt}`}>
+          <div className={`${styles.wrap} ${styles.workforceSplit}`}>
+            <div>
+              <Reveal className={styles.secHead} style={{ marginBottom: 8 }}>
+                <div className={styles.eyebrow}>{c.whyKenya.eyebrow}</div>
+                <h2>{c.whyKenya.title}</h2>
+              </Reveal>
+              <div className={styles.whyList}>
+                {c.whyKenya.items.map((item, i) => (
+                  <Reveal key={i} delay={i * 100} className={styles.whyItem}>
+                    <div className={styles.whyItemNum}>{String(i + 1).padStart(2, '0')}</div>
+                    <div>
+                      <h3>{item.title}</h3>
+                      <p>{item.text}</p>
+                    </div>
+                  </Reveal>
+                ))}
+              </div>
+            </div>
+            {c.whyKenya.photo.src && (
+              <Reveal className={`${styles.workforceMedia} ${styles.phoneHide}`}>
+                <div className={styles.workforcePhoto}>
+                  <Photo src={c.whyKenya.photo.src} alt={c.whyKenya.photo.alt} />
+                </div>
+              </Reveal>
+            )}
+          </div>
+        </section>
+      )}
+
       {/* ================= CAREERS (photo collage) ================= */}
-      <section className={styles.section}>
+      {settings.pages.careers && <section className={styles.section}>
         <div className={`${styles.wrap} ${styles.careersSplit}`}>
           <Reveal className={styles.workforceText}>
-            <div className={styles.eyebrow}>Careers</div>
-            <h2>Talent creates possibilities. Opportunities create futures.</h2>
-            <p className={styles.workforceLede}>
-              We connect talented individuals with organisations seeking capable, motivated and skilled
-              professionals. Register your CV and we will be in touch when a suitable role is approved for
-              publication.
-            </p>
+            <div className={styles.eyebrow}>{c.careers.eyebrow}</div>
+            <h2>{c.careers.title}</h2>
+            <p className={styles.workforceLede}>{c.careers.text}</p>
             <div className={`${styles.heroCtas} ${styles.heroCtasRow}`}>
               <Link to="/careers" className={`${styles.btn} ${styles.btnPrimary}`}>
-                <span className={styles.labelLong}>Explore Job Opportunities</span>
-                <span className={styles.labelShort}>View Jobs</span>
+                <span className={styles.labelLong}>{c.careers.ctaPrimary}</span>
+                <span className={styles.labelShort}>{c.careers.ctaPrimaryShort}</span>
               </Link>
               <Link to="/careers#submit-cv" className={`${styles.btn} ${styles.btnGhost}`}>
-                <span className={styles.labelLong}>Submit Your CV</span>
-                <span className={styles.labelShort}>Submit CV</span>
+                <span className={styles.labelLong}>{c.careers.ctaSecondary}</span>
+                <span className={styles.labelShort}>{c.careers.ctaSecondaryShort}</span>
                 <ArrowRightIcon />
               </Link>
             </div>
           </Reveal>
           <Reveal className={`${styles.collage} ${styles.phoneHide}`}>
-            <Photo src="/images/cafe-paperwork.jpg" className={styles.collageA} sizes="(max-width: 980px) 50vw, 320px" alt="A professional reviewing paperwork at a table" />
-            <Photo src="/images/phone-smile.jpg" className={styles.collageB} sizes="(max-width: 980px) 50vw, 320px" alt="A young professional smiling at her phone" />
-            <Photo src="/images/remote-work.jpg" className={styles.collageC} sizes="(max-width: 980px) 50vw, 320px" alt="A professional smiling at her laptop" />
-            <span className={styles.collageBadge}><CheckIcon /> CVs kept private</span>
+            {c.careers.photos.slice(0, 3).map((p, i) => (
+              <Photo key={i} src={p.src} className={[styles.collageA, styles.collageB, styles.collageC][i]} sizes="(max-width: 980px) 50vw, 320px" alt={p.alt} />
+            ))}
+            <span className={styles.collageBadge}><CheckIcon /> {c.careers.badge}</span>
           </Reveal>
         </div>
-      </section>
+      </section>}
 
-      {/* ================= INSIGHTS ================= */}
-      <section className={`${styles.section} ${styles.sectionAlt}`}>
+      {/* ================= PORTALS (sign in: applicants, employers, staff) ================= */}
+      {CRM_API && <section id="portals" className={`${styles.section} ${styles.sectionAlt}`}>
         <div className={styles.wrap}>
           <Reveal className={`${styles.secHead} ${styles.secHeadRow}`}>
             <div>
-              <div className={styles.eyebrow}>Insights</div>
-              <h2>Practical notes on people and work.</h2>
+              <div className={styles.eyebrow}>{c.portals.eyebrow}</div>
+              <h2>{c.portals.title}</h2>
             </div>
-            <Link to="/insights" className={styles.workforceLink}>All insights <ArrowRightIcon /></Link>
+            <p>{c.portals.text}</p>
+          </Reveal>
+          <div className={styles.portalGrid}>
+            {([
+              [c.portals.applicant, `${CRM_API}/account`, <CompassIcon key="a" />, true],
+              [c.portals.client, `${CRM_API}/client`, <TeamIcon key="c" />, false],
+              [c.portals.recruiter, `${CRM_API}/`, <CheckIcon key="r" />, false],
+            ] as const).map(([p, href, iconEl, main], i) => (
+              <Reveal key={href} delay={i * 110} className={styles.portalCard}>
+                <span className={styles.portalIcon} aria-hidden="true">{iconEl}</span>
+                <h3>{p.title}</h3>
+                <p>{p.text}</p>
+                <a href={href} className={`${styles.btn} ${main ? styles.btnPrimary : styles.btnGhost} ${styles.portalBtn}`} rel="noopener">
+                  {p.cta} <ArrowRightIcon />
+                </a>
+                <small className={styles.portalNote}>{p.note}</small>
+              </Reveal>
+            ))}
+          </div>
+        </div>
+      </section>}
+
+      {/* ================= INSIGHTS ================= */}
+      {settings.pages.insights && articles.length > 0 && <section className={`${styles.section} ${styles.sectionAlt}`}>
+        <div className={styles.wrap}>
+          <Reveal className={`${styles.secHead} ${styles.secHeadRow}`}>
+            <div>
+              <div className={styles.eyebrow}>{c.insights.eyebrow}</div>
+              <h2>{c.insights.title}</h2>
+            </div>
+            <Link to="/insights" className={styles.workforceLink}>{c.insights.link} <ArrowRightIcon /></Link>
           </Reveal>
           <div className={styles.articleGrid}>
-            {articles.slice(0, 3).map((article, i) => (
+            {articles.slice(0, c.insights.count).map((article, i) => (
               <Reveal key={article.slug} delay={i * 110} className={`${styles.audienceCard} ${i > 0 ? styles.articleCompact : ''}`}>
                 <Link to={`/insights/${article.slug}`} className={styles.audienceLink}>
                   <div className={styles.audienceMedia}>
@@ -276,14 +335,14 @@ export default function HomePage() {
                     <small className={styles.articleDate}>{longDate(article.date)}</small>
                     <h3>{article.title}</h3>
                     <p>{article.description}</p>
-                    <span className={styles.audienceCta}>Read more <ArrowRightIcon size={14} /></span>
+                    <span className={styles.audienceCta}>{copy.insights.readMore} <ArrowRightIcon size={14} /></span>
                   </div>
                 </Link>
               </Reveal>
             ))}
           </div>
         </div>
-      </section>
+      </section>}
     </Layout>
   )
 }

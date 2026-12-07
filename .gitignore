@@ -31,3 +31,7 @@ dist-server
 
 # Editor preview extension helper
 .php-preview-router.php
+
+# Content pulled from the portal before each build (scripts/pull-content.mjs)
+src/content/cms.json
+public/media/

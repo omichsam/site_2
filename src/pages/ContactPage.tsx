@@ -8,6 +8,11 @@ import { EnvelopeIcon, PhoneIcon, PinIcon } from '../components/icons'
 import { CONTACT } from '../content/company'
 import Photo from '../components/Photo'
 import { getPillar } from '../content/pillars'
+import Extra from '../components/Extra'
+import { copy } from '../content/copy'
+import { settings, telHref, whatsappHref } from '../content/settings'
+
+const c = copy.contact
 
 const TYPE_FROM_QUERY: Record<string, string> = {
   consultation: 'Request a consultation',
@@ -30,34 +35,34 @@ export default function ContactPage() {
   return (
     <Layout>
       <section className={styles.contactHero}>
-        <Photo src="/images/nairobi-skyline.jpg" alt="" priority sizes="100vw" />
+        <Photo src={c.hero.image} alt="" priority sizes="100vw" />
         <div className={styles.wrap}>
-          <div className={`${styles.eyebrow} ${styles.eyebrowLight}`}>Contact</div>
-          <h1>Let&rsquo;s start a conversation.</h1>
-          <p>Tell us which roles you need, how your team will work and where you need support. We will reply to the email address you provide.</p>
+          <div className={`${styles.eyebrow} ${styles.eyebrowLight}`}>{c.hero.eyebrow}</div>
+          <h1>{c.hero.title}</h1>
+          <p>{c.hero.text}</p>
         </div>
       </section>
+      <Extra at="start" />
 
       <section id="contact" className={styles.section}>
         <div className={`${styles.wrap} ${styles.contactGrid}`}>
           <Reveal className={styles.contactIntro}>
-            <div className={styles.eyebrow}>Get in Touch</div>
-            <h2>Talk to our Nairobi team.</h2>
-            <p className={styles.contactLede}>
-              Whether you need one role filled or a full people function, start with a short conversation about
-              your organisation and the support it needs.
-            </p>
+            <div className={styles.eyebrow}>{c.intro.eyebrow}</div>
+            <h2>{c.intro.title}</h2>
+            <p className={styles.contactLede}>{c.intro.text}</p>
             <ul className={styles.contactChips}>
               <li><a href={`mailto:${CONTACT.email}`}><EnvelopeIcon /> {CONTACT.email}</a></li>
-              <li><a href={`tel:${CONTACT.phone.replace(/\s/g, '')}`}><PhoneIcon /> {CONTACT.phone}</a></li>
-              <li><span><PinIcon /> {CONTACT.location}</span></li>
+              <li><a href={telHref(CONTACT.phone)}><PhoneIcon /> {CONTACT.phone}</a></li>
+              {settings.contact.whatsapp && <li><a href={whatsappHref(settings.contact.whatsapp)} target="_blank" rel="noopener noreferrer"><PhoneIcon /> WhatsApp</a></li>}
+              <li>{CONTACT.mapUrl ? <a href={CONTACT.mapUrl} target="_blank" rel="noopener noreferrer"><PinIcon /> {CONTACT.location}</a> : <span><PinIcon /> {CONTACT.location}</span>}</li>
+              {CONTACT.hours && <li><span>{CONTACT.hours}</span></li>}
             </ul>
             <div className={styles.contactPhoto}>
-              <Photo src="/images/laptop-discussion.jpg" alt="Two colleagues discussing work over a laptop" />
+              <Photo src={c.intro.photo.src} alt={c.intro.photo.alt} />
             </div>
           </Reveal>
           <div className={styles.contactFormCard}>
-            <h2 className={styles.formTitle}>Send an enquiry</h2>
+            <h2 className={styles.formTitle}>{settings.forms.enquiryTitle}</h2>
             <EnquiryForm key={`${defaultType}-${defaultSolution}`} kind="enquiry" defaultType={defaultType} defaultSolution={defaultSolution} />
           </div>
         </div>

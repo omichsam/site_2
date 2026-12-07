@@ -90,7 +90,7 @@ export default function ServiceGlyph({ name, size = 20 }: { name: ServiceIcon; s
       strokeLinejoin="round"
       aria-hidden="true"
     >
-      {PATHS[name]}
+      {PATHS[name] ?? PATHS.briefcase}
     </svg>
   )
 }

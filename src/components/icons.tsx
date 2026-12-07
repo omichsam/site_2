@@ -32,6 +32,21 @@ interface IconProps {
 //   );
 // }
 
+// The Avenyra Global logo (mark and wordmark), from the supplied artwork in public/brand.
+// "light" has a white wordmark for dark backgrounds. The image is 1129 × 480.
+export function BrandLogo({ light = false, alt, className }: { light?: boolean; alt: string; className?: string }) {
+  return (
+    <img
+      src={`${import.meta.env.BASE_URL}brand/avenyra-logo${light ? '-light' : ''}.png`}
+      alt={alt}
+      width={1129}
+      height={480}
+      className={className}
+      decoding="async"
+    />
+  );
+}
+
 // Brand mark: an open "avenue" arc (dot → arrowhead) around the letter A.
 // The A uses currentColor, so it follows the text colour of wherever the
 // logo sits (indigo in the header, white on the dark footer).

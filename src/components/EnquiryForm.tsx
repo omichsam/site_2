@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import styles from '../styles/site.module.css'
-import { CONTACT, enquiryTypes } from '../content/company'
+import { CONTACT, enquiryTypes, employmentTypes, experienceBands, jobCategories, qualifications } from '../content/company'
+import { settings } from '../content/settings'
 import { headcountBands, pillars } from '../content/pillars'
 import { trackEvent } from '../lib/analytics'
-import { CRM_API, trackForm, type LiveJob } from '../lib/portal'
+import { CRM_API, trackForm, type ApplyForm, type ApplyQuestion, type FieldRule, type LiveJob } from '../lib/portal'
 
 type Field = { label: string; name: string; type?: string; required?: boolean; options?: readonly string[]; wide?: boolean; rows?: number }
 
@@ -36,10 +37,10 @@ const FORMS: Record<'enquiry' | 'cv', { subject: (data: FormData) => string; fie
       { label: 'Email address', name: 'email', type: 'email', required: true },
       { label: 'Telephone', name: 'phone', type: 'tel' },
       { label: 'Location', name: 'location' },
-      { label: 'Career field', name: 'category', options: ['Human Resources', 'Finance & Payroll', 'Administration', 'Healthcare', 'Engineering', 'Hospitality', 'General'] },
-      { label: 'Preferred employment type', name: 'employmentType', options: ['Permanent', 'Contract', 'Temporary', 'Internship'] },
-      { label: 'Highest qualification', name: 'qualification', options: ['Secondary education', 'Certificate', 'Diploma', 'Bachelor’s degree', 'Postgraduate degree', 'Other'] },
-      { label: 'Years of experience', name: 'experience', options: ['Less than 1 year', '1 to 3 years', '4 to 7 years', '8 to 12 years', 'More than 12 years'] },
+      { label: 'Career field', name: 'category', options: jobCategories },
+      { label: 'Preferred employment type', name: 'employmentType', options: employmentTypes },
+      { label: 'Highest qualification', name: 'qualification', options: qualifications },
+      { label: 'Years of experience', name: 'experience', options: experienceBands },
       { label: 'A short note about the work you are looking for', name: 'message', wide: true, rows: 4 },
     ],
   },
@@ -52,13 +53,40 @@ const FORMS: Record<'enquiry' | 'cv', { subject: (data: FormData) => string; fie
 const TURNSTILE_SITEKEY = import.meta.env.VITE_TURNSTILE_SITEKEY ?? ''
 
 type Sent = { state: 'idle' } | { state: 'sending' } | { state: 'sent'; ref: string } | { state: 'error'; message: string; mailto: string }
-export default function EnquiryForm({ kind = 'enquiry', defaultType, defaultSolution, jobs = [], jobSlug = '', onJobChange }: {
+/** CV form questions the portal can switch on or off, by form field name. */
+const RULE_FOR: Record<string, keyof ApplyForm['fields']> = { phone: 'phone', location: 'location', qualification: 'qualification', experience: 'experience', message: 'coverLetter' }
+const EXTRA_FIELDS: Field[] = [
+  { label: 'LinkedIn or portfolio link', name: 'linkedin', type: 'url' },
+  { label: 'Salary expectation', name: 'salary' },
+  { label: 'Notice period', name: 'notice' },
+]
+
+export default function EnquiryForm({ kind = 'enquiry', defaultType, defaultSolution, jobs = [], jobSlug = '', onJobChange, applyForm = null }: {
   kind?: 'enquiry' | 'cv'; defaultType?: string; defaultSolution?: string
   /** CV form: open jobs from the portal, the one chosen, and a callback when it changes. */
   jobs?: LiveJob[]; jobSlug?: string; onJobChange?: (slug: string) => void
+  /** CV form: what the portal asks for a general CV (a chosen job brings its own). */
+  applyForm?: ApplyForm | null
 }) {
   const defaults: Record<string, string | undefined> = { enquiryType: defaultType, solution: defaultSolution }
-  const config = FORMS[kind]
+  const base = FORMS[kind]
+  // With the portal, the CV form follows its settings: which questions to ask, which are required, and the job's screening questions.
+  const live = kind === 'cv' && CRM_API ? (jobs.find((j) => j.slug === jobSlug)?.form ?? applyForm) : null
+  const rule = (name: string): FieldRule | undefined => (live && RULE_FOR[name] ? live.fields[RULE_FOR[name]] : undefined)
+  const config = !live ? base : {
+    ...base,
+    fields: [
+      ...base.fields.filter((f) => rule(f.name) !== 'hidden').map((f) => (rule(f.name) ? { ...f, required: rule(f.name) === 'required', label: f.name === 'message' ? 'Cover letter: why you are a good fit' : f.label } : f)),
+      ...EXTRA_FIELDS.filter((f) => (live.fields[f.name as keyof ApplyForm['fields']] ?? 'hidden') !== 'hidden').map((f) => ({ ...f, required: live.fields[f.name as keyof ApplyForm['fields']] === 'required' })),
+    ],
+  }
+  const questions: ApplyQuestion[] = live?.questions ?? []
+  // Answers to pick-one questions, so follow-up questions appear only for the right answer.
+  const [picked, setPicked] = useState<Record<string, string>>({})
+  useEffect(() => setPicked({}), [jobSlug])
+  const shownQuestions: ApplyQuestion[] = []
+  for (const q of questions) if (!q.showIf || (shownQuestions.some((p) => p.id === q.showIf!.q) && picked[q.showIf.q] === q.showIf.equals)) shownQuestions.push(q)
+  const cvRequired = !live || live.fields.cv !== 'optional'
   const [mailto, setMailto] = useState<string | null>(null)
   const [sent, setSent] = useState<Sent>({ state: 'idle' })
   const useCrm = !!CRM_API
@@ -112,7 +140,8 @@ export default function EnquiryForm({ kind = 'enquiry', defaultType, defaultSolu
 
     setSent({ state: 'sending' })
     try {
-      const fields = Object.fromEntries(config.fields.map((f) => [f.name, String(data.get(f.name) ?? '')]))
+      const asked = shownQuestions.filter((q) => q.type !== 'file' && q.type !== 'multi')
+      const fields = Object.fromEntries([...config.fields.map((f) => f.name), ...asked.map((q) => `q_${q.id}`)].map((n) => [n, String(data.get(n) ?? '')]))
       const extra = {
         website: String(data.get('website') ?? ''),
         turnstile: String(data.get('cf-turnstile-response') ?? ''),
@@ -122,9 +151,14 @@ export default function EnquiryForm({ kind = 'enquiry', defaultType, defaultSolu
       if (isCv) {
         // Multipart, so the CV file travels with the details.
         const body = new FormData()
-        for (const [k, v] of Object.entries({ ...fields, ...extra, consent: 'true', job: jobSlug })) body.append(k, v)
+        for (const [k, v] of Object.entries({ ...fields, ...extra, consent: 'true', job: jobSlug, source: visitSource(), talentPool: data.get('talentPool') ? 'true' : '' })) body.append(k, v)
         const file = data.get('cv')
         if (file instanceof File && file.size) body.append('cv', file, file.name)
+        for (const q of shownQuestions) {
+          const name = `q_${q.id}`
+          if (q.type === 'multi') for (const v of data.getAll(name)) body.append(name, String(v))
+          if (q.type === 'file') { const f = data.get(name); if (f instanceof File && f.size) body.append(name, f, f.name) }
+        }
         res = await fetch(`${CRM_API}/api/cv`, { method: 'POST', body })
       } else {
         res = await fetch(`${CRM_API}/api/enquiries`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...fields, ...extra, consent: true }) })
@@ -135,6 +169,7 @@ export default function EnquiryForm({ kind = 'enquiry', defaultType, defaultSolu
       trackEvent(isCv ? 'form-cv-submitted' : 'form-enquiry-submitted', detail)
       trackForm(kind, 'submit')
       form.reset()
+      setPicked({})
     } catch (err) {
       setSent({ state: 'error', message: err instanceof Error ? err.message : 'Your details could not be sent.', mailto: link })
     }
@@ -144,7 +179,7 @@ export default function EnquiryForm({ kind = 'enquiry', defaultType, defaultSolu
     <form ref={formRef} className={styles.form} onSubmit={onSubmit} onFocusCapture={onFirstInput}>
       {sent.state === 'sent' && (
         <div className={styles.formNotice} role="status">
-          <strong>{isCv ? 'Thank you. Your CV has been received.' : 'Thank you. Your enquiry has been sent.'}</strong>
+          <strong>{isCv ? settings.forms.cvThanks : settings.forms.enquiryThanks}</strong>
           <span>
             Your reference is <b>{sent.ref}</b>. We have emailed you a confirmation
             {isCv ? ' and will contact you when a suitable role opens.' : ' and will reply within one working day.'}
@@ -183,16 +218,17 @@ export default function EnquiryForm({ kind = 'enquiry', defaultType, defaultSolu
                 {field.options.map((option) => <option key={option} value={option}>{option}</option>)}
               </select>
             ) : field.rows ? (
-              <textarea name={field.name} rows={field.rows} required={field.required} />
+              <textarea name={field.name} rows={field.rows} required={field.required} key={`${field.name}-${jobSlug}`} />
             ) : (
               <input name={field.name} type={field.type ?? 'text'} required={field.required} />
             )}
           </label>
         ))}
+        {shownQuestions.map((q) => <Question key={`${jobSlug}-${q.id}`} q={q} onPick={(v) => setPicked((p) => ({ ...p, [q.id]: v }))} />)}
         {useCrm && isCv && (
           <label className={`${styles.formField} ${styles.formFieldWide}`}>
-            <span>Your CV (PDF or Word, up to 5 MB) *</span>
-            <input name="cv" type="file" required accept=".pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document" />
+            <span>Your CV (PDF or Word, up to 5 MB){cvRequired ? ' *' : ' (optional)'}</span>
+            <input name="cv" type="file" required={cvRequired} accept=".pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document" />
           </label>
         )}
       </div>
@@ -203,6 +239,12 @@ export default function EnquiryForm({ kind = 'enquiry', defaultType, defaultSolu
         </label>
       )}
       {useCrm && TURNSTILE_SITEKEY && <div className="cf-turnstile" data-sitekey={TURNSTILE_SITEKEY} />}
+      {useCrm && isCv && (
+        <label className={styles.consentField}>
+          <input type="checkbox" name="talentPool" value="true" />
+          <span>Keep my CV and details for future vacancies too (optional). You can change this at any time from your application link.</span>
+        </label>
+      )}
       <label className={styles.consentField}>
         <input type="checkbox" required />
         <span>
@@ -219,5 +261,64 @@ export default function EnquiryForm({ kind = 'enquiry', defaultType, defaultSolu
           : config.note}
       </p>
     </form>
+  )
+}
+
+/**
+ * Where the visit came from, for the recruitment team's reports: ?source= on job links shared to job
+ * boards and social media, or utm_source. Remembered for the rest of the visit.
+ */
+function visitSource() {
+  try {
+    const p = new URLSearchParams(window.location.search)
+    const now = (p.get('source') || p.get('utm_source') || '').replace(/[^\w .-]/g, '').slice(0, 40)
+    if (now) sessionStorage.setItem('avg-source', now)
+    return now || sessionStorage.getItem('avg-source') || ''
+  } catch { return '' }
+}
+
+/** One application question from the portal. Choices are radio buttons or checkboxes (a fieldset); the rest are labelled fields. */
+function Question({ q, onPick }: { q: ApplyQuestion; onPick: (value: string) => void }) {
+  const name = `q_${q.id}`
+  const title = <>{q.label}{q.required ? ' *' : ''}</>
+  const help = q.help ? <small className={styles.formHelp}>{q.help}</small> : null
+  const wide = ['long', 'choice', 'multi', 'yesno', 'rating', 'file'].includes(q.type)
+  const cls = `${styles.formField} ${wide ? styles.formFieldWide : ''} ${q.showIf ? styles.formFollowUp : ''}`
+  if (q.type === 'yesno' || q.type === 'choice' || q.type === 'multi' || q.type === 'rating') {
+    const answers = q.type === 'yesno' ? ['Yes', 'No'] : q.type === 'rating' ? ['1', '2', '3', '4', '5'] : q.options
+    return (
+      <fieldset className={`${cls} ${styles.formChoices}`}>
+        <legend>{title}</legend>
+        {q.type === 'rating' && (q.options[0] || q.options[1]) && <small className={styles.formHelp}>1 = {q.options[0] || 'low'}, 5 = {q.options[1] || 'high'}</small>}
+        <div className={q.type === 'rating' ? styles.formScale : styles.formOptions}>
+          {answers.map((o, i) => (
+            <label key={o}>
+              <input type={q.type === 'multi' ? 'checkbox' : 'radio'} name={name} value={o} required={q.required && q.type !== 'multi' && i === 0 ? true : undefined}
+                onChange={(e) => { if (q.type !== 'multi' && e.target.checked) onPick(o) }} />
+              <span>{o}</span>
+            </label>
+          ))}
+        </div>
+        {help}
+      </fieldset>
+    )
+  }
+  return (
+    <label className={cls}>
+      <span>{title}</span>
+      {q.type === 'dropdown' ? (
+        <select name={name} required={q.required} defaultValue="" onChange={(e) => onPick(e.target.value)}>
+          <option value="">Select</option>
+          {q.options.map((o) => <option key={o} value={o}>{o}</option>)}
+        </select>
+      ) : q.type === 'long' ? (
+        <textarea name={name} rows={3} required={q.required} />
+      ) : q.type === 'file' ? (
+        <input name={name} type="file" required={q.required} accept=".pdf,.doc,.docx,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" />
+      ) : (
+        <input name={name} type={q.type === 'number' ? 'number' : q.type === 'date' ? 'date' : 'text'} required={q.required} />
+      )}
+      {help}
+    </label>
   )
 }

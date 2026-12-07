@@ -123,8 +123,10 @@
   backdrop-filter: blur(10px);
   border-bottom: 1px solid var(--line);
 }
-.nav { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 18px 0; }
+.nav { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 12px 0; }
 .brand { display: flex; align-items: center; gap: 12px; color: var(--indigo); }
+.brandImg { display: block; height: 70px; width: auto; }
+.footBrandImg { display: block; height: 92px; width: auto; }
 .brandWord { font-family: var(--brand); font-weight: 800; font-size: 21px; line-height: 1.05; letter-spacing: -.02em; color: var(--indigo); }
 .brandWord span {
   color: var(--orangeText);
@@ -909,8 +911,9 @@
   .heroNote { line-height: 1.5; }
   .navBtnGhost, .navBtnPrimary { padding: 8px 12px; font-size: 13px; }
   .brandWord { font-size: 18px; }
-  .nav { padding: 12px 0; }
+  .nav { padding: 8px 0; }
   .brand { gap: 8px; }
+  .brandImg { height: 56px; }
   .workforceMedia { padding: 0 0 18px 14px; }
   .workforceMedia::before { inset: 18px 14px 0 0; }
   .workforceBadge { padding: 10px 14px 10px 10px; }
@@ -1212,6 +1215,13 @@
 .articleBody { max-width: 760px; padding-top: 56px; padding-bottom: 72px; }
 .articleBody p { margin: 0 0 22px; font-size: 17px; line-height: 1.85; color: var(--ink); }
 .articleBody p:first-child::first-letter { float: left; margin: 6px 10px 0 0; font-family: var(--display); font-weight: 800; font-size: 56px; line-height: .8; color: var(--orange); }
+.articleBody h3 { font-size: 23px; margin: 34px 0 12px; }
+.articleBody h4 { font-size: 18px; margin: 26px 0 10px; }
+.articleBody ul, .articleBody ol { margin: 0 0 22px; padding-left: 24px; }
+.articleBody ul { list-style: disc; }
+.articleBody ol { list-style: decimal; }
+.articleBody li { font-size: 17px; line-height: 1.75; margin: 6px 0; }
+.articleBody p a, .articleBody li a { color: var(--periwinkle); text-decoration: underline; text-underline-offset: 3px; }
 .articleCta { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-top: 40px; padding: 24px 28px; border-radius: 20px; background: var(--cream); }
 .articleCta b { font-family: var(--display); font-size: 19px; color: var(--indigo); }
 
@@ -1726,3 +1736,35 @@
   .navlinks a { font-size: 13.5px; }
   .navBtnPrimary { padding: 8px 12px; font-size: 13px; }
 }
+
+/* The full vacancy, opened from its card */
+.jobDetails { margin-top: 14px; }
+.jobDetails summary { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; font-weight: 600; font-size: 14px; color: var(--periwinkle); list-style: none; }
+.jobDetails summary::-webkit-details-marker { display: none; }
+.jobDetails summary::after { content: "▾"; font-size: 12px; transition: transform .2s ease; }
+.jobDetails[open] summary::after { transform: rotate(180deg); }
+.jobDetails[open] { padding-top: 4px; }
+.jobDetails p { margin: 12px 0 0; color: var(--inkSoft); font-size: 14.5px; line-height: 1.65; }
+.jobDetails h4 { margin: 16px 0 6px; font-size: 15px; color: var(--indigo); }
+.jobDetails ul { margin: 0; padding-left: 20px; color: var(--inkSoft); font-size: 14.5px; line-height: 1.6; }
+.jobDetails .jobFacts { font-size: 13px; }
+
+/* Application questions from the portal: choices, scales and follow-ups. */
+.formHelp { font-size: 12.5px; font-weight: 400; color: var(--inkSoft); }
+.formChoices { margin: 0; padding: 0; border: 0; }
+.formChoices legend { margin-bottom: 6px; padding: 0; }
+.formOptions, .formScale { display: flex; flex-wrap: wrap; gap: 8px; }
+.formOptions label, .formScale label { display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px; border: 1px solid rgba(39, 30, 96, .22); border-radius: 999px; background: var(--white); color: var(--ink); font-weight: 500; cursor: pointer; }
+.formOptions input, .formScale input { width: 16px; height: 16px; min-height: 0; margin: 0; accent-color: var(--nightPurple); }
+.formOptions label:has(input:checked), .formScale label:has(input:checked) { border-color: var(--periwinkle); background: rgba(113, 73, 204, .08); }
+.formFollowUp { padding-left: 12px; border-left: 3px solid rgba(113, 73, 204, .35); }
+
+/* ---------- Home: sign-in portals (applicants, employers, staff) ---------- */
+.portalGrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 22px; }
+.portalCard { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; height: 100%; padding: 28px 26px; border-radius: 20px; background: var(--white); border: 1px solid var(--line); }
+.portalCard h3 { margin: 0; font-size: 21px; color: var(--indigo); }
+.portalCard p { margin: 0; color: var(--ink); flex: 1; }
+.portalIcon { display: inline-grid; place-items: center; width: 46px; height: 46px; border-radius: 14px; background: rgba(113, 73, 204, .1); color: var(--periwinkle); }
+.portalBtn { margin-top: 4px; }
+.portalNote { font-size: 13px; color: var(--periwinkle); }
+@media (max-width: 900px) { .portalGrid { grid-template-columns: 1fr; gap: 14px; } .portalCard { padding: 22px 20px; } }

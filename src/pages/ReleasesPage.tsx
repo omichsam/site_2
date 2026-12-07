@@ -2,6 +2,9 @@ import styles from '../styles/site.module.css'
 import Layout from '../components/Layout'
 import { currentRelease, releases } from '../content/releases'
 import { longDate } from '../lib/format'
+import { copy } from '../content/copy'
+
+const c = copy.releases
 
 export default function ReleasesPage() {
   const current = currentRelease(__APP_VERSION__)
@@ -9,11 +12,10 @@ export default function ReleasesPage() {
     <Layout>
       <section className={styles.section}>
         <div className={`${styles.wrap} ${styles.legal}`}>
-          <div className={styles.eyebrow}>What’s New</div>
-          <h1>Release notes.</h1>
+          <div className={styles.eyebrow}>{c.eyebrow}</div>
+          <h1>{c.title}</h1>
           <p>
-            Each version of this website is named after a place in Kenya, in alphabetical order. You are
-            viewing <b>{current.name}</b> (version {__APP_VERSION__}).
+            {c.intro} You are viewing <b>{current.name}</b> (version {__APP_VERSION__}).
           </p>
           <ol className={styles.releaseList}>
             {releases.map((r) => (

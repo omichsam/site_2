@@ -88,9 +88,33 @@ Then open `https://crm.avenyraglobal.com`. The first visit shows **Set up the po
 1. Enter the setup key, your name, work email and a password. This creates the first admin account. Setup only works while there are no accounts.
 2. Under **Users**, invite the rest of the team. Each person gets an email with a link to choose their own password (valid for 7 days, works once). The link is also shown to you, to share another way if the email doesn't arrive.
 
-## Settings (admins)
+## Settings
 
-Open **Settings** in the portal. Changes apply straight away, with no redeploy:
+Open **Settings** in the portal (people with the *Portal settings* permission). Settings are in groups (General, Email, Messages, Workflow, People, Integrations, Data), and each group has sub-tabs, so every screen stays short.
+
+- **General:** the portal's name, the layout for everyone (compact by default; each person can choose their own), and whether menu groups start open.
+- **Workflow → Website forms:**
+  - switch the Contact form or the CV form off, with a message shown on the website
+  - the most submissions per hour from one connection
+  - the largest CV file allowed
+  - extra website addresses (such as a staging site) that may send forms
+- **People → User defaults:**
+  - the role chosen first when inviting someone
+  - a note added to invitation emails
+  - whether people can change their own details
+  - who appears in Owner lists
+- **Integrations** (people with the *API keys and webhooks* permission):
+  - **API keys** for other systems to use `/api/v1`. Each key has:
+    - scopes: read submissions, change submissions, read contacts, jobs or activity
+    - an end date
+    - optional allowed IP addresses
+    - its last use
+  - The key is shown once. Revoking a key stops it straight away.
+  - **Webhooks:** a signed POST to another system when a submission arrives, changes stage, gets an owner or is replied to. Each webhook has Test, a list of recent deliveries, a new signing secret, and on/off. It switches itself off after too many failures in a row.
+  - **API settings:** API on/off, requests per minute per key, the longest a key can last, and the number of webhook failures before switching off.
+  - **Reference:** the endpoints, examples, and how to check webhook signatures.
+
+The rest of the Settings tabs: Changes apply straight away, with no redeploy:
 
 - **Email → Sending:** choose how emails go out. The key or password is stored encrypted with `SETTINGS_KEY`, is never shown again, and overrides `MAIL_PROVIDER` in `wrangler.toml`. *Send test email* checks it straight away. The options:
   - **Your mailbox (SMTP)**, for example a cPanel mailbox at Host Pinnacle: server `mail.avenyraglobal.com`, port 465 (SSL), the full email address as the username, and the mailbox password. Cloudflare blocks port 25; 465 and 587 work.
@@ -98,7 +122,8 @@ Open **Settings** in the portal. Changes apply straight away, with no redeploy:
   - **Brevo**
   - **Test mode**
 - **Email → Receiving:** checks the reply domain's mail (MX) records, shows when the last reply arrived, and explains how to turn on Cloudflare Email Routing if it isn't set up. You can also choose where mail to an unknown reply address is forwarded.
-- **Website:** the address to set as `CRM_API` when building the site, the allowed website addresses, and when the last submission and funnel count arrived.
+- **Security:** how long a sign-in lasts, sign-out when idle, devices per person, the shortest password and whether it needs a number or symbol, failed sign-ins before a pause, how long invitation and reset links work, which email domains can be invited, and switching off accounts not used for a while (never admins).
+- **Connection:** the address to set as `CRM_API` when building the site, the allowed website addresses, and when the last submission and funnel count arrived.
 - **Data & privacy:** optionally delete finished submissions, or CV files, after a number of months. This runs every morning and can't be undone.
 - **System:** counts, failed emails in the last 7 days, and whether `SETTINGS_KEY` is set.
 
@@ -114,10 +139,343 @@ Open **Settings** in the portal. Changes apply straight away, with no redeploy:
 
 These fields are filled in automatically: `{first_name}`, `{name}`, `{ref}`, `{reply_time}`, `{company}` (the sender name) and `{my_name}` (the person replying). The values in `wrangler.toml` (`MAIL_FROM`, `TEAM_EMAIL`) are only the starting defaults. API keys stay as Wrangler secrets and are never shown in the portal.
 
+## Inbox
+
+The list of submissions is on the left and the open submission on the right.
+
+- **Layout:**
+  - The list takes 38% of the width by default. Drag the divider, or focus it and use the arrow keys, to change it; double-click resets it. Each device remembers its own width.
+  - The list and the submission scroll separately.
+  - On tablets and phones you see one pane at a time, with *List* to go back.
+- **Summary and types:**
+  - The tiles show *Open*, *Need a reply*, *Follow-ups* and *Unassigned*. Each one opens that list.
+  - Under the tiles: the total, *Mine*, how many are past the reply-time target, and how many are urgent.
+  - *All types / Enquiries / Applications* switches between the two forms.
+- **The list:**
+  - Each row shows the name, organisation, subject or vacancy, last activity, date received, owner and status.
+  - Flags show *Needs reply*, *Overdue* (past the reply target), *Urgent* or *High* priority, and follow-ups due or late.
+  - The filter button adds status, owner, priority, enquiry type or career field, vacancy, stage, received dates and sort order.
+  - *Save this view* keeps the current filters under a name, for you only.
+  - Keyboard: J and K move through the list, X selects, R replies, Esc closes.
+  - Bulk actions: assign, move, set priority, follow up.
+- **One submission:**
+  - who they are, their status and the next actions
+  - *Their enquiry* or *Their application*: the message and every form answer
+  - the conversation, filterable by emails or internal notes
+  - the reply box, with quick replies and templates
+  - *Assignment and follow-up*: owner, priority (normal, high, urgent), follow-up date and reminders
+  - *Related*: earlier submissions from the same person, possible duplicates (same name or phone number) and others at the same organisation
+- **Applications** also show an *Application* card with:
+  - the vacancy, stage, recruiter, experience, education, skills and CV
+  - shortcuts to *Screen*, *Shortlist*, *Schedule interview*, *Select for offer* and *Not successful*
+- **Automation:**
+  - *Settings → Workflow → Follow-ups & alerts* can set a follow-up date automatically some days after a reply.
+  - It can also tell owners every morning, under the bell, about submissions past the reply target and follow-ups that are due. Unassigned ones go to everyone who can assign them.
+  - Quick replies are edited under *Messages → Reply templates*.
+  - Acknowledgement emails (*Messages → Confirmations*) and automatic assignment (*Workflow → Assignment*) work as before.
+
+## Email workspace
+
+The Inbox also works like an email program. Every conversation is still one submission (enquiry or application), so website forms, emails and replies about the same person stay in one place.
+
+- **Two ways to organise the same conversations.** The menu under *Inbox* has three parts:
+  - **Mail:** Inbox, Starred, Snoozed, Sent, Drafts, Scheduled, Archive, Spam and Trash. These are email folders; they never change a submission's status or recruitment stage.
+  - **Avenyra workflow:** Needs a reply, Follow-ups due, Assigned to me, Contact enquiries and Job applications. These show everything except Spam and Trash, wherever it is filed.
+  - **Labels:** Finance, Partnerships, Recruitment and Urgent to start with. *Manage labels* adds, renames, recolours or removes them (removing needs *Portal settings*). A conversation can have several labels.
+- **Folders and actions:**
+  - Archive takes a conversation out of the Inbox; a new email from that person brings it back.
+  - Snooze hides it until a chosen time, then it returns unread and its owner is told under the bell.
+  - Spam and Trash are left out of the Overview figures. *Delete for good* only works in Trash and needs *Portal settings*; it removes the messages, files and notes.
+  - Star (S), archive (E), read/unread, label, snooze, spam and trash work on one conversation (the buttons above it) or on many (select rows, then the bar at the top of the list).
+- **Writing:**
+  - *Compose* writes a new email. If the address belongs to someone already in the portal, it goes into their conversation instead of starting a new one.
+  - Each email in a conversation has Reply, Reply all and Forward. Forwarding includes the original and its attachments (and the CV for an application), and you can choose not to.
+  - To, Cc and Bcc (up to 30 addresses), bold, italic, underline, lists, quotes and links, templates and quick replies, *Important*, and full screen.
+  - Attachments: PDF, Word, Excel, PowerPoint, text, CSV and images. Up to 10 files and 25 MB an email; the largest single file is set in Settings. Files are checked by their content, not just their name.
+  - Drafts save themselves as you type and appear under *Drafts*.
+  - *Send later* schedules an email; *Scheduled* lists them, with *Cancel*.
+  - After *Send*, an *Undo* button shows for a few seconds (set in Settings, 0 to 30).
+  - Your signature (name, position, phone, website and the logo) is under *Edit* next to *Signature* in the composer. Empty fields use your profile.
+- **Reading a conversation:**
+  - Emails show as cards; the newest are open, *Expand all* opens the rest. Each card shows From, To, Cc, Bcc, Subject, Date, whether it was sent, failed or is in test mode, and its attachments, with a preview for images and PDFs.
+  - *Find in conversation* highlights matching words. The ⋯ menu has *Print* and *Download* (the conversation as a web page, with or without internal notes) and *Download all attachments* (a zip).
+  - The *Attachments* card on the right lists every file in the conversation, including the CV.
+  - Opening a conversation marks it read.
+- **Search:** the filter button has *Advanced search*: sender (From), recipient (To), subject, label, received dates and *Has attachments*. The main search box also looks inside email text.
+- **Settings → Workflow → Follow-ups & alerts → Writing emails:** the time to undo sending, the largest attachment, and *Show when emails are opened*. Open tracking adds an invisible image to emails written in the portal; it is off by default, some mail programs block it, so treat it as a guide. Mention it in your privacy notice if you switch it on.
+- **Behind the scenes:**
+  - Scheduled emails and snoozes are handled by a Cron Trigger every minute (`wrangler.toml`), and also checked whenever someone has the Inbox open.
+  - Attachments are kept in R2 if the `FILES` bucket is bound, otherwise in the database (then the largest file is 5 MB). Incoming email attachments are saved the same way.
+  - Data retention and *Erase candidate* also delete email drafts and files.
+
+### Connecting personal mailboxes (not built yet)
+
+The portal sends from the company address and receives replies through Cloudflare Email Routing. Reading and sending from each person's own Gmail, Google Workspace or Microsoft 365 mailbox is the next step. It needs:
+
+- **Google:** an OAuth app in Google Cloud Console with the Gmail API, the `gmail.modify` and `gmail.send` scopes, and Google's verification (required for these scopes outside your own Workspace).
+- **Microsoft 365:** an app registration in Microsoft Entra ID with the `Mail.ReadWrite`, `Mail.Send` and `offline_access` permissions, and admin consent for the organisation.
+- **Other providers (Yahoo, cPanel and so on):** IMAP and SMTP with an app password made for the portal, stored encrypted with `SETTINGS_KEY`.
+
+Each person signs in with their provider and the portal keeps only the access token it is given (encrypted), never their normal password, and they can disconnect at any time. Once you have the Google and Microsoft app registrations (client ID and secret), the connection can be added.
+
+## Website (content management)
+
+Under **Website → Content**, the team edits everything on the website. Nothing changes on the live site until someone publishes.
+
+- **Site settings:**
+  - identity: name, tagline, logo words, theme colour
+  - contact details, with an optional WhatsApp button and office hours
+  - social links
+  - an announcement bar above the header
+  - the main menu, the footer, and the band above the footer
+  - search engines: titles, verification codes, and an indexing switch for test copies of the site
+  - visit statistics (the GoatCounter code)
+  - switches to turn whole sections (Industries, Careers, Insights, What's New) on or off
+  - the choices and messages in the Contact and CV forms
+- **Company, Search & sharing, and Page text:** every headline, paragraph, button, label and photo on each page, plus the title and description that search engines show.
+- **Collections:** Insights articles (with **bold**, links, headings and lists), insight categories, service pillars, starting points, services and industries. Items can be added, hidden, reordered and duplicated.
+- **Custom pages:** new pages at their own address (for example `/team` or `/faq`), built from sections:
+  - text
+  - photo and text
+  - cards
+  - a checklist
+  - steps
+  - questions and answers
+  - a call to action
+  - a quote
+  - numbers
+  - a photo gallery
+  - a video
+  - an embed
+
+  Pages can be added to the menu or the footer.
+- **Extra sections:** add any of those sections to an existing page, at its top or bottom.
+- **Images:** upload photos (they are made smaller in the browser first), describe them for screen readers, and pick from the website's own photos. Images are stored in R2 when it is bound, otherwise in the database (up to 1.5 MB each).
+
+How a change goes live:
+
+1. **Save draft.** It is kept in the portal only. Every save is in **History**, and any version can be restored.
+2. **Publish:** from the page you are editing, or **Publish all** on Website → Content. Admins can publish by default; Website → Publishing can allow everyone.
+3. The portal asks GitHub to run the **Deploy** workflow. The build downloads the published content from `GET /api/site/content` and the images from `/media/…`, then uploads the site. The change is usually live in 2 to 4 minutes. **Website → Publishing** shows the runs.
+
+**Reset to built-in** returns a part of the site to the text in the code (`src/content/*.ts`).
+
+To connect publishing (admins, once):
+
+1. Create a fine-grained GitHub token for the website repository, with **Actions: Read and write** only.
+2. Under **Website → Publishing**, enter the repository (`owner/name`), the workflow (`deploy.yml`), the branch, the website address and the token. The token is stored encrypted with `SETTINGS_KEY`.
+3. In GitHub, set the repository variable `CRM_API` (or `CMS_API`) to the portal's address, so the build can download the content.
+
+Without a token, Publish still saves the content as live; it reaches the website at the next deploy.
+
+For developers: the portal's editors start from `crm/src/site-defaults.json`. Rebuild it with `npm run cms:defaults` (in the site folder) after changing `src/content/*.ts`. The Deploy workflow does this before each portal deploy. Locally, `npm run content` downloads the published content from the local portal, and `npm run dev` does it on start.
+
+## Recruitment
+
+- **Creating a vacancy** takes five steps. You can move between them at any time:
+  1. Job information
+  2. Job description
+  3. Application questions
+  4. Review & preview
+  5. Publish
+- **Saving:** a new vacancy saves itself as a draft as soon as it has a title. Changes to a published vacancy wait for *Save changes*.
+- **Writing assistant:**
+  - It suggests the career field, department and skills from the job title.
+  - It drafts the summary, responsibilities, qualifications, experience, skills and competencies.
+  - It proposes application questions for the vacancy.
+  - Nothing is used or published until someone chooses it.
+  - With an Anthropic API key (Settings → Recruitment → AI assistant, or the `ANTHROPIC_API_KEY` secret), Claude writes the suggestions for each vacancy. Only the job details are sent to Anthropic, never applicants' details.
+  - Without a key, it uses a built-in library of common roles in Kenya.
+- **Application form:**
+  - Core questions are asked on every application.
+  - Optional standard questions come from Settings, and each vacancy can add its own questions.
+  - Question types: short and long text, single and multiple choice, dropdown, yes/no, number, date, file upload and a 1–5 scale.
+  - A follow-up question can be asked only for one answer, for example "How many people did you supervise?" only after "Yes".
+- **Frozen forms:** when a vacancy is published, its form is saved as a version. Changing the company form later doesn't change what that vacancy's applicants see, and each application records the version it answered.
+- **Templates:** you can save a whole vacancy, or just its questions, as a template.
+- **Pipeline:**
+  - Drag candidates between stages.
+  - Each person can fill in a scorecard (1–5 on each assessment criterion, plus a recommendation).
+  - *Compare candidates* shows the averages side by side.
+  - Scores support the decision; nobody is rejected automatically.
+- **Documents:** file questions (certificates, licences) need R2 file storage, like CVs.
+
+### Posting a job
+
+*+ Post a job* (on Vacancies, the Recruitment overview and the **+** menu) offers four ways in:
+
+- **Quick post:** one page with the essentials, then *Publish now*, or *Send for approval* for people who can't publish. *✨ Write it for me* fills in the empty boxes. *More options* opens the full builder.
+- **Guided builder:** the five steps above.
+- **Import a job description:**
+  - Accepts a Word document (.docx), a text file or pasted text. The fields are read from the advert's headings ("Key responsibilities", "Requirements"…) and lines such as "Location: Nairobi".
+  - With the AI assistant on, Claude reads it instead, and PDFs work too.
+  - The result opens in Quick post or the full builder for checking. Nothing is published by itself.
+- **Import several jobs:**
+  - Accepts an Excel (.xlsx) or CSV file with one vacancy per row and at most 100 rows. *Download the template* shows the columns.
+  - Column names are matched automatically, and you can change the matches. Each row is checked before anything is saved.
+  - Rows are saved as drafts. You can choose to publish (or send for approval) the complete ones; complete means they have a summary and a description.
+
+The Vacancies list has a search box and a department filter.
+
+### The whole lifecycle
+
+The Recruitment menu has eight pages: *Recruitment overview*, *Vacancies*, *Candidates*, *Screening & shortlisting*, *Interviews & assessments*, *Offers & selection*, *Talent pool* and *Recruitment reports*.
+
+1. **Planning and approval:**
+   - Each vacancy has a reference number (VAC-year-number).
+   - It records who requested it and why, the budget, and the approver.
+   - The vacancy moves Draft → Pending approval → Approved → Published → Closed. Approving needs the *Approve vacancies and hiring decisions* permission, and the chosen approver is notified.
+   - Once approved, the recruitment team can publish it.
+2. **The vacancy itself:**
+   - Salary range, currency and benefits. The range shows on the website only if you choose.
+   - Education, experience, skills and certifications.
+   - Hiring manager and recruitment officer.
+   - Opening, closing and interview dates.
+   - Screening criteria and the documents applicants must provide.
+3. **Applications:**
+   - Website applications are recorded as *Company website*.
+   - The team can add others with their source (referral, LinkedIn, walk-in…). Adding the same person twice to one vacancy is refused.
+   - A candidate is one person, with every application linked to their profile. The profile flags possible duplicates (same name or phone) and offers to merge them.
+4. **Screening:**
+   - Each criterion is either *meets / does not meet* or rated 1–5.
+   - Applications can be assigned to screening officers.
+   - Rejecting needs a reason. The score never rejects anyone by itself.
+   - Results export to CSV.
+5. **Shortlisting:** *Compare* puts shortlisted candidates side by side, with their must-haves, screening scores and interview scores.
+6. **Interviews and assessments:**
+   - Rounds are set in Settings (initial screening, technical, panel, final, assessment).
+   - Each interview has a format (in person, video or phone), a place or link, a panel and questions.
+   - Each interviewer fills in their own scorecard and can't see the others' until they have submitted it. People who approve hiring can see them all.
+   - The *Calendar* view shows interviews, closing dates and start dates.
+7. **Selection and approval:** the preferred candidate is put forward with a written recommendation. If *offer approval* is on, someone with the approval permission must approve it.
+8. **Offer and onboarding:**
+   - The offer letter is built from the template in Settings and can be printed or emailed.
+   - Offers move through Pending selection → Awaiting approval → Offer prepared → Offer sent → Accepted / Declined / Withdrawn.
+   - Accepting marks the candidate hired and starts the onboarding checklist.
+   - Salaries are visible only with the *Offers and salaries* permission.
+9. **Closure:**
+   - *Close the vacancy* records the outcome (filled, partly filled, not filled, cancelled).
+   - It can send the "not successful" email to everyone still open, at most 100 per click (click again for more). Nobody is told twice.
+
+Each application also has **document verification** and **reference checks**. Every step is written to the vacancy's **History** and the activity log.
+
+### Applicant tracking: the candidate's side, privacy and insight
+
+Most of these are set in **Settings → Recruitment → Stage emails** and **Candidates & privacy**.
+
+- **The applicant's page (`/my-application`):**
+  - Every application gets a private link, sent in the confirmation email and in stage emails. *Applicant link* on the application copies it.
+  - On that page the applicant can:
+    - see where their application is
+    - send missing documents
+    - choose an interview time
+    - accept or decline an offer
+    - withdraw
+    - keep their details for future vacancies
+    - ask for their data to be deleted
+  - "Not successful" is shown only after the regret email has been sent. Anyone with the link can see the application, so it is in the part of the address that is never sent to servers or other sites.
+- **Stage emails:** moving an application to a stage that has an email (by default *Shortlisted* and *Not successful*) shows the email first. You can change it, send it, or move without emailing. This works the same from the application, the pipeline and the bulk *Move…* menu.
+- **Knock-out questions:** a question with a preferred answer can be marked *Knock-out*. A wrong answer is flagged *Did not meet* on the application and has its own filter in Screening. It never rejects anyone automatically.
+- **Reading CVs:** *Read CV* on a candidate fills in empty profile fields from their latest CV and makes its text searchable in Candidates. It can also run on each new application ("automatically").
+  - Word files are read without AI.
+  - PDFs need the AI assistant (Settings → Recruitment → AI assistant).
+  - It needs CV file storage (R2).
+- **Blind screening:** when it is on, the Screening page hides names, contact details and personal answers until an application has been screened. The CSV export and the application itself still show them, and the CV may contain personal details.
+- **Interview self-booking:** *Interviews → Offer interview times* adds a set of times and invites candidates.
+  - Each candidate picks one time on their page. A booked time becomes an interview with its panel, the panel is notified, and the candidate gets a confirmation.
+  - Candidates can cancel up to 24 hours before.
+  - *Times offered* shows who booked what and who hasn't chosen yet.
+- **Sharing and sources:**
+  - *Share* on a published vacancy gives links for LinkedIn, Facebook, X, WhatsApp, email and any job board. Each link records its source, so *Recruitment reports → Source* shows which channels bring applicants.
+  - Job boards that read feeds can use `/api/jobs.rss`.
+- **Time in each stage:** Recruitment reports show how long applications stay in each stage and how many leave from each stage. Stage times are recorded from when this feature went live.
+- **Consent and retention:**
+  - Applicants can tick *keep my details for future vacancies* on the form or on their page.
+  - Candidates with no open application are deleted automatically after the set months (default 12), or 24 for the talent pool. Talent-pool candidates get a reminder email first, 30 days before.
+  - Hired people are never deleted automatically.
+- **Data requests** (Candidates → *Data requests*; needs the *Candidate data requests* permission): lists who asked to be deleted and who will be deleted in the next 30 days. On a candidate, *Their data* downloads everything held about them, or deletes it after you type their name.
+  - Deleting removes their applications, CV and document files, emails, notes, scores, interviews, offers and profile. If they also used the contact form, those enquiries and their contact record are kept.
+  - Activity-log entries are append-only, so older entries that mention the person keep their name. The deletion itself is logged without the name.
+
+## Portals: applicant accounts and the client portal
+
+Two extra sign-in pages are served by the portal. Neither uses a password: each time, the person is emailed a 6-digit code that works for 10 minutes. The website home page links to both, plus the staff sign-in, in a "Your portal with Avenyra" section.
+
+- **Applicant accounts** (`/account`): anyone can open one with their email address. Any applications sent from that address appear in it. In the account they can:
+  - follow all their applications and finish anything asked of them (documents, interview slots, offers)
+  - keep a profile and a saved CV, then apply for open vacancies in a few clicks (the saved CV is copied into the application, and the source shows as *Applicant account*)
+  - set job alerts (emailed each morning with new vacancies that match)
+  - join or leave the talent pool, ask to be deleted, or close the account
+  - The private link on each application still works, and its page links back to the account.
+- **Client portal** (`/client`): for people at a client company, by invitation only. A code is sent only to an active invited address; anyone else sees the same message but gets no email. They see:
+  - their company's vacancies, with counts only (applications, in progress, shared, hired)
+  - the candidates you share: name, stage, location, experience, education, skills and summary. Never contact details, notes or scores. The CV is shown only if you share it.
+  - They can give feedback on a candidate (*Interview*, *Maybe*, *Not for us*, plus a note). The feedback is logged on the application and notifies the owner, the recruiter and the hiring manager.
+  - They can ask for a new vacancy, which arrives as a draft vacancy marked as requested by the client.
+- **What the team does:**
+  1. On a vacancy, choose the client in the Publish step under *Client company*.
+  2. On the company page, use *Client portal* to invite people, pause them or remove them. This needs the *Manage vacancies* permission.
+  3. On an application for that vacancy, use *Share with client* or *Share with the CV*. Sharing the CV also needs the *Download CVs* permission. *Stop sharing* hides the application again.
+- **Sessions:** applicants stay signed in for 30 days and clients for 7, on at most 5 devices. *Sign out* ends the session. Sign-in attempts are rate-limited per address and per IP.
+- **File storage without R2:** CVs and documents go to R2 when the `FILES` bucket is bound. Without it, they are kept in the database in 1 MB parts, up to 5 MB a file. CV uploads therefore work on the free plan without R2. Files already stored stay where they are if you add R2 later.
+- **Not built yet:** applicants can't message the recruiter from the account; email replies still go to the Inbox. The client portal has no interview scheduling.
+- **Website copy:** the home page section's text comes from `home.portals` in `src/content/copy.ts`. Those fields may not show in the Website (CMS) editor until they are added there.
+
+## Contacts, companies and activity
+
+- **Contacts:** one per email address, with every submission and one timeline of emails, notes and updates. Add a job title, tags and notes, and file the person under a company.
+- **Companies:** created automatically from the Organisation field of the forms, or added by hand. Each lists its people and submissions.
+
+## Reports (analytics)
+
+Under **Reports** in the menu. Every page has the same period picker (7, 30 or 90 days, 12 months or your own dates) and compares each figure with the period of the same length just before it.
+
+- **Analytics overview:** website visitors, enquiries, job applications and vacancies published; charts of visitors and of enquiries and applications; short insights (shown only when the numbers are big enough); and what needs attention now.
+- **Website analytics:** visitors, page views, popular pages, where visits came from (search, social media, other websites, direct, campaign links), the most viewed services, industries, careers pages and articles, and the contact and CV forms (seen, started, sent, abandoned).
+- **Enquiry analytics:** enquiries by service, type, industry, organisation, status and owner; new against resolved; median and average time to the first reply and to resolution; the funnel Received → Contacted → In progress → Won.
+- **Recruitment analytics:** vacancies, applications, shortlisted, interviews, offers, hires, time to hire, by vacancy, source, department and recruitment officer.
+- **Team performance** (permission *Team performance*): work assigned, replies, first-reply time, overdue follow-ups, tasks, vacancies and interviews per person. It measures workload and service, never sign-in times or screen time.
+- **Reports and exports** (permission *Reports and exports*): a report for a day, week, month or any dates, filtered by department and team member, downloaded as an Excel file or printed / saved as a PDF. Reports can also be emailed daily, weekly or monthly at about 08:00.
+
+Small numbers are flagged: a rate based on fewer than 10 cases shows “only N”, and figures that aren't available (for example visits before counting started) say so rather than showing 0.
+
+**How visits are counted:** the website sends each page view to the portal (`/api/hit`). Only daily totals are kept: the page path (no query string), where the visit came from, and a code made from the visitor's address and browser with a key that changes every day, so a visitor counts once a day and can't be followed across days. No cookies; IP addresses are not stored; the daily codes are deleted after two days. Counting starts when the website is published with this version, and stops if visit statistics are switched off in the website settings.
+
+## Audit trail
+
+Under **Audit** in the menu.
+
+- **Activity log:** every action in the portal: submissions, emails, recruitment, contacts, website, users, security, settings and integrations. Filter by category, person, action, success or failure, source (portal, API, automatic, website) and dates, or search names, references and descriptions. Click an entry for the details: who (and their role), the exact time, the record, **what changed from what to what**, where it came from and related entries.
+- **Security events** (permission *Security events and audit exports*): sign-ins, failed sign-ins, lock-outs, password changes, changes to roles, permissions and user access, API keys and webhooks, with the address they came from. The same permission is needed to see these entries in the log and to export the log as CSV.
+- **Protection:** entries can't be edited or deleted by anyone, including admins: the database itself refuses. Settings → Data and privacy sets how long entries are kept (default 2 years, never less than 1 year, or for ever).
+- Analytics figures and the audit trail are stored separately.
+
 ## Accounts
 
-- **Roles:** *Staff* handle the forms. *Admins* can also invite people, change roles and deactivate accounts. There must always be at least one admin, and admins can't remove their own admin access.
-- **Forgot password:** *Forgot password?* on the sign-in screen emails a reset link that works once, for 30 minutes. The screen gives the same answer whether or not the email has an account.
+- **Roles (Admin → Roles):** a role is a set of permissions, chosen from 23 in seven groups: Inbox, People, Jobs, Reports, Website and Administration. Built in: *Admin* (everything, can't be changed), *Manager*, *Staff*, *Recruiter*, *Website editor* and *Viewer*. You can change those, delete the ones you don't use, or create your own. *Compare all roles* shows every role side by side.
+- **What a person sees:**
+  - Without *Contact form submissions* or *CV submissions*, that form is hidden from them.
+  - Without *Everyone's submissions*, they see only what is assigned to them or to no one.
+  - Menus, buttons and counts follow their access, and the server checks every request too.
+- **One person (Admin → Users → their name):**
+  - Profile, job title, phone and private notes.
+  - Role, and exceptions for that person only: *Always allow* or *Never allow* a single permission.
+  - An optional end date for temporary staff; the account stops working after that day.
+  - Their devices, *Sign out everywhere*, a new invitation or reset link, and their recent activity.
+  - Invitations nobody accepted can be withdrawn. People who have signed in are deactivated instead, so their history stays.
+- **Safeguards:**
+  - Only admins can change admins or make someone an admin.
+  - Someone with *Manage users* or *Manage roles* who isn't an admin can only give access they have themselves.
+  - Nobody can change their own role, access or end date.
+  - There must always be at least one active admin.
+  - Every change is in the Activity log.
+- **My account:**
+  - Profile.
+  - Preferences: start page, which inbox tab opens first, compact layout, the email when something is assigned to them, and the daily digest.
+  - Password.
+  - The devices they are signed in on, with *Sign out* for each.
+  - A read-only list of what they can do.
+- **Forgot password:** *Forgot password?* on the sign-in screen emails a reset link that works once, for 30 minutes (Settings → Security changes this). The screen gives the same answer whether or not the email has an account.
 - **After a password change or reset,** every device signed in to that account is signed out, and the person gets a "your password was changed" email.
 - **Deactivating** someone signs them out straight away. Their name stays on the replies and notes they wrote.
 - **Replies from a mailbox:** a reply to an alert email from any active user's own address is sent on to the visitor, signed with their name.

@@ -12,16 +12,22 @@ import InsightDetailPage from './pages/InsightDetailPage'
 import ContactPage from './pages/ContactPage'
 import LegalPage from './pages/LegalPage'
 import ReleasesPage from './pages/ReleasesPage'
+import CustomPage from './pages/CustomPage'
+import { copy } from './content/copy'
+import { settings } from './content/settings'
 
-function NotFound() {
+const on = settings.pages
+
+export function NotFound() {
+  const c = copy.notFound
   return (
     <Layout>
       <section className={styles.section}>
         <div className={`${styles.wrap} ${styles.legal}`}>
-          <div className={styles.eyebrow}>404</div>
-          <h1>Page not found.</h1>
-          <p>The page you are looking for has moved or does not exist.</p>
-          <Link to="/" className={`${styles.btn} ${styles.btnPrimary}`}>Back to home</Link>
+          <div className={styles.eyebrow}>{c.eyebrow}</div>
+          <h1>{c.title}</h1>
+          <p>{c.text}</p>
+          <Link to="/" className={`${styles.btn} ${styles.btnPrimary}`}>{c.button}</Link>
         </div>
       </section>
     </Layout>
@@ -35,14 +41,15 @@ export default function App() {
       <Route path="/about" element={<AboutPage />} />
       <Route path="/services" element={<ServicesPage />} />
       <Route path="/services/:slug" element={<ServiceDetailPage />} />
-      <Route path="/industries" element={<IndustriesPage />} />
-      <Route path="/careers" element={<CareersPage />} />
-      <Route path="/insights" element={<InsightsPage />} />
-      <Route path="/insights/:slug" element={<InsightDetailPage />} />
+      {on.industries && <Route path="/industries" element={<IndustriesPage />} />}
+      {on.careers && <Route path="/careers" element={<CareersPage />} />}
+      {on.insights && <Route path="/insights" element={<InsightsPage />} />}
+      {on.insights && <Route path="/insights/:slug" element={<InsightDetailPage />} />}
       <Route path="/contact" element={<ContactPage />} />
       <Route path="/privacy" element={<LegalPage doc="privacy" />} />
       <Route path="/terms" element={<LegalPage doc="terms" />} />
-      <Route path="/releases" element={<ReleasesPage />} />
+      {on.releases && <Route path="/releases" element={<ReleasesPage />} />}
+      <Route path="/:slug" element={<CustomPage />} />
       <Route path="*" element={<NotFound />} />
     </Routes>
   )

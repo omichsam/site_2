@@ -4,14 +4,16 @@
 //  - Sessions: a random token in an HttpOnly, Secure, SameSite=Strict cookie;
 //    only its SHA-256 hash is stored, and a password reset ends every session.
 //  - Links: random tokens, stored hashed, single use, short-lived.
-import { type Env, nowIso, randomHex } from './util'
+import { type Env, clientIp, nowIso, randomHex } from './util'
+import { type Security, settings } from './settings'
 
 const COOKIE = 'crm_session'
 export const SESSION_HOURS = 12
 const ITERATIONS = 100_000
 const enc = new TextEncoder()
 
-export type Role = 'admin' | 'staff'
+/** A role key: 'admin', 'staff' or any role made on the Roles page. */
+export type Role = string
 export interface User {
   id: number
   email: string
@@ -24,6 +26,17 @@ export interface User {
   created_at: string
   password_changed_at: string | null
   last_login_at: string | null
+  job_title?: string | null
+  phone?: string | null
+  notes?: string | null
+  /** JSON: per-person exceptions to the role. */
+  permissions?: string | null
+  /** JSON: this person's preferences. */
+  prefs?: string | null
+  expires_on?: string | null
+  /** Filled in by loadAccess (permissions.ts). */
+  perms?: Set<string>
+  roleName?: string
 }
 
 const hex = (buf: ArrayBuffer) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('')
@@ -59,8 +72,9 @@ export async function verifyPassword(user: User | null, password: string) {
 }
 
 /** Why a new password is not acceptable, or null when it is. */
-export function passwordProblem(password: string, email = '') {
-  if (password.length < 10) return 'Use at least 10 characters.'
+export function passwordProblem(password: string, email = '', rules: Pick<Security, 'passwordMin' | 'passwordMix'> = { passwordMin: 10, passwordMix: false }) {
+  if (password.length < rules.passwordMin) return `Use at least ${rules.passwordMin} characters.`
+  if (rules.passwordMix && !(/[a-z]/i.test(password) && /[^a-z]/i.test(password))) return 'Use a mix of letters and numbers or symbols.'
   if (password.length > 200) return 'Use at most 200 characters.'
   if (email && password.toLowerCase().includes(email.split('@')[0].toLowerCase()) && email.split('@')[0].length >= 4) return 'Don’t use your email address in your password.'
   if (/^(.)\1+$/.test(password) || /^(?:0123456789|1234567890|password|qwertyuiop)/i.test(password)) return 'Choose something harder to guess.'
@@ -79,14 +93,28 @@ const cookieValue = (req: Request) =>
   (req.headers.get('cookie') ?? '').split(/;\s*/).find((c) => c.startsWith(`${COOKIE}=`))?.slice(COOKIE.length + 1) ?? ''
 
 export async function createSession(env: Env, user: User, req: Request) {
+  const sec = (await settings(env)).security
+  const hours = sec.sessionHours || SESSION_HOURS
   const token = randomHex(32)
-  const expires = new Date(Date.now() + SESSION_HOURS * 3600e3).toISOString()
+  const expires = new Date(Date.now() + hours * 3600e3).toISOString()
   await env.DB.batch([
-    env.DB.prepare('INSERT INTO sessions (token_hash, user_id, expires_at, user_agent) VALUES (?, ?, ?, ?)')
-      .bind(await sha256(token), user.id, expires, (req.headers.get('user-agent') ?? '').slice(0, 200)),
+    env.DB.prepare('INSERT INTO sessions (token_hash, user_id, expires_at, user_agent, ip, last_seen_at) VALUES (?, ?, ?, ?, ?, ?)')
+      .bind(await sha256(token), user.id, expires, (req.headers.get('user-agent') ?? '').slice(0, 200), clientIp(req), nowIso()),
     env.DB.prepare('UPDATE users SET last_login_at = ? WHERE id = ?').bind(nowIso(), user.id),
+    env.DB.prepare('DELETE FROM sessions WHERE user_id = ? AND expires_at <= ?').bind(user.id, nowIso()),
   ])
-  return `${COOKIE}=${token}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${SESSION_HOURS * 3600}`
+  // Over the device limit: the oldest sign-ins end.
+  if (sec.maxSessions > 0) {
+    await env.DB.prepare(`DELETE FROM sessions WHERE user_id = ? AND token_hash NOT IN
+      (SELECT token_hash FROM sessions WHERE user_id = ? ORDER BY created_at DESC LIMIT ?)`).bind(user.id, user.id, sec.maxSessions).run()
+  }
+  return `${COOKIE}=${token}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${hours * 3600}`
+}
+
+/** The hash of this browser's session token ('' when there is none). */
+export async function sessionHash(req: Request) {
+  const token = cookieValue(req)
+  return /^[a-f0-9]{64}$/.test(token) ? sha256(token) : ''
 }
 
 export const clearCookie = () => `${COOKIE}=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0`
@@ -95,9 +123,24 @@ export const clearCookie = () => `${COOKIE}=; Path=/; HttpOnly; Secure; SameSite
 export async function currentUser(env: Env, req: Request) {
   const token = cookieValue(req)
   if (!/^[a-f0-9]{64}$/.test(token)) return null
-  return env.DB.prepare(`SELECT u.* FROM sessions s JOIN users u ON u.id = s.user_id
-    WHERE s.token_hash = ? AND s.expires_at > ? AND u.active = 1`).bind(await sha256(token), nowIso()).first<User>()
+  const hash = await sha256(token)
+  const now = nowIso()
+  const row = await env.DB.prepare(`SELECT u.*, s.last_seen_at AS session_seen FROM sessions s JOIN users u ON u.id = s.user_id
+    WHERE s.token_hash = ? AND s.expires_at > ? AND u.active = 1 AND (u.expires_on IS NULL OR u.expires_on >= ?)`).bind(hash, now, now.slice(0, 10)).first<User & { session_seen: string | null }>()
+  if (!row) return null
+  const { session_seen: seen, ...user } = row
+  const idle = (await settings(env)).security.idleMinutes
+  if (idle > 0 && seen && Date.now() - Date.parse(seen) > idle * 60e3) {
+    await env.DB.prepare('DELETE FROM sessions WHERE token_hash = ?').bind(hash).run()
+    return null
+  }
+  // Note when the session was last used (at most once a minute, to keep writes down).
+  if (!seen || Date.now() - Date.parse(seen) > 60e3) await env.DB.prepare('UPDATE sessions SET last_seen_at = ? WHERE token_hash = ?').bind(now, hash).run()
+  return user as User
 }
+
+/** Can this account sign in today (active and not past its end date)? */
+export const accountOpen = (u: User) => !!u.active && (!u.expires_on || u.expires_on >= nowIso().slice(0, 10))
 
 export async function endSession(env: Env, req: Request) {
   const token = cookieValue(req)
@@ -116,7 +159,9 @@ export type LinkKind = keyof typeof LINK_MINUTES
 /** A new single-use link token. Earlier unused links of the same kind stop working. */
 export async function createLinkToken(env: Env, userId: number, kind: LinkKind) {
   const token = randomHex(32)
-  const expires = new Date(Date.now() + LINK_MINUTES[kind] * 60e3).toISOString()
+  const sec = (await settings(env)).security
+  const minutes = kind === 'invite' ? (sec.inviteDays || 7) * 24 * 60 : sec.resetMinutes || LINK_MINUTES.reset
+  const expires = new Date(Date.now() + minutes * 60e3).toISOString()
   await env.DB.batch([
     env.DB.prepare(`UPDATE password_tokens SET used_at = ? WHERE user_id = ? AND kind = ? AND used_at IS NULL`).bind(nowIso(), userId, kind),
     env.DB.prepare('INSERT INTO password_tokens (token_hash, user_id, kind, expires_at) VALUES (?, ?, ?, ?)').bind(await sha256(token), userId, kind, expires),
@@ -128,7 +173,7 @@ export async function createLinkToken(env: Env, userId: number, kind: LinkKind) 
 export async function checkLinkToken(env: Env, token: string) {
   if (!/^[a-f0-9]{64}$/.test(token)) return null
   return env.DB.prepare(`SELECT t.kind, u.* FROM password_tokens t JOIN users u ON u.id = t.user_id
-    WHERE t.token_hash = ? AND t.used_at IS NULL AND t.expires_at > ? AND u.active = 1`).bind(await sha256(token), nowIso()).first<User & { kind: LinkKind }>()
+    WHERE t.token_hash = ? AND t.used_at IS NULL AND t.expires_at > ? AND u.active = 1 AND (u.expires_on IS NULL OR u.expires_on >= ?)`).bind(await sha256(token), nowIso(), nowIso().slice(0, 10)).first<User & { kind: LinkKind }>()
 }
 
 export async function useLinkToken(env: Env, token: string) {

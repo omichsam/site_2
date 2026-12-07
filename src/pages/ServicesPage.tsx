@@ -8,6 +8,10 @@ import { ArrowRightIcon, CheckIcon } from '../components/icons'
 import { entryPoints, pillars, pillarServices } from '../content/pillars'
 import { process } from '../content/company'
 import Photo from '../components/Photo'
+import Extra from '../components/Extra'
+import { copy } from '../content/copy'
+
+const c = copy.services
 
 export default function ServicesPage() {
 
@@ -15,13 +19,14 @@ export default function ServicesPage() {
     <Layout>
       <PageHero
         crumbs={[{ label: 'Our Services' }]}
-        eyebrow="Our Services"
-        title="Hire Kenyan talent. Build your team. Support your growth."
-        lede="Avenyra Global helps international businesses access Kenyan talent and establish the workforce support needed to grow. From recruiting individual professionals to building dedicated remote teams, we bring together talent acquisition, employment coordination, HR operations and workforce technology."
-        image="/images/women-team.jpg"
-        imageAlt="A team of professionals standing together in their office"
-        badge={{ icon: <CheckIcon />, title: 'Four pillars', detail: 'Engage one, or combine them' }}
+        eyebrow={c.hero.eyebrow}
+        title={c.hero.title}
+        lede={c.hero.lede}
+        image={c.hero.image}
+        imageAlt={c.hero.imageAlt}
+        badge={{ icon: <CheckIcon />, title: c.hero.badgeTitle, detail: c.hero.badgeDetail }}
       />
+      <Extra at="start" />
 
       {/* Three common starting points, then the four pillars */}
       <section className={styles.section} style={{ paddingTop: 56 }}>
@@ -39,7 +44,7 @@ export default function ServicesPage() {
             ))}
           </nav>
 
-          <p className={styles.pillarNote}>Our four service pillars can be engaged individually or combined around your business needs.</p>
+          <p className={styles.pillarNote}>{c.pillarNote}</p>
           <div className={styles.serviceIndex}>
             {pillars.map((pillar, i) => (
               <Reveal key={pillar.slug} delay={i * 80}>
@@ -77,17 +82,17 @@ export default function ServicesPage() {
                       <li key={item}><CheckIcon size={16} /> {item}</li>
                     ))}
                   </ul>
-                  <p className={styles.idealFor}><b>Ideal for:</b> {pillar.idealFor}</p>
+                  <p className={styles.idealFor}><b>{c.idealForLabel}</b> {pillar.idealFor}</p>
                   {related.length > 0 && (
                     <p className={styles.pillarServices}>
-                      <span>Services:</span>
+                      <span>{c.servicesLabel}</span>
                       {related.map((service) => (
                         <Link key={service.slug} to={`/services/${service.slug}`}>{service.title}</Link>
                       ))}
                     </p>
                   )}
                   <Link to={`/services/${pillar.slug}`} className={styles.workforceLink}>
-                    Explore {pillar.title} <ArrowRightIcon />
+                    {c.explore} {pillar.title} <ArrowRightIcon />
                   </Link>
                 </div>
               </Reveal>
@@ -100,10 +105,10 @@ export default function ServicesPage() {
         <div className={styles.wrap}>
           <Reveal className={styles.processHead}>
             <div>
-              <div className={`${styles.eyebrow} ${styles.eyebrowLight}`}>How Every Engagement Runs</div>
-              <h2>Understand, plan, deliver, support.</h2>
+              <div className={`${styles.eyebrow} ${styles.eyebrowLight}`}>{c.process.eyebrow}</div>
+              <h2>{c.process.title}</h2>
             </div>
-            <p>Each assignment has an agreed scope, a reporting rhythm and a named point of contact.</p>
+            <p>{c.process.text}</p>
           </Reveal>
           <Reveal className={styles.timeline}>
             <div className={styles.timelineTrack} aria-hidden="true" />

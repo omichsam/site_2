@@ -17,11 +17,13 @@ export interface EnquiryForMail {
   team_location?: string | null
   start_date?: string | null
   message: string
+  /** The applicant's private link, for CVs. */
+  statusLink?: string
 }
 
 import { fillIn, type Settings } from './settings'
 
-const SIGNATURE = 'Avenyra Global\nPeople. Potential. Progress.\nNairobi, Kenya'
+const SIGNATURE = 'Avenyra Global\nNew Avenues. Shared Growth.\nNairobi, Kenya'
 const firstName = (name: string) => name.split(/\s+/)[0] || name
 const withSignature = (text: string, s: Settings) => (s.signature ? `${text.trim()}\n\n${s.signature}` : text.trim())
 
@@ -34,7 +36,7 @@ export function confirmation(s: Settings, e: EnquiryForMail) {
   const vars = { name: e.name, ref: e.ref }
   return {
     subject: fillIn(t.subject, s, vars),
-    text: withSignature(`${fillIn(t.body, s, vars)}\n\nWhat you sent us:\n${summary(e)}`, s),
+    text: withSignature(`${fillIn(t.body, s, vars)}${e.statusLink ? `\n\nFollow your application, send documents, choose interview times or withdraw here:\n${e.statusLink}\nKeep this link private: anyone with it can see your application.` : ''}\n\nWhat you sent us:\n${summary(e)}`, s),
   }
 }
 
@@ -106,25 +108,26 @@ function summary(e: EnquiryForMail) {
 /** Links use the # part of the address, which browsers never send to servers or logs. */
 export const passwordLink = (env: Env, token: string) => `${env.CRM_URL}/#/set-password/${token}`
 
-export function inviteEmail(env: Env, name: string, invitedBy: string, token: string) {
+export function inviteEmail(env: Env, name: string, invitedBy: string, token: string, days = 7, note = '') {
   return {
     subject: 'You have been invited to the Avenyra Portal',
     text: [
       `Hello ${firstName(name)},`,
       `${invitedBy} has given you access to the Avenyra Portal, where the team handles the website's Contact form enquiries and CVs.`,
-      `Choose your password here (the link works once, for 7 days):\n${passwordLink(env, token)}`,
+      `Choose your password here (the link works once, for ${days === 1 ? '1 day' : `${days} days`}):\n${passwordLink(env, token)}`,
       `Then sign in at ${env.CRM_URL} with this email address.`,
+      ...(note ? [note] : []),
       SIGNATURE,
     ].join('\n\n'),
   }
 }
 
-export function resetEmail(env: Env, name: string, token: string) {
+export function resetEmail(env: Env, name: string, token: string, minutes = 30) {
   return {
     subject: 'Reset your Avenyra Portal password',
     text: [
       `Hello ${firstName(name)},`,
-      `Someone asked to reset the password for your Avenyra Portal account. If it was you, choose a new password here (the link works once, for 30 minutes):\n${passwordLink(env, token)}`,
+      `Someone asked to reset the password for your Avenyra Portal account. If it was you, choose a new password here (the link works once, for ${minutes % 60 === 0 ? `${minutes / 60} hour${minutes === 60 ? '' : 's'}` : `${minutes} minutes`}):\n${passwordLink(env, token)}`,
       `If you didn't ask for this, you can ignore this email. Your password stays the same.`,
       SIGNATURE,
     ].join('\n\n'),

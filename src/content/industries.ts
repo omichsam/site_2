@@ -1,3 +1,5 @@
+import { listFromCms } from './cms'
+
 export type Industry = {
   slug: string;
   title: string;
@@ -9,7 +11,7 @@ export type Industry = {
   support: string;
 };
 
-export const industries: Industry[] = [
+export const defaultIndustries: Industry[] = [
   {
     slug: "government-public-sector",
     title: "Government & Public Sector",
@@ -187,3 +189,8 @@ export const industries: Industry[] = [
       "The service can start with a narrow scope and widen when the organisation is ready. What is in scope is written down either way.",
   },
 ];
+
+const blankIndustry: Industry = { slug: '', title: '', image: '/images/boardroom.jpg', imageAlt: '', introduction: '', challenges: [], services: [], support: '' }
+
+/** Industries from the portal (Website → Industries), or the list above. */
+export const industries: Industry[] = listFromCms('industries', defaultIndustries, blankIndustry).filter((i) => i.slug && i.title)

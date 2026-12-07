@@ -1,13 +1,18 @@
-export const insightCategories = [
+import { fromCms, listFromCms } from './cms'
+
+export const defaultInsightCategories = [
   "HR Management",
   "Recruitment",
   "Employment Practices",
   "Payroll",
   "Career Development",
   "Leadership",
-] as const;
+];
 
-export type InsightCategory = (typeof insightCategories)[number];
+/** Topics for the filter on the Insights page (Website → Insights → Categories). */
+export const insightCategories: string[] = fromCms('insightCategories', defaultInsightCategories);
+
+export type InsightCategory = string;
 
 export type Article = {
   slug: string;
@@ -17,10 +22,13 @@ export type Article = {
   category: InsightCategory;
   image: string;
   imageAlt: string;
+  /** Each paragraph may use **bold**, [links](/path), "## " headings and "- " lists. */
   paragraphs: string[];
+  /** Optional: the author's name, shown under the title. */
+  author?: string;
 };
 
-export const articles: Article[] = [
+export const defaultArticles: Article[] = [
   {
     slug: "what-to-agree-before-hr-outsourcing",
     title: "What to agree before you outsource any HR work",
@@ -124,6 +132,16 @@ export const articles: Article[] = [
     ],
   },
 ];
+
+const blankArticle: Article = {
+  slug: "", title: "", description: "", date: "2026-01-01", category: "HR Management",
+  image: "/images/woman-laptop-office.jpg", imageAlt: "", paragraphs: [], author: "",
+};
+
+/** Articles from the portal (Website → Insights), newest first, or the list above. Hidden articles are left out. */
+export const articles: Article[] = listFromCms("articles", defaultArticles, blankArticle)
+  .filter((a) => a.slug && a.title)
+  .sort((a, b) => b.date.localeCompare(a.date));
 
 export function getArticle(slug: string) {
   return articles.find((article) => article.slug === slug);

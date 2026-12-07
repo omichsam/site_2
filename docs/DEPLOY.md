@@ -68,9 +68,19 @@ In the repository on GitHub, open **Settings → Secrets and variables → Actio
 
 In cPanel, open **Security → SSL/TLS Status** and run **AutoSSL** for the domain. `.htaccess` then sends every visitor to `https://avenyraglobal.com`.
 
+## Publishing from the portal
+
+Content edited in the portal (**Website**) reaches the site through this same workflow:
+
+1. Pressing **Publish** in the portal starts **Deploy** on GitHub. It needs a GitHub token saved under **Website → Publishing** (see `crm/README.md`).
+2. Before building, `scripts/pull-content.mjs` downloads the published content into `src/content/cms.json`, and uploaded images into `public/media/`. Neither is committed.
+3. The site is built and uploaded as usual.
+
+Set the repository variable `CRM_API` (or `CMS_API`) to the portal's address. If that address is set but can't be reached, the build stops, so the live site never loses its edited content.
+
 ## What the website build contains
 
-`npm run build` type-checks the site, bundles it, and prerenders every page to `dist/<page>/index.html`, plus:
+`npm run build` downloads the content published in the portal, type-checks the site, bundles it, and prerenders every page to `dist/<page>/index.html`, plus:
 - `404.html`, `sitemap.xml`, `robots.txt` and `llms.txt`
 - `.htaccess`, from `public/.htaccess`, which sets:
   - HTTPS and the address without www

@@ -6,6 +6,10 @@ import PageHero from '../components/PageHero'
 import { ArrowRightIcon, CheckIcon, CompassIcon, PinIcon, TeamIcon } from '../components/icons'
 import { company, principles, values } from '../content/company'
 import Photo from '../components/Photo'
+import Extra from '../components/Extra'
+import { copy } from '../content/copy'
+
+const c = copy.about
 
 export default function AboutPage() {
 
@@ -13,31 +17,28 @@ export default function AboutPage() {
     <Layout>
       <PageHero
         crumbs={[{ label: 'About Us' }]}
-        eyebrow="About Avenyra Global"
-        title="A people-centred workforce partner."
-        lede="Avenyra Global works with organisations that need practical human resource support, and with people looking for work that suits their skills."
-        image="/images/colleagues.jpg"
-        imageAlt="Three colleagues talking around a meeting table"
-        badge={{ icon: <PinIcon size={18} />, title: 'Based in Nairobi', detail: 'Serving Kenya and beyond' }}
+        eyebrow={c.hero.eyebrow}
+        title={c.hero.title}
+        lede={c.hero.lede}
+        image={c.hero.image}
+        imageAlt={c.hero.imageAlt}
+        badge={{ icon: <PinIcon size={18} />, title: c.hero.badgeTitle, detail: c.hero.badgeDetail }}
       />
+      <Extra at="start" />
 
       {/* Who we are */}
       <section className={styles.section}>
         <div className={`${styles.wrap} ${styles.workforceSplit}`}>
           <Reveal className={styles.workforceText}>
-            <div className={styles.eyebrow}>Who We Are</div>
-            <h2>Flexible, dependable HR support.</h2>
-            <p className={styles.workforceLede}>
-              People are the foundation of every successful organisation. Managing a workforce requires more than
-              filling positions; it requires the right people, effective processes and professional human resource
-              support.
-            </p>
+            <div className={styles.eyebrow}>{c.who.eyebrow}</div>
+            <h2>{c.who.title}</h2>
+            <p className={styles.workforceLede}>{c.who.text}</p>
             <p className={styles.workforceLede}>{company.description}</p>
           </Reveal>
           <Reveal className={styles.collage}>
-            <Photo src="/images/small-team.jpg" className={styles.collageA} alt="A small team meeting in a modern office" sizes="(max-width: 980px) 50vw, 320px" />
-            <Photo src="/images/reading-group.jpg" className={styles.collageB} alt="Three colleagues reading through documents together" sizes="(max-width: 980px) 50vw, 320px" />
-            <Photo src="/images/laptop-lounge.jpg" className={styles.collageC} alt="A professional working on a laptop in a lounge" sizes="(max-width: 980px) 50vw, 320px" />
+            {c.who.photos.slice(0, 3).map((p, i) => (
+              <Photo key={i} src={p.src} className={[styles.collageA, styles.collageB, styles.collageC][i]} alt={p.alt} sizes="(max-width: 980px) 50vw, 320px" />
+            ))}
             <span className={styles.collageBadge}><TeamIcon /> {company.tagline}</span>
           </Reveal>
         </div>
@@ -47,22 +48,16 @@ export default function AboutPage() {
       <section className={`${styles.section} ${styles.sectionAlt}`}>
         <div className={`${styles.wrap} ${styles.twoCards}`}>
           <Reveal className={`${styles.infoCard} ${styles.infoCardPhoto}`}>
-            <Photo src="/images/cafe-reading.jpg" alt="" sizes="(max-width: 980px) 100vw, 560px" />
-            <span className={styles.solutionEyebrowDark}>Our Vision</span>
-            <h2>Workplaces where people can do good work.</h2>
-            <p>
-              Organisations in which people are supported properly, and workforce decisions are made with care,
-              clarity and a record that stands up to review.
-            </p>
+            <Photo src={c.vision.image} alt="" sizes="(max-width: 980px) 100vw, 560px" />
+            <span className={styles.solutionEyebrowDark}>{c.vision.eyebrow}</span>
+            <h2>{c.vision.title}</h2>
+            <p>{c.vision.text}</p>
           </Reveal>
           <Reveal className={`${styles.infoCard} ${styles.infoCardDark} ${styles.infoCardPhoto}`} delay={120}>
-            <Photo src="/images/team-standing.jpg" alt="" sizes="(max-width: 980px) 100vw, 560px" />
-            <span className={styles.solutionEyebrow}>Our Mission</span>
-            <h2>Practical support for people and organisations.</h2>
-            <p>
-              To provide human resource outsourcing, recruitment and workforce solutions that help organisations
-              attract capable people, manage them well and pursue their objectives.
-            </p>
+            <Photo src={c.mission.image} alt="" sizes="(max-width: 980px) 100vw, 560px" />
+            <span className={styles.solutionEyebrow}>{c.mission.eyebrow}</span>
+            <h2>{c.mission.title}</h2>
+            <p>{c.mission.text}</p>
           </Reveal>
         </div>
       </section>
@@ -72,15 +67,15 @@ export default function AboutPage() {
         <div className={styles.wrap}>
           <Reveal className={`${styles.secHead} ${styles.secHeadRow}`}>
             <div>
-              <div className={styles.eyebrow}>Our Core Values</div>
-              <h2>Six values behind every engagement.</h2>
+              <div className={styles.eyebrow}>{c.values.eyebrow}</div>
+              <h2>{c.values.title}</h2>
             </div>
-            <p>How clients, candidates and employees should experience working with us.</p>
+            <p>{c.values.text}</p>
           </Reveal>
           <div className={styles.valueGrid}>
             {values.map((value, i) => (
               <Reveal key={value.title} delay={(i % 3) * 100} className={styles.valueCard}>
-                <span className={styles.whyItemNum}>0{i + 1}</span>
+                <span className={styles.whyItemNum}>{String(i + 1).padStart(2, '0')}</span>
                 <h3>{value.title}</h3>
                 <p>{value.text}</p>
               </Reveal>
@@ -94,27 +89,24 @@ export default function AboutPage() {
         <div className={`${styles.wrap} ${styles.workforceSplit}`}>
           <Reveal className={styles.workforceMedia}>
             <div className={styles.workforcePhoto}>
-              <Photo src="/images/sofa-laptop.jpg" alt="A professional working on her laptop on an office sofa" />
+              <Photo src={c.commitment.photo.src} alt={c.commitment.photo.alt} />
             </div>
             <div className={styles.workforceBadge}>
               <span className={styles.workforceBadgeIcon}><CheckIcon /></span>
               <span>
-                <b>Agreed scope</b>
-                <small>Written down before work starts</small>
+                <b>{c.commitment.badgeTitle}</b>
+                <small>{c.commitment.badgeDetail}</small>
               </span>
             </div>
           </Reveal>
           <Reveal className={styles.workforceText}>
-            <div className={styles.eyebrow}>Our Commitment</div>
-            <h2>A professional service approach.</h2>
-            <p className={styles.workforceLede}>
-              An agreed scope, respectful treatment of candidates and employees, and communication that a client can
-              follow.
-            </p>
+            <div className={styles.eyebrow}>{c.commitment.eyebrow}</div>
+            <h2>{c.commitment.title}</h2>
+            <p className={styles.workforceLede}>{c.commitment.text}</p>
             <ul className={styles.workforceList}>
               {principles.map((item, i) => (
                 <li key={item.title}>
-                  <span className={styles.workforceListIcon}>{[<TeamIcon key="a" />, <CompassIcon key="b" />, <CheckIcon key="c" />][i]}</span>
+                  <span className={styles.workforceListIcon}>{[<TeamIcon key="a" />, <CompassIcon key="b" />, <CheckIcon key="c" />][i % 3]}</span>
                   <span>
                     <b>{item.title}</b>
                     <span>{item.text}</span>
@@ -122,7 +114,7 @@ export default function AboutPage() {
                 </li>
               ))}
             </ul>
-            <Link to="/contact" className={styles.workforceLink}>Talk to our team <ArrowRightIcon /></Link>
+            <Link to="/contact" className={styles.workforceLink}>{c.commitment.link} <ArrowRightIcon /></Link>
           </Reveal>
         </div>
       </section>

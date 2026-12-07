@@ -8,11 +8,17 @@ import { getPillar, pillarOf, pillars } from '../content/pillars'
 import { articles } from '../content/insights'
 import { industries } from '../content/industries'
 import { jobs } from '../content/jobs'
+import { copy } from '../content/copy'
+import { customPages, getCustomPage } from '../content/blocks'
+import { hasOgImage } from '../content/cms'
+import { pageEnabled, settings, socialLinks } from '../content/settings'
+import { photoName } from '../components/Photo'
 
 /** The public address the site is served from, without a trailing slash. Set VITE_SITE_URL for a custom domain. */
 export const SITE_URL = ((import.meta.env.VITE_SITE_URL as string | undefined) || 'https://omichsam.github.io/site_2').replace(/\/$/, '')
-export const SITE_NAME = 'Avenyra Global'
-const HOME_TITLE = 'Avenyra Global | HR Outsourcing, Recruitment & Payroll in Kenya'
+export const SITE_NAME = settings.identity.name
+const HOME_TITLE = settings.seo.homeTitle || SITE_NAME
+const SUFFIX = settings.seo.titleSuffix
 
 export interface Crumb { name: string; path: string }
 export interface PageMeta {
@@ -20,6 +26,8 @@ export interface PageMeta {
   description: string
   /** Share image name in public/og (without .jpg). */
   og: string
+  /** Used for the share image when public/og has no image named `og` (pages added in the portal). */
+  photo?: string
   type?: 'website' | 'article'
   crumbs?: Crumb[]
   noindex?: boolean
@@ -32,12 +40,18 @@ export function canonicalUrl(path: string) {
 }
 export function fullTitle(meta: PageMeta) {
   if (meta.title === SITE_NAME) return HOME_TITLE
-  const branded = `${meta.title} | ${SITE_NAME}`
+  if (!SUFFIX) return meta.title
+  const branded = `${meta.title} | ${SUFFIX}`
   // Search results cut titles at about 60 characters: long article titles go without the brand.
   return branded.length > 60 ? meta.title : branded
 }
 export function ogImageUrl(meta: PageMeta) {
-  return `${SITE_URL}/og/${meta.og}.jpg`
+  if (hasOgImage(meta.og) || !meta.photo) return `${SITE_URL}/og/${hasOgImage(meta.og) ? meta.og : 'home'}.jpg`
+  const photo = meta.photo
+  if (/^https?:/.test(photo)) return photo
+  // A library photo's largest WebP copy, or an upload as it is. SITE_URL already includes any base folder.
+  const file = /^\/images\/[^/]+\.jpe?g$/i.test(photo) ? `/images/opt/${photoName(photo)}-1400.webp` : photo
+  return `${SITE_URL}${file}`
 }
 
 const ORG_ID = `${SITE_URL}/#organization`
@@ -52,15 +66,16 @@ const ORGANIZATION = {
   image: `${SITE_URL}/og/home.jpg`,
   telephone: CONTACT.phone,
   email: CONTACT.email,
-  address: { '@type': 'PostalAddress', addressLocality: 'Nairobi', addressCountry: 'KE' },
+  address: { '@type': 'PostalAddress', addressLocality: CONTACT.city, addressCountry: CONTACT.countryCode },
   areaServed: { '@type': 'Country', name: 'Kenya' },
+  ...(socialLinks.length ? { sameAs: socialLinks.map((l) => l.url) } : {}),
   knowsAbout: [...pillars.map((p) => p.title), ...services.map((s) => s.title)],
   contactPoint: {
     '@type': 'ContactPoint',
     contactType: 'customer service',
     telephone: CONTACT.phone,
     email: CONTACT.email,
-    areaServed: 'KE',
+    areaServed: CONTACT.countryCode,
     availableLanguage: ['English'],
   },
   hasOfferCatalog: {
@@ -92,15 +107,15 @@ const STATIC: Record<string, PageMeta> = {
     ],
   },
   '/about': {
-    title: 'About Us',
-    description: 'Avenyra Global is a people-centred human resource outsourcing, recruitment and workforce solutions company based in Nairobi.',
+    title: copy.meta.about.title,
+    description: copy.meta.about.description,
     og: 'about',
-    crumbs: [home, { name: 'About Us', path: '/about' }],
+    crumbs: [home, { name: copy.meta.about.title, path: '/about' }],
     jsonLd: [{ '@context': 'https://schema.org', '@type': 'AboutPage', name: 'About Avenyra Global', url: canonicalUrl('/about'), isPartOf: { '@id': WEBSITE_ID }, mainEntity: ORG_LINK }],
   },
   '/services': {
-    title: 'Our Services',
-    description: 'Four workforce solutions for hiring in Kenya: global workforce and partner-enabled EOR support, remote staffing, human capital and HR, and workforce technology.',
+    title: copy.meta.services.title,
+    description: copy.meta.services.description,
     og: 'services',
     crumbs: [home, servicesCrumb],
     jsonLd: [{
@@ -111,8 +126,8 @@ const STATIC: Record<string, PageMeta> = {
     }],
   },
   '/industries': {
-    title: 'Industries',
-    description: 'Workforce support for government, NGOs, financial services, healthcare, construction, manufacturing, hospitality, SMEs and corporates.',
+    title: copy.meta.industries.title,
+    description: copy.meta.industries.description,
     og: 'industries',
     crumbs: [home, { name: 'Industries', path: '/industries' }],
     jsonLd: [{
@@ -123,8 +138,8 @@ const STATIC: Record<string, PageMeta> = {
     }],
   },
   '/careers': {
-    title: 'Careers',
-    description: 'View vacancies approved for publication by Avenyra Global, or register your CV for future opportunities in Kenya.',
+    title: copy.meta.careers.title,
+    description: copy.meta.careers.description,
     og: 'careers',
     crumbs: [home, { name: 'Careers', path: '/careers' }],
     jsonLd: [
@@ -148,8 +163,8 @@ const STATIC: Record<string, PageMeta> = {
     ],
   },
   '/insights': {
-    title: 'Insights',
-    description: 'Practical notes on HR management, recruitment, employment practices, payroll, career development and leadership.',
+    title: copy.meta.insights.title,
+    description: copy.meta.insights.description,
     og: 'insights',
     crumbs: [home, insightsCrumb],
     jsonLd: [{
@@ -163,27 +178,27 @@ const STATIC: Record<string, PageMeta> = {
     }],
   },
   '/contact': {
-    title: 'Contact Us',
-    description: 'Start a conversation with Avenyra Global about human resource, recruitment and payroll support. Based in Nairobi, Kenya.',
+    title: copy.meta.contact.title,
+    description: copy.meta.contact.description,
     og: 'contact',
     crumbs: [home, { name: 'Contact Us', path: '/contact' }],
     jsonLd: [{ '@context': 'https://schema.org', '@type': 'ContactPage', name: 'Contact Avenyra Global', url: canonicalUrl('/contact'), about: { ...ORGANIZATION } }],
   },
   '/privacy': {
-    title: 'Privacy Policy',
-    description: 'How Avenyra Global handles enquiries, candidate details and CVs submitted through this website.',
+    title: copy.meta.privacy.title,
+    description: copy.meta.privacy.description,
     og: 'home',
     crumbs: [home, { name: 'Privacy Policy', path: '/privacy' }],
   },
   '/releases': {
-    title: 'What’s New',
-    description: 'Release notes for the Avenyra Global website. Each version is named after a place in Kenya.',
+    title: copy.meta.releases.title,
+    description: copy.meta.releases.description,
     og: 'home',
     crumbs: [home, { name: 'What’s New', path: '/releases' }],
   },
   '/terms': {
-    title: 'Terms & Conditions',
-    description: 'The terms that apply to using the Avenyra Global website, including its content, enquiry and CV forms, and links to other sites.',
+    title: copy.meta.terms.title,
+    description: copy.meta.terms.description,
     og: 'home',
     crumbs: [home, { name: 'Terms & Conditions', path: '/terms' }],
   },
@@ -197,6 +212,7 @@ function pillarMeta(slug: string): PageMeta | undefined {
     title: p.title,
     description: `${p.headline} ${p.summary}`,
     og: `pillar-${p.slug}`,
+    photo: p.image,
     crumbs: [home, servicesCrumb, { name: p.title, path }],
     jsonLd: [{
       '@context': 'https://schema.org',
@@ -224,6 +240,7 @@ function serviceMeta(slug: string): PageMeta | undefined {
     title: s.title,
     description: s.summary,
     og: `service-${s.slug}`,
+    photo: s.image,
     crumbs: [home, servicesCrumb, ...(pillar ? [{ name: pillar.title, path: `/services/${pillar.slug}` }] : []), { name: s.title, path }],
     jsonLd: [{
       '@context': 'https://schema.org',
@@ -247,6 +264,7 @@ function articleMeta(slug: string): PageMeta | undefined {
     title: a.title,
     description: a.description,
     og: `insight-${a.slug}`,
+    photo: a.image,
     type: 'article',
     crumbs: [home, insightsCrumb, { name: a.title, path }],
     jsonLd: [{
@@ -274,14 +292,39 @@ export const NOT_FOUND_META: PageMeta = {
   noindex: true,
 }
 
+function customMeta(slug: string): PageMeta | undefined {
+  const p = getCustomPage(slug)
+  if (!p) return undefined
+  const path = `/${p.slug}`
+  return {
+    title: p.title,
+    description: p.description || p.lede || company.metaDescription,
+    og: `page-${p.slug}`,
+    photo: p.image,
+    noindex: p.noindex,
+    crumbs: [home, { name: p.title, path }],
+    jsonLd: [{ '@context': 'https://schema.org', '@type': 'WebPage', name: p.title, description: p.description, url: canonicalUrl(path), isPartOf: { '@id': WEBSITE_ID }, publisher: ORG_REF }],
+  }
+}
+
+/** With indexing switched off in the portal, every page asks search engines to stay away. */
+const noIndexAll = (meta: PageMeta): PageMeta => (settings.seo.allowIndexing ? meta : { ...meta, noindex: true })
+
 /** Metadata for a route, or the "not found" metadata for an unknown one. */
 export function getPageMeta(pathname: string): PageMeta {
+  return noIndexAll(metaFor(pathname))
+}
+
+function metaFor(pathname: string): PageMeta {
   const path = pathname.length > 1 ? pathname.replace(/\/$/, '') : pathname
+  if (!pageEnabled(path)) return NOT_FOUND_META
   if (STATIC[path]) return STATIC[path]
   const service = path.match(/^\/services\/([^/]+)$/)
   if (service) return serviceMeta(service[1]) ?? NOT_FOUND_META
   const article = path.match(/^\/insights\/([^/]+)$/)
   if (article) return articleMeta(article[1]) ?? NOT_FOUND_META
+  const custom = path.match(/^\/([^/]+)$/)
+  if (custom) return customMeta(custom[1]) ?? NOT_FOUND_META
   return NOT_FOUND_META
 }
 
@@ -304,7 +347,11 @@ export const PRERENDER_ROUTES: string[] = [
   ...pillars.map((p) => `/services/${p.slug}`),
   ...services.map((s) => `/services/${s.slug}`),
   ...articles.map((a) => `/insights/${a.slug}`),
-]
+  ...customPages.map((p) => `/${p.slug}`),
+].filter((path, i, all) => pageEnabled(path) && all.indexOf(path) === i)
+
+/** Routes for the sitemap: every prerendered page that search engines may index. */
+export const SITEMAP_ROUTES = PRERENDER_ROUTES.filter((p) => !getPageMeta(p).noindex)
 
 /** Share images to generate: name → { title, kicker, photo }. Used by scripts/make-og.mjs. */
 export function ogImageSpecs() {
@@ -367,6 +414,7 @@ export function llmsTxt() {
     '',
     ...articles.map((a) => `- [${a.title}](${canonicalUrl(`/insights/${a.slug}`)}) (${a.category}, ${a.date}): ${a.description}`),
     '',
+    ...(customPages.length ? ['## More pages', '', ...customPages.filter((p) => !p.noindex).map((p) => `- [${p.title}](${canonicalUrl(`/${p.slug}`)})${p.description ? `: ${p.description}` : ''}`), ''] : []),
     '## Company',
     '',
     `- [About Us](${canonicalUrl('/about')})`,

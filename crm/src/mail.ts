@@ -7,13 +7,30 @@ import { settings } from './settings'
 import { smtpSend } from './smtp'
 import { type Env, escapeHtml } from './util'
 
+export interface MailFile { name: string; type: string; content: Uint8Array }
 export interface Mail {
-  to: string
+  /** One address, or several. */
+  to: string | string[]
+  cc?: string[]
+  bcc?: string[]
   subject: string
   /** Plain text. Paragraphs are separated by blank lines. */
   text: string
+  /** Formatted version (already cleaned). Without it, one is made from the text. */
+  html?: string
   replyTo?: string
+  attachments?: MailFile[]
+  /** Marked important (high priority) in the recipient's mail program. */
+  important?: boolean
 }
+
+/** Base64 of bytes, in chunks so large files don't overflow the call stack. */
+export function bytesToBase64(bytes: Uint8Array) {
+  let s = ''
+  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
+  return btoa(s)
+}
+const PRIORITY_HEADERS = { 'X-Priority': '1 (Highest)', Importance: 'high', Priority: 'urgent' }
 
 export interface SendResult {
   status: 'sent' | 'failed' | 'logged'
@@ -29,6 +46,11 @@ export function toHtml(text: string) {
 
 export async function sendMail(env: Env, mail: Mail): Promise<SendResult> {
   const subject = mail.subject.replace(/[\r\n]+/g, ' ').slice(0, 200)
+  const to = Array.isArray(mail.to) ? mail.to : [mail.to]
+  const cc = mail.cc ?? []
+  const bcc = mail.bcc ?? []
+  const html = mail.html ?? toHtml(mail.text)
+  const files = mail.attachments ?? []
   let result: SendResult
   // The sender's name and address come from Settings → Sending.
   const s = await settings(env)
@@ -39,7 +61,7 @@ export async function sendMail(env: Env, mail: Mail): Promise<SendResult> {
       result = { status: 'logged' }
     } else if (conn.provider === 'smtp') {
       if (!conn.smtp?.host || !conn.smtp.pass) throw new Error('The mailbox (SMTP) connection is not complete. See Settings → Email.')
-      const id = await smtpSend(conn.smtp, { fromName, fromEmail: s.senderEmail, to: mail.to, subject, text: mail.text, html: toHtml(mail.text), replyTo: mail.replyTo })
+      const id = await smtpSend(conn.smtp, { fromName, fromEmail: s.senderEmail, to, cc, bcc, subject, text: mail.text, html, replyTo: mail.replyTo, attachments: files, important: mail.important })
       result = { status: 'sent', id }
     } else if (conn.provider === 'brevo') {
       if (!conn.key) throw new Error('The Brevo API key is not set. See Settings → Email.')
@@ -48,11 +70,15 @@ export async function sendMail(env: Env, mail: Mail): Promise<SendResult> {
         headers: { 'api-key': conn.key, 'content-type': 'application/json', accept: 'application/json' },
         body: JSON.stringify({
           sender: { name: fromName, email: s.senderEmail },
-          to: [{ email: mail.to }],
+          to: to.map((email) => ({ email })),
+          ...(cc.length ? { cc: cc.map((email) => ({ email })) } : {}),
+          ...(bcc.length ? { bcc: bcc.map((email) => ({ email })) } : {}),
           subject,
           textContent: mail.text,
-          htmlContent: toHtml(mail.text),
+          htmlContent: html,
           ...(mail.replyTo ? { replyTo: { email: mail.replyTo } } : {}),
+          ...(files.length ? { attachment: files.map((f) => ({ name: f.name, content: bytesToBase64(f.content) })) } : {}),
+          ...(mail.important ? { headers: PRIORITY_HEADERS } : {}),
         }),
       })
       const body = await res.json<{ messageId?: string; message?: string }>().catch(() => ({} as { messageId?: string; message?: string }))
@@ -64,11 +90,15 @@ export async function sendMail(env: Env, mail: Mail): Promise<SendResult> {
         headers: { authorization: `Bearer ${conn.key}`, 'content-type': 'application/json' },
         body: JSON.stringify({
           from: `${fromName} <${s.senderEmail}>`,
-          to: [mail.to],
+          to,
+          ...(cc.length ? { cc } : {}),
+          ...(bcc.length ? { bcc } : {}),
           subject,
           text: mail.text,
-          html: toHtml(mail.text),
+          html,
           ...(mail.replyTo ? { reply_to: mail.replyTo } : {}),
+          ...(files.length ? { attachments: files.map((f) => ({ filename: f.name, content: bytesToBase64(f.content), content_type: f.type })) } : {}),
+          ...(mail.important ? { headers: PRIORITY_HEADERS } : {}),
         }),
       })
       const body = await res.json<{ id?: string; message?: string }>().catch(() => ({} as { id?: string; message?: string }))
@@ -78,8 +108,8 @@ export async function sendMail(env: Env, mail: Mail): Promise<SendResult> {
     result = { status: 'failed', error: err instanceof Error ? err.message : String(err) }
   }
   await env.DB.prepare('INSERT INTO outbox (to_addr, subject, body, reply_to, status, error) VALUES (?, ?, ?, ?, ?, ?)')
-    .bind(mail.to, subject, mail.text, mail.replyTo ?? null, result.status, result.error ?? null)
+    .bind([...to, ...cc, ...bcc].join(', '), subject, files.length ? `${mail.text}\n\n[Attachments: ${files.map((f) => f.name).join(', ')}]` : mail.text, mail.replyTo ?? null, result.status, result.error ?? null)
     .run()
-  if (result.status === 'failed') console.error('mail failed', mail.to, result.error)
+  if (result.status === 'failed') console.error('mail failed', to.join(', '), result.error)
   return result
 }

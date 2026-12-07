@@ -4,7 +4,6 @@
 //   npm run og      (run again after changing page titles or photos)
 //
 // Output: public/og/<name>.jpg for every entry in ogImageSpecs() (src/lib/seo.ts),
-//         public/logo-512.png
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -22,14 +21,10 @@ const FONT = "'Segoe UI', 'Helvetica Neue', Arial, sans-serif"
 const SERIF = "Georgia, 'Times New Roman', serif" // titles, matching the site's serif headings
 const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 
-const LOGO = (size, letter = '#FFFFFF') => `
-  <svg width="${size}" height="${size}" viewBox="0 0 200 200">
-    <defs><linearGradient id="arc" x1="160" y1="40" x2="150" y2="170" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#DF6E28"/><stop offset="1" stop-color="#D83D78"/></linearGradient></defs>
-    <path d="M156.7 52.4A74 74 0 1 0 158.3 145.6" stroke="url(#arc)" stroke-width="14" stroke-linecap="round" fill="none"/>
-    <circle cx="156.7" cy="52.4" r="13" fill="#DF6E28"/>
-    <path d="M170.6 129.8L166.8 157.4L144.8 140.2Z" fill="#D83D78" stroke="#D83D78" stroke-width="6" stroke-linejoin="round"/>
-    <text x="100" y="134" font-family="${FONT}" font-weight="800" font-size="98" fill="${letter}" text-anchor="middle">A</text>
-  </svg>`
+// The Avenyra Global logo with a white wordmark (public/brand, made from the supplied artwork; 1129 × 480).
+const LOGO_LIGHT = `data:image/png;base64,${(await fs.readFile(path.join(root, 'public', 'brand', 'avenyra-logo-light.png'))).toString('base64')}`
+const LOGO_H = 80
+const LOGO_W = Math.round((LOGO_H * 1129) / 480)
 
 function wrap(text, maxChars) {
   const lines = []
@@ -63,9 +58,7 @@ async function card(name, { title, kicker, photo }) {
     </defs>
     <rect x="${W - PHOTO_W}" y="0" width="${PHOTO_W}" height="${H}" fill="url(#fade)"/>
     <rect width="${W}" height="6" fill="url(#rule)"/>
-    <g transform="translate(64 58)">${LOGO(64)}</g>
-    <text x="142" y="92" font-family="${FONT}" font-weight="800" font-size="30" fill="#FFFFFF">Avenyra</text>
-    <text x="143" y="116" font-family="${FONT}" font-weight="700" font-size="14" letter-spacing="5" fill="#F4A06B">GLOBAL</text>
+    <image x="60" y="44" width="${LOGO_W}" height="${LOGO_H}" href="${LOGO_LIGHT}"/>
     <text x="64" y="${titleTop - size - 18}" font-family="${FONT}" font-weight="700" font-size="17" letter-spacing="3" fill="#F4A06B">${esc(kicker.toUpperCase())}</text>
     ${lines.map((l, i) => `<text x="64" y="${titleTop + i * lineH}" font-family="${SERIF}" font-weight="700" font-size="${size}" fill="#FFFFFF">${esc(l)}</text>`).join('\n    ')}
     <text x="64" y="568" font-family="${FONT}" font-weight="600" font-size="19" fill="#B9B2E0">HR Outsourcing  ·  Recruitment  ·  Payroll  ·  Nairobi, Kenya</text>
@@ -100,7 +93,5 @@ for (const [name, spec] of Object.entries(specs)) {
   console.log(`og/${name}.jpg`)
 }
 
-// 512px logo for search results and home-screen icons.
-const logoSvg = `<svg width="512" height="512" xmlns="http://www.w3.org/2000/svg"><rect width="512" height="512" rx="112" fill="#271E60"/><g transform="translate(56 56)">${LOGO(400)}</g></svg>`
-await sharp(Buffer.from(logoSvg)).png().toFile(path.join(root, 'public', 'logo-512.png'))
-console.log(`logo-512.png, ${Object.keys(specs).length} share images`)
+// public/logo-512.png (search results, home-screen icon) is made from the supplied logo artwork, not here.
+console.log(`${Object.keys(specs).length} share images`)

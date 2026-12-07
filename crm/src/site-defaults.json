@@ -1,0 +1,1737 @@
+{
+ "docs": {
+  "settings": {
+   "identity": {
+    "name": "Avenyra Global",
+    "wordmarkLead": "Avenyra",
+    "wordmarkAccent": "Global",
+    "tagline": "New Avenues. Shared Growth.",
+    "footerBlurb": "Human resource outsourcing, recruitment and workforce solutions.",
+    "themeColor": "#271e60"
+   },
+   "contact": {
+    "phone": "+254 753 590 369",
+    "email": "info@avenyraglobal.com",
+    "location": "Nairobi, Kenya",
+    "city": "Nairobi",
+    "countryCode": "KE",
+    "whatsapp": "",
+    "hours": "",
+    "mapUrl": ""
+   },
+   "social": {
+    "linkedin": "",
+    "facebook": "",
+    "x": "",
+    "instagram": "",
+    "youtube": "",
+    "tiktok": ""
+   },
+   "announcement": {
+    "enabled": false,
+    "text": "",
+    "linkLabel": "",
+    "linkUrl": "",
+    "tone": "brand"
+   },
+   "navigation": {
+    "items": [
+     {
+      "label": "Home",
+      "href": "/",
+      "visible": true
+     },
+     {
+      "label": "About Us",
+      "href": "/about",
+      "visible": true
+     },
+     {
+      "label": "Our Services",
+      "href": "/services",
+      "visible": true
+     },
+     {
+      "label": "Industries",
+      "href": "/industries",
+      "visible": true
+     },
+     {
+      "label": "Careers",
+      "href": "/careers",
+      "visible": true
+     },
+     {
+      "label": "Insights",
+      "href": "/insights",
+      "visible": true
+     },
+     {
+      "label": "Contact Us",
+      "href": "/contact",
+      "visible": true
+     }
+    ],
+    "ctaLabel": "Request a Consultation",
+    "ctaHref": "/contact?enquiry=consultation"
+   },
+   "footer": {
+    "ctaEnabled": true,
+    "ctaEyebrow": "Let’s talk",
+    "ctaTitle": "Ready to build your team in Kenya?",
+    "ctaText": "Tell us which roles you need, how your team will work and where you need support. We will help you shape the right recruitment, staffing and workforce management approach.",
+    "ctaButton": "Request a Solution",
+    "ctaHref": "/contact?enquiry=consultation",
+    "copyright": "Avenyra Global. All rights reserved.",
+    "showVersion": true,
+    "companyLinks": [
+     {
+      "label": "About Us",
+      "href": "/about",
+      "visible": true
+     },
+     {
+      "label": "Industries",
+      "href": "/industries",
+      "visible": true
+     },
+     {
+      "label": "Careers",
+      "href": "/careers",
+      "visible": true
+     },
+     {
+      "label": "Insights",
+      "href": "/insights",
+      "visible": true
+     },
+     {
+      "label": "Contact Us",
+      "href": "/contact",
+      "visible": true
+     }
+    ]
+   },
+   "seo": {
+    "homeTitle": "Avenyra Global | HR Outsourcing, Recruitment & Payroll in Kenya",
+    "titleSuffix": "Avenyra Global",
+    "googleVerification": "",
+    "bingVerification": "",
+    "allowIndexing": true
+   },
+   "analytics": {
+    "goatcounter": "avenyra"
+   },
+   "pages": {
+    "industries": true,
+    "careers": true,
+    "insights": true,
+    "releases": true
+   },
+   "forms": {
+    "enquiryTypes": [
+     "Request a consultation",
+     "Service enquiry",
+     "Partnership",
+     "Careers",
+     "General enquiry"
+    ],
+    "headcountBands": [
+     "1 person",
+     "2 to 5",
+     "6 to 20",
+     "21 to 50",
+     "More than 50"
+    ],
+    "careerFields": [
+     "Human Resources",
+     "Finance & Payroll",
+     "Administration",
+     "Healthcare",
+     "Engineering",
+     "Hospitality",
+     "General"
+    ],
+    "employmentTypes": [
+     "Permanent",
+     "Contract",
+     "Temporary",
+     "Internship"
+    ],
+    "qualifications": [
+     "Secondary education",
+     "Certificate",
+     "Diploma",
+     "Bachelor’s degree",
+     "Postgraduate degree",
+     "Other"
+    ],
+    "experienceBands": [
+     "Less than 1 year",
+     "1 to 3 years",
+     "4 to 7 years",
+     "8 to 12 years",
+     "More than 12 years"
+    ],
+    "enquiryTitle": "Send an enquiry",
+    "enquiryThanks": "Thank you. Your enquiry has been sent.",
+    "cvThanks": "Thank you. Your CV has been received."
+   }
+  },
+  "company": {
+   "eyebrow": "Human Capital · Workforce · Technology Advisory · Kenya",
+   "headline": "Build and manage high-performing teams in Kenya.",
+   "hero": "Avenyra helps Kenyan and international organizations recruit, support and manage Kenyan talent through recruitment, remote staffing, HR outsourcing, payroll coordination and partner-enabled EOR support.",
+   "description": "Avenyra Global is a human resource outsourcing, recruitment and workforce solutions company. The firm works with businesses, institutions, government organisations, NGOs and people seeking employment.",
+   "metaDescription": "Avenyra Global provides human resource outsourcing, recruitment, payroll and workforce solutions for organisations in Kenya and internationally.",
+   "principles": [
+    {
+     "title": "People First.",
+     "text": "Workforce decisions affect livelihoods. Candidates, employees and managers are treated with respect and clarity."
+    },
+    {
+     "title": "Practical Solutions.",
+     "text": "Support is shaped around how an organisation actually works, the roles it needs and the processes it already has."
+    },
+    {
+     "title": "Sustainable Growth.",
+     "text": "Services are designed so they can continue as teams, locations and requirements change."
+    }
+   ],
+   "differentiators": [
+    {
+     "title": "Integrated HR Solutions.",
+     "text": "Outsourcing, recruitment, payroll and workforce support can be commissioned together or separately, with one conversation about how the work fits."
+    },
+    {
+     "title": "Flexible Service Delivery.",
+     "text": "The scope follows the organisation’s size, locations and the activities it wants a partner to carry."
+    },
+    {
+     "title": "Professional Service Approach.",
+     "text": "Each assignment has an agreed scope, a reporting rhythm and a named point of contact."
+    },
+    {
+     "title": "People-Centred Focus.",
+     "text": "Processes support people at work. When a matter needs a careful conversation, the process makes room for it."
+    }
+   ],
+   "process": [
+    {
+     "step": "01",
+     "title": "Understand",
+     "text": "We understand your organisation’s workforce needs."
+    },
+    {
+     "step": "02",
+     "title": "Plan",
+     "text": "We develop an appropriate service approach."
+    },
+    {
+     "step": "03",
+     "title": "Deliver",
+     "text": "We implement the agreed HR and recruitment solutions."
+    },
+    {
+     "step": "04",
+     "title": "Support",
+     "text": "We provide ongoing communication and support."
+    }
+   ],
+   "values": [
+    {
+     "title": "Integrity",
+     "text": "We say what the work includes, keep confidence where it is required, and do not overstate what we can do."
+    },
+    {
+     "title": "Professionalism",
+     "text": "Clients and candidates should experience orderly communication, careful records and a respectful manner."
+    },
+    {
+     "title": "People First",
+     "text": "The person affected by a decision is kept in view, whether they are a hiring manager, an employee or a candidate."
+    },
+    {
+     "title": "Excellence",
+     "text": "Routine work is done properly. Advice is considered before it is given."
+    },
+    {
+     "title": "Innovation",
+     "text": "We look for clearer ways to handle workforce administration without adding process for its own sake."
+    },
+    {
+     "title": "Collaboration",
+     "text": "Good workforce outcomes depend on working with managers, employees and partner organisations."
+    }
+   ]
+  },
+  "copy.home": {
+   "hero": {
+    "ctaPrimary": "Discuss Your Workforce Needs",
+    "ctaPrimaryShort": "Discuss Your Needs",
+    "ctaPrimaryLink": "/contact?enquiry=consultation",
+    "ctaSecondary": "Explore Our Solutions",
+    "ctaSecondaryShort": "Our Solutions",
+    "ctaSecondaryLink": "/services",
+    "audience": "Serving businesses, institutions, NGOs and people seeking work."
+   },
+   "showcase": {
+    "title": "How we support you",
+    "chip": "Nairobi, Kenya",
+    "foot": "Four pillars · One Kenya-based partner",
+    "link": "All solutions"
+   },
+   "strip": [
+    "Global Workforce",
+    "Remote Teams",
+    "Human Capital & HR",
+    "Workforce Technology"
+   ],
+   "about": {
+    "eyebrow": "Who We Are",
+    "title": "Building better workplaces through people-centred solutions.",
+    "text": "People are the foundation of every successful organisation. Managing a workforce requires more than filling positions; it requires the right people, effective processes and professional human resource support.",
+    "link": "More about Avenyra Global",
+    "photo": {
+     "src": "/images/team-high-five.jpg",
+     "alt": "Colleagues celebrating with a high five over a laptop"
+    },
+    "inset": {
+     "src": "/images/professional.jpg",
+     "alt": "An African professional seated by an office window"
+    },
+    "badgeTitle": "People first",
+    "badgeDetail": "Respect and clarity at every step"
+   },
+   "services": {
+    "eyebrow": "Our Services",
+    "title": "Four integrated workforce solutions. One Kenya-based partner.",
+    "text": "Engage one pillar, or combine them around how your team will work in Kenya."
+   },
+   "whyKenya": {
+    "show": true,
+    "eyebrow": "Why Kenya",
+    "title": "Why global organizations build teams in Kenya.",
+    "photo": {
+     "src": "/images/nairobi-skyline.jpg",
+     "alt": "The Nairobi skyline"
+    },
+    "items": [
+     {
+      "title": "A growing talent base",
+      "text": "Kenya offers a diverse, skilled workforce across many professional sectors."
+     },
+     {
+      "title": "Strong regional connections",
+      "text": "Nairobi is a major hub for business and innovation in East Africa."
+     },
+     {
+      "title": "Local understanding matters",
+      "text": "Experienced local coordination helps teams navigate the operating context."
+     }
+    ]
+   },
+   "why": {
+    "eyebrow": "Why Avenyra Global",
+    "title": "Support shaped around how your organisation works.",
+    "photo": {
+     "src": "/images/team-portrait.jpg",
+     "alt": "A team of African professionals standing together in their office"
+    },
+    "photoTag": "Based in Nairobi",
+    "photoTitle": "Your workforce deserves the right support.",
+    "photo2": {
+     "src": "/images/warehouse-boxes.jpg",
+     "alt": "A warehouse worker in a safety vest stacking boxes"
+    },
+    "noteTitle": "One partner",
+    "noteText": "Outsourcing, recruitment, payroll and workforce support, together or separately."
+   },
+   "industries": {
+    "eyebrow": "Industries",
+    "title": "Supporting organisations across diverse industries.",
+    "text": "Workforce support for the shifts, sites, projects and procedures each sector runs on."
+   },
+   "process": {
+    "eyebrow": "How We Work",
+    "title": "A simple approach. Meaningful results.",
+    "text": "Four clear stages, from understanding your workforce needs to ongoing support."
+   },
+   "careers": {
+    "eyebrow": "Careers",
+    "title": "Talent creates possibilities. Opportunities create futures.",
+    "text": "We connect talented individuals with organisations seeking capable, motivated and skilled professionals. Register your CV and we will be in touch when a suitable role is approved for publication.",
+    "ctaPrimary": "Explore Job Opportunities",
+    "ctaPrimaryShort": "View Jobs",
+    "ctaSecondary": "Submit Your CV",
+    "ctaSecondaryShort": "Submit CV",
+    "photos": [
+     {
+      "src": "/images/cafe-paperwork.jpg",
+      "alt": "A professional reviewing paperwork at a table"
+     },
+     {
+      "src": "/images/phone-smile.jpg",
+      "alt": "A young professional smiling at her phone"
+     },
+     {
+      "src": "/images/remote-work.jpg",
+      "alt": "A professional smiling at her laptop"
+     }
+    ],
+    "badge": "CVs kept private"
+   },
+   "insights": {
+    "eyebrow": "Insights",
+    "title": "Practical notes on people and work.",
+    "link": "All insights",
+    "count": 3
+   }
+  },
+  "copy.about": {
+   "hero": {
+    "eyebrow": "About Avenyra Global",
+    "title": "A people-centred workforce partner.",
+    "lede": "Avenyra Global works with organisations that need practical human resource support, and with people looking for work that suits their skills.",
+    "image": "/images/colleagues.jpg",
+    "imageAlt": "Three colleagues talking around a meeting table",
+    "badgeTitle": "Based in Nairobi",
+    "badgeDetail": "Serving Kenya and beyond"
+   },
+   "who": {
+    "eyebrow": "Who We Are",
+    "title": "Flexible, dependable HR support.",
+    "text": "People are the foundation of every successful organisation. Managing a workforce requires more than filling positions; it requires the right people, effective processes and professional human resource support.",
+    "photos": [
+     {
+      "src": "/images/small-team.jpg",
+      "alt": "A small team meeting in a modern office"
+     },
+     {
+      "src": "/images/reading-group.jpg",
+      "alt": "Three colleagues reading through documents together"
+     },
+     {
+      "src": "/images/laptop-lounge.jpg",
+      "alt": "A professional working on a laptop in a lounge"
+     }
+    ]
+   },
+   "vision": {
+    "eyebrow": "Our Vision",
+    "title": "Workplaces where people can do good work.",
+    "text": "Organisations in which people are supported properly, and workforce decisions are made with care, clarity and a record that stands up to review.",
+    "image": "/images/cafe-reading.jpg"
+   },
+   "mission": {
+    "eyebrow": "Our Mission",
+    "title": "Practical support for people and organisations.",
+    "text": "To provide human resource outsourcing, recruitment and workforce solutions that help organisations attract capable people, manage them well and pursue their objectives.",
+    "image": "/images/team-standing.jpg"
+   },
+   "values": {
+    "eyebrow": "Our Core Values",
+    "title": "Six values behind every engagement.",
+    "text": "How clients, candidates and employees should experience working with us."
+   },
+   "commitment": {
+    "eyebrow": "Our Commitment",
+    "title": "A professional service approach.",
+    "text": "An agreed scope, respectful treatment of candidates and employees, and communication that a client can follow.",
+    "photo": {
+     "src": "/images/sofa-laptop.jpg",
+     "alt": "A professional working on her laptop on an office sofa"
+    },
+    "badgeTitle": "Agreed scope",
+    "badgeDetail": "Written down before work starts",
+    "link": "Talk to our team"
+   }
+  },
+  "copy.services": {
+   "hero": {
+    "eyebrow": "Our Services",
+    "title": "Hire Kenyan talent. Build your team. Support your growth.",
+    "lede": "Avenyra Global helps international businesses access Kenyan talent and establish the workforce support needed to grow. From recruiting individual professionals to building dedicated remote teams, we bring together talent acquisition, employment coordination, HR operations and workforce technology.",
+    "image": "/images/women-team.jpg",
+    "imageAlt": "A team of professionals standing together in their office",
+    "badgeTitle": "Four pillars",
+    "badgeDetail": "Engage one, or combine them"
+   },
+   "pillarNote": "Our four service pillars can be engaged individually or combined around your business needs.",
+   "idealForLabel": "Ideal for:",
+   "servicesLabel": "Services:",
+   "explore": "Explore",
+   "process": {
+    "eyebrow": "How Every Engagement Runs",
+    "title": "Understand, plan, deliver, support.",
+    "text": "Each assignment has an agreed scope, a reporting rhythm and a named point of contact."
+   }
+  },
+  "copy.serviceDetail": {
+   "badgeDetail": "Scoped and agreed in writing",
+   "pillarEyebrow": "Service Pillar",
+   "discussPillar": "Discuss This Solution",
+   "discussService": "Discuss This Service",
+   "allSolutions": "All Solutions",
+   "overview": "Overview",
+   "serviceOverviewTitle": "What the service covers.",
+   "includesTitle": "Our services include",
+   "idealForTitle": "Ideal for",
+   "activitiesTitle": "Typical activities",
+   "benefitsTitle": "What it changes for you",
+   "deliveryTitle": "How it is delivered",
+   "sectorsTitle": "Often used in",
+   "inPillarEyebrow": "Services in this pillar",
+   "inPillarTitle": "Commission one service, or the whole pillar.",
+   "otherPillarsEyebrow": "Other Solutions",
+   "otherPillarsTitle": "Combine pillars into one managed programme.",
+   "siblingsTitle": "Combine services into one managed programme.",
+   "pillarsEyebrow": "Service Pillars",
+   "pillarsTitle": "Explore the wider workforce support.",
+   "learnMore": "Learn more"
+  },
+  "copy.industries": {
+   "hero": {
+    "eyebrow": "Industries",
+    "title": "Supporting organisations across diverse industries.",
+    "lede": "Each sector runs on different shifts, sites, procedures and funding cycles. Our support follows the way your sector actually works.",
+    "image": "/images/meeting-room.jpg",
+    "imageAlt": "A team meeting around a table in a bright meeting room",
+    "badgeTitle": "Eight sectors",
+    "badgeDetail": "Public, private and non-profit"
+   },
+   "sectorLabel": "Sector",
+   "challengesTitle": "Common workforce challenges",
+   "servicesTitle": "Services that help",
+   "cta": "Discuss your sector"
+  },
+  "copy.careers": {
+   "hero": {
+    "eyebrow": "Careers",
+    "title": "Talent creates possibilities. Opportunities create futures.",
+    "lede": "We connect talented individuals with organisations seeking capable, motivated and skilled professionals. Only vacancies approved for publication are shown here.",
+    "image": "/images/smiling-portrait.jpg",
+    "imageAlt": "A smiling professional in an office",
+    "badgeTitle": "Register your CV",
+    "badgeDetail": "Stored privately, never published"
+   },
+   "ctaJobs": "View Current Jobs",
+   "ctaJobsShort": "View Jobs",
+   "ctaCv": "Submit Your CV",
+   "ctaCvShort": "Submit CV",
+   "jobs": {
+    "eyebrow": "Current Opportunities",
+    "text": "Every vacancy states its duties, location, employment type and closing date. Temporary roles are always described as temporary.",
+    "emptyTitle": "No vacancies are published right now.",
+    "emptyText": "Vacancies appear here once the hiring organisation approves them. Register your CV and we will contact you when a suitable role opens.",
+    "emptyButton": "Register Your CV",
+    "emptyLink": "How to read an opportunity",
+    "emptyLinkHref": "/insights/how-to-read-an-opportunity",
+    "apply": "Apply",
+    "promises": [
+     "Only roles approved for publication are listed",
+     "Your CV is never shown on a public page"
+    ]
+   },
+   "cv": {
+    "eyebrow": "Submit Your CV",
+    "title": "Register for future opportunities.",
+    "text": "Share a few details about yourself and the work you are looking for. PDF and DOCX files are accepted. Your CV is kept private and is used only for recruitment follow-up.",
+    "photo": {
+     "src": "/images/laptop-floor.jpg",
+     "alt": "A professional working on her laptop"
+    }
+   },
+   "process": {
+    "eyebrow": "For Candidates",
+    "title": "How our recruitment process works.",
+    "text": "A respectful, consistent process for everyone who applies."
+   },
+   "steps": [
+    {
+     "step": "01",
+     "title": "Read the role",
+     "text": "Check the duties, location, employment type and closing date before you apply."
+    },
+    {
+     "step": "02",
+     "title": "Apply or register",
+     "text": "Apply for a published vacancy, or register your CV for future opportunities."
+    },
+    {
+     "step": "03",
+     "title": "Screening",
+     "text": "Applications are screened against the criteria agreed with the hiring organisation."
+    },
+    {
+     "step": "04",
+     "title": "Interview and feedback",
+     "text": "Shortlisted candidates are invited to interview. People formally assessed receive feedback."
+    }
+   ],
+   "fields": {
+    "eyebrow": "Career Fields",
+    "title": "Where we place people.",
+    "employmentLabel": "Employment types:"
+   },
+   "fieldCards": [
+    {
+     "title": "Human Resources",
+     "roles": "HR officers, generalists, assistants and administrators."
+    },
+    {
+     "title": "Finance & Payroll",
+     "roles": "Payroll officers, accounts assistants and finance clerks."
+    },
+    {
+     "title": "Administration",
+     "roles": "Office administrators, receptionists and data clerks."
+    },
+    {
+     "title": "Healthcare",
+     "roles": "Nurses, clinical officers and healthcare assistants."
+    },
+    {
+     "title": "Engineering",
+     "roles": "Site technicians, engineers and skilled trades."
+    },
+    {
+     "title": "Hospitality",
+     "roles": "Chefs, waiting staff, housekeeping and front office."
+    }
+   ]
+  },
+  "copy.contact": {
+   "hero": {
+    "eyebrow": "Contact",
+    "title": "Let’s start a conversation.",
+    "text": "Tell us which roles you need, how your team will work and where you need support. We will reply to the email address you provide.",
+    "image": "/images/nairobi-skyline.jpg"
+   },
+   "intro": {
+    "eyebrow": "Get in Touch",
+    "title": "Talk to our Nairobi team.",
+    "text": "Whether you need one role filled or a full people function, start with a short conversation about your organisation and the support it needs.",
+    "photo": {
+     "src": "/images/laptop-discussion.jpg",
+     "alt": "Two colleagues discussing work over a laptop"
+    }
+   }
+  },
+  "copy.insights": {
+   "eyebrow": "Insights",
+   "title": "Practical notes on people and work.",
+   "featured": "Featured",
+   "all": "All",
+   "empty": "No articles in this topic yet.",
+   "readMore": "Read more",
+   "ctaTitle": "Need support with this?",
+   "ctaButton": "Request a Consultation",
+   "ctaHref": "/contact?enquiry=consultation",
+   "moreEyebrow": "Keep Reading",
+   "moreTitle": "More insights"
+  },
+  "copy.legal": {
+   "privacy": {
+    "eyebrow": "Privacy",
+    "title": "Privacy Policy",
+    "paragraphs": [
+     "Avenyra Global (“we”) collects the details you choose to submit through the contact form or the CV form. That may include your name, email address, telephone number, organisation, enquiry, and, for candidates, your location, qualification, experience, employment preference and CV.",
+     "We use contact enquiries to respond to organisations and individuals. We use candidate information only for recruitment follow-up. CVs are kept private. They are not published, indexed, or shown on any public page.",
+     "Do not send information you are not comfortable sharing for that purpose. You may ask us to correct or delete an enquiry or a CV by writing to us and stating that your message is a privacy request, including the email address you used originally.",
+     "Data is kept for operational follow-up, and access to enquiries and CVs is limited to the people who handle them.",
+     "This website does not sell personal information. It does not place advertising trackers.",
+     "When you send the contact form or the CV form, your details (and your CV file, for the CV form) are stored in our private submissions system so the team can reply and follow up, and we email you a confirmation with a reference number. Replies between you and our team are kept with your submission. The system runs on Cloudflare, and emails are delivered by a transactional email provider; both may process data outside Kenya, with safeguards in place. Only the people who handle enquiries and recruitment can see them. We keep submissions for as long as they are needed for follow-up and our records, and delete them, including any CV file, on request.",
+     "We count visits with GoatCounter, a privacy-friendly statistics service. It records which pages are viewed, which buttons are clicked and the referring website, without cookies and without identifying you. Your IP address is not stored. When you use a form, only the type of enquiry or career field is counted, never what you type."
+    ]
+   },
+   "terms": {
+    "eyebrow": "Terms",
+    "title": "Terms & Conditions",
+    "paragraphs": [
+     "This website introduces Avenyra Global and provides a way to send an enquiry or a CV. It is not an offer of employment, and it is not a contract for services. A service begins only when the scope has been agreed separately.",
+     "Content is provided in good faith. Do not rely on general information on this website as advice for a specific situation.",
+     "Vacancies appear only when they are approved for publication. An empty careers list means there is nothing approved at that moment. Submitting a CV does not create an obligation to consider you for a particular role.",
+     "You agree not to send unlawful material, malware, or a CV that is not yours to share. You are responsible for the accuracy of what you submit.",
+     "These terms will be reviewed by the company’s legal advisers before they are treated as a final legal text."
+    ]
+   },
+   "questions": "Questions can be sent to"
+  },
+  "copy.releases": {
+   "eyebrow": "What’s New",
+   "title": "Release notes.",
+   "intro": "Each version of this website is named after a place in Kenya, in alphabetical order."
+  },
+  "copy.notFound": {
+   "eyebrow": "404",
+   "title": "Page not found.",
+   "text": "The page you are looking for has moved or does not exist.",
+   "button": "Back to home"
+  },
+  "copy.meta": {
+   "about": {
+    "title": "About Us",
+    "description": "Avenyra Global is a people-centred human resource outsourcing, recruitment and workforce solutions company based in Nairobi."
+   },
+   "services": {
+    "title": "Our Services",
+    "description": "Four workforce solutions for hiring in Kenya: global workforce and partner-enabled EOR support, remote staffing, human capital and HR, and workforce technology."
+   },
+   "industries": {
+    "title": "Industries",
+    "description": "Workforce support for government, NGOs, financial services, healthcare, construction, manufacturing, hospitality, SMEs and corporates."
+   },
+   "careers": {
+    "title": "Careers",
+    "description": "View vacancies approved for publication by Avenyra Global, or register your CV for future opportunities in Kenya."
+   },
+   "insights": {
+    "title": "Insights",
+    "description": "Practical notes on HR management, recruitment, employment practices, payroll, career development and leadership."
+   },
+   "contact": {
+    "title": "Contact Us",
+    "description": "Start a conversation with Avenyra Global about human resource, recruitment and payroll support. Based in Nairobi, Kenya."
+   },
+   "privacy": {
+    "title": "Privacy Policy",
+    "description": "How Avenyra Global handles enquiries, candidate details and CVs submitted through this website."
+   },
+   "terms": {
+    "title": "Terms & Conditions",
+    "description": "The terms that apply to using the Avenyra Global website, including its content, enquiry and CV forms, and links to other sites."
+   },
+   "releases": {
+    "title": "What’s New",
+    "description": "Release notes for the Avenyra Global website. Each version is named after a place in Kenya."
+   }
+  },
+  "pillars": [
+   {
+    "slug": "global-workforce-solutions",
+    "title": "Global Workforce Solutions",
+    "summary": "Partner-enabled EOR support, payroll coordination and local workforce administration in Kenya.",
+    "headline": "Establish and support your workforce in Kenya.",
+    "intro": "Hiring in a new market involves more than finding the right people. We help international organisations coordinate the employment arrangements, payroll processes and local workforce administration needed to support their teams in Kenya.",
+    "includes": [
+     "Partner-enabled Employer of Record (EOR) support",
+     "Payroll coordination and statutory administration",
+     "Employment onboarding and offboarding coordination",
+     "Local workforce compliance and documentation support",
+     "Workforce setup guidance for organisations entering Kenya"
+    ],
+    "idealFor": "International organisations establishing a Kenyan workforce, including those seeking an employment solution before setting up a local entity.",
+    "serviceSlugs": [
+     "payroll-management"
+    ],
+    "icon": "globe",
+    "image": "/images/payroll-cash.jpg",
+    "imageAlt": "An African professional counting cash at an office desk",
+    "image2": "/images/phone-laptop.jpg",
+    "image2Alt": "A professional working on a laptop while checking her phone"
+   },
+   {
+    "slug": "remote-staffing-managed-workforce",
+    "title": "Remote Staffing & Managed Workforce",
+    "summary": "One dedicated professional or a full Kenya-based team, sourced, onboarded and supported.",
+    "headline": "Build a Kenya-based team that works with your business.",
+    "intro": "Whether you need one dedicated professional or an entire team, we help you source, onboard and support Kenyan talent around your operating needs. Engagements can range from remote staffing under your day-to-day direction to managed workforce support with agreed reporting and coordination responsibilities.",
+    "includes": [
+     "Dedicated remote staffing",
+     "Remote team setup and onboarding",
+     "Managed workforce coordination and reporting",
+     "BPO and outsourced operations workforce support",
+     "Project-based and temporary staffing",
+     "Ongoing employee support and replacement coordination"
+    ],
+    "idealFor": "Businesses building remote teams, expanding operational capacity or seeking a Kenyan workforce delivery partner.",
+    "serviceSlugs": [
+     "contract-workforce-management",
+     "temporary-staffing"
+    ],
+    "icon": "monitor",
+    "image": "/images/contract-signing.jpg",
+    "imageAlt": "A contract being signed at a desk",
+    "image2": "/images/open-office.jpg",
+    "image2Alt": "African colleagues working on laptops in an open office"
+   },
+   {
+    "slug": "human-capital-hr-solutions",
+    "title": "Human Capital & HR Solutions",
+    "summary": "Recruitment of Kenyan talent, and the HR support around people once they join.",
+    "headline": "Find the right people and put effective HR support around them.",
+    "intro": "We recruit Kenyan talent for your business and help you manage the employee experience once people join. From a single recruitment assignment to an outsourced HR function, our support is shaped around your team, management structure and stage of growth.",
+    "includes": [
+     "Recruitment and talent acquisition",
+     "HR outsourcing and managed HR services",
+     "HR advisory, policies and employment procedures",
+     "Employee onboarding, records and benefits administration",
+     "Performance management and employee relations support",
+     "HR audits and organisational development support"
+    ],
+    "idealFor": "Organisations recruiting directly or seeking local HR expertise for an existing Kenyan team.",
+    "serviceSlugs": [
+     "recruitment-talent-acquisition",
+     "hr-outsourcing",
+     "hr-advisory-compliance",
+     "employee-benefits-administration",
+     "training-development"
+    ],
+    "icon": "search",
+    "image": "/images/interview-table.jpg",
+    "imageAlt": "Two African professionals in conversation at an interview table",
+    "image2": "/images/hr-laptop.jpg",
+    "image2Alt": "An HR professional working on a laptop in a bright office"
+   },
+   {
+    "slug": "workforce-technology-transformation",
+    "title": "Workforce Technology & Transformation",
+    "summary": "Practical HR systems, digital workflows and workforce reporting for a growing team.",
+    "headline": "Give your growing team the systems and processes it needs.",
+    "intro": "As your workforce grows, disconnected records and manual processes can make it harder to manage people consistently. We help you select and improve practical HR systems, workflows and reporting that support your Kenyan workforce and connect with your wider operations.",
+    "includes": [
+     "HR technology advisory and system selection support",
+     "HRIS implementation coordination and user support",
+     "Digital employee records and onboarding workflows",
+     "HR process digitisation and automation",
+     "Workforce reporting, analytics and dashboards",
+     "Process improvement and change support"
+    ],
+    "idealFor": "Organisations bringing greater structure, visibility and efficiency to a growing or distributed workforce.",
+    "serviceSlugs": [],
+    "icon": "chip",
+    "image": "/images/systems-desk.jpg",
+    "imageAlt": "A professional working at a computer workstation in a bright office",
+    "image2": "/images/data-review.jpg",
+    "image2Alt": "A professional reviewing printed charts beside her laptop"
+   }
+  ],
+  "entryPoints": [
+   {
+    "title": "Recruit Talent in Kenya",
+    "detail": "Search and selection, from brief to shortlist.",
+    "to": "/services/recruitment-talent-acquisition",
+    "icon": "search"
+   },
+   {
+    "title": "Build a Remote Team",
+    "detail": "Dedicated professionals or a managed team.",
+    "to": "/services/remote-staffing-managed-workforce",
+    "icon": "monitor"
+   },
+   {
+    "title": "Establish Workforce Operations in Kenya",
+    "detail": "EOR support, payroll and local administration.",
+    "to": "/services/global-workforce-solutions",
+    "icon": "globe"
+   }
+  ],
+  "services": [
+   {
+    "slug": "hr-outsourcing",
+    "title": "HR Outsourcing",
+    "summary": "A defined human resource function for organisations that need dependable people administration without building every process in-house.",
+    "introduction": "HR outsourcing gives an organisation a practical way to handle day-to-day people administration while managers remain responsible for their teams.",
+    "description": "Avenyra Global agrees the activities in scope, the records to be kept and the rhythm of reporting. The work can cover a full people-administration function or a selected set of tasks. Line managers keep decisions that belong to them. We carry the agreed administration and raise anything that sits outside the scope before it is taken on.",
+    "activities": [
+     "Employee records and routine HR administration",
+     "Onboarding coordination and leaver checklists",
+     "Leave, attendance and employee query handling",
+     "Support with implementing approved people policies",
+     "Workforce reporting for the agreed management audience"
+    ],
+    "benefits": [
+     "Less routine administration on line managers",
+     "A consistent way of handling repeat people processes",
+     "A named scope, so expectations stay clear",
+     "Room to extend support as the organisation grows"
+    ],
+    "delivery": "We begin with a scoping conversation, confirm the activities and systems involved, and agree how queries and reports will move. The service is then reviewed against that agreement.",
+    "image": "/images/hr-laptop.jpg",
+    "image2": "/images/consultation.jpg",
+    "image2Alt": "An African professional listening during a consultation",
+    "imageAlt": "An HR professional working on a laptop in a bright office",
+    "icon": "briefcase"
+   },
+   {
+    "slug": "recruitment-talent-acquisition",
+    "title": "Recruitment & Talent Acquisition",
+    "summary": "Structured search and selection support for permanent and fixed-term roles, from the brief through to a shortlist.",
+    "introduction": "Recruitment support helps organisations attract and assess candidates against a clear role brief.",
+    "description": "Avenyra Global works from the role, the workplace and the requirements the hiring manager can defend. We prepare the brief, invite applications, screen against the agreed criteria and present a shortlist with the relevant information. The hiring decision remains with the organisation. We do not describe a search as exclusive, urgent or guaranteed.",
+    "activities": [
+     "Role briefing with the hiring manager",
+     "Advertisement wording and application handling",
+     "Screening against agreed criteria",
+     "Interview coordination and shortlist presentation",
+     "Feedback to candidates who were formally assessed"
+    ],
+    "benefits": [
+     "A brief that hiring managers and candidates can understand",
+     "A documented selection trail",
+     "Time returned to managers during the early screening",
+     "A respectful process for people who apply"
+    ],
+    "delivery": "Each search starts with the role requirements, the location, the employment type and the decision timeline. We agree the channels and the shortlist format before applications are invited.",
+    "image": "/images/interview-table.jpg",
+    "image2": "/images/lagos-interview.jpg",
+    "image2Alt": "A candidate in an interview in a modern Lagos office",
+    "imageAlt": "Two African professionals in conversation at an interview table",
+    "icon": "search"
+   },
+   {
+    "slug": "payroll-management",
+    "title": "Payroll Management",
+    "summary": "Payroll processing support based on the organisation’s approved inputs, calendar and statutory obligations.",
+    "introduction": "Payroll management is the disciplined processing of pay from approved inputs to a completed pay run.",
+    "description": "Avenyra Global processes payroll from the information the organisation approves: joiners, leavers, changes, overtime, unpaid leave and other adjustments. We work to a calendar, keep a record of the run, and flag items that need a decision before payment. Statutory treatment follows the rules that apply to the engagement and the guidance the organisation’s advisers have confirmed. We do not invent tax positions.",
+    "activities": [
+     "Pay runs from approved inputs",
+     "Joiner, leaver and variation processing",
+     "Payslip preparation for the agreed population",
+     "Payroll queries and a record of adjustments",
+     "Handover of payroll reports to the named client contact"
+    ],
+    "benefits": [
+     "A predictable pay calendar",
+     "Fewer informal adjustments outside the process",
+     "A record of what was paid and why",
+     "A clear route for payroll queries"
+    ],
+    "delivery": "We confirm the pay population, the cut-off, the approval step and the reports required. The organisation approves inputs before the run is closed.",
+    "image": "/images/payroll-cash.jpg",
+    "image2": "/images/phone-laptop.jpg",
+    "image2Alt": "A professional working on a laptop while checking her phone",
+    "imageAlt": "An African professional counting cash at an office desk",
+    "icon": "wallet"
+   },
+   {
+    "slug": "contract-workforce-management",
+    "title": "Contract & Workforce Management",
+    "summary": "Administration of contract and project-based workers, including start dates, extensions and assignment records.",
+    "introduction": "Contract and workforce management keeps assignment details orderly when people are engaged for a defined period or project.",
+    "description": "Organisations often run permanent teams alongside contract, project and temporary workers. Avenyra Global maintains the assignment record: role, location, dates, extensions and the manager responsible. We coordinate the agreed onboarding steps and remind the named contact before an assignment end date. Engagement terms are those the organisation and its advisers approve.",
+    "activities": [
+     "Assignment records for contract and project workers",
+     "Start, extension and end-date administration",
+     "Coordination of agreed onboarding steps",
+     "Status reporting to the named manager",
+     "Handover notes when an assignment closes"
+    ],
+    "benefits": [
+     "One view of who is engaged, where and until when",
+     "Fewer missed extension or end dates",
+     "Cleaner handover between managers",
+     "A record that can be reviewed with the organisation"
+    ],
+    "delivery": "We agree which worker groups are in scope, which system holds the record, and who may approve an extension. Changes are confirmed in writing.",
+    "image": "/images/contract-signing.jpg",
+    "image2": "/images/logistics-clipboard.jpg",
+    "image2Alt": "A smiling worker with a clipboard among stacked parcels",
+    "imageAlt": "A contract being signed at a desk",
+    "icon": "files"
+   },
+   {
+    "slug": "training-development",
+    "title": "Training & Development",
+    "summary": "Practical learning support for teams, from induction topics to skills sessions agreed with management.",
+    "introduction": "Training and development helps employees build the skills an organisation has identified as necessary for the work.",
+    "description": "Avenyra Global designs and coordinates learning around a brief from management: who the session is for, what they should be able to do afterwards, and how long the organisation can release people from their duties. Sessions may cover induction, supervisory practice, workplace conduct or role-specific skills. We do not present attendance as a qualification unless a recognised provider has awarded one.",
+    "activities": [
+     "Learning needs discussion with the sponsoring manager",
+     "Session design and materials for the agreed topic",
+     "Delivery or coordination of the session",
+     "Attendance records",
+     "A short note on what was covered and any follow-up"
+    ],
+    "benefits": [
+     "Learning time used against a stated purpose",
+     "Managers can see who attended",
+     "Materials that match the workplace rather than a generic catalogue",
+     "A follow-up note the organisation can keep"
+    ],
+    "delivery": "We confirm the audience, the objective, the format and the date. After the session we share attendance and the agreed follow-up points.",
+    "image": "/images/training-session.jpg",
+    "image2": "/images/flipchart-workshop.jpg",
+    "image2Alt": "An African facilitator leading a workshop at a flipchart",
+    "imageAlt": "A facilitator presenting to colleagues around a meeting table",
+    "icon": "graduation"
+   },
+   {
+    "slug": "hr-advisory-compliance",
+    "title": "HR Advisory & Compliance",
+    "summary": "Practical human resource advice and support with employment procedures, documentation and consistent practice.",
+    "introduction": "HR advisory and compliance support helps managers apply employment procedures with care and a proper record.",
+    "description": "Managers often need a second view on a procedure: a contract query, a disciplinary step, a leave question or a document that should be on file. Avenyra Global advises within the facts provided and the procedure the organisation has adopted. Where a matter needs legal advice, we say so and pause. We support consistent documentation. We do not certify that an organisation is compliant, and we do not claim licences that have not been confirmed.",
+    "activities": [
+     "Advice on applying the organisation’s people procedures",
+     "Support with employment documentation in scope",
+     "Guidance on preparing for formal meetings",
+     "Review of routine HR letters before issue",
+     "A note of the advice given and the facts it relied on"
+    ],
+    "benefits": [
+     "Managers are not left to interpret a procedure alone",
+     "A written trail of what was advised",
+     "Earlier identification of matters that need legal counsel",
+     "More consistent handling of similar cases"
+    ],
+    "delivery": "Advice is given against the documents and facts supplied. We agree response times for routine queries and a separate path for urgent employee-relations matters.",
+    "image": "/images/lagos-team-laptop.jpg",
+    "image2": "/images/sofa-colleagues.jpg",
+    "image2Alt": "Two colleagues talking over a laptop",
+    "imageAlt": "Three colleagues reviewing information on a laptop together",
+    "icon": "scale"
+   },
+   {
+    "slug": "temporary-staffing",
+    "title": "Temporary Staffing",
+    "summary": "Short-term staffing support when an organisation needs cover for absence, a peak in work or a time-limited project.",
+    "introduction": "Temporary staffing provides cover for a defined period, with the assignment terms agreed before a person starts.",
+    "description": "Avenyra Global sources temporary cover against a brief: the duties, the location, the shift or hours, the start date and the expected end date. Candidates are told the assignment is temporary. The organisation approves the person before the start. If the assignment needs to change, that change is agreed rather than assumed.",
+    "activities": [
+     "Briefing for the temporary assignment",
+     "Sourcing and screening against the brief",
+     "Presentation of suitable candidates",
+     "Confirmation of dates, location and duties",
+     "Replacement coordination if agreed cover falls through before the start"
+    ],
+    "benefits": [
+     "Cover tied to a real gap in the team",
+     "Candidates who know the work is temporary",
+     "A start and end that managers can plan around",
+     "A route to extend or close the assignment deliberately"
+    ],
+    "delivery": "We confirm the duties, the workplace requirements and the approval step. No one is presented as available to start until those points are clear.",
+    "image": "/images/open-office.jpg",
+    "image2": "/images/logistics-checking.jpg",
+    "image2Alt": "A worker checking parcels against a list",
+    "imageAlt": "African colleagues working on laptops in an open office",
+    "icon": "clock"
+   },
+   {
+    "slug": "employee-benefits-administration",
+    "title": "Employee Benefits Administration",
+    "summary": "Administration of the employee benefits an organisation has chosen to offer, from enrolment to employee queries.",
+    "introduction": "Benefits administration keeps enrolment, changes and employee questions in one orderly process.",
+    "description": "Avenyra Global administers the benefit plans the organisation has already selected with its providers. The work covers enrolment, eligible changes, leaver notifications and a first line of employee queries. Plan rules remain the provider’s rules. We explain the process and pass on decisions that belong to the provider or to the organisation. We do not design insured benefits or quote premiums.",
+    "activities": [
+     "Enrolment and change administration",
+     "Leaver notifications to the named provider contact",
+     "Employee query handling within the plan information supplied",
+     "Records of who is covered under the administered plans",
+     "Reporting to the organisation’s benefits owner"
+    ],
+    "benefits": [
+     "Employees have a clear place to take a benefits question",
+     "Joiners and leavers are less likely to be missed",
+     "The organisation keeps a record of administered changes",
+     "Providers receive consistent information"
+    ],
+    "delivery": "We list the plans in scope, the eligibility rules we have been given, and the calendar for changes. Anything outside that list is referred back.",
+    "image": "/images/handshake.jpg",
+    "image2": "/images/home-study.jpg",
+    "image2Alt": "A smiling professional reviewing documents at her laptop",
+    "imageAlt": "Two professionals shaking hands",
+    "icon": "heart"
+   }
+  ],
+  "industries": [
+   {
+    "slug": "government-public-sector",
+    "title": "Government & Public Sector",
+    "image": "/images/boardroom.jpg",
+    "imageAlt": "Public sector professionals in a boardroom session",
+    "introduction": "Public institutions need workforce processes that are orderly, documented and fair to applicants and employees.",
+    "challenges": [
+     "Recruitment exercises with a clear audit trail",
+     "Contract and project staff working beside established posts",
+     "Consistent application of approved procedures",
+     "Reporting that a responsible officer can review"
+    ],
+    "services": [
+     "Recruitment & Talent Acquisition",
+     "Contract & Workforce Management",
+     "HR Advisory & Compliance",
+     "Payroll Management"
+    ],
+    "support": "Where Avenyra Global is commissioned, the scope, the approving officer and the reporting rhythm are agreed before work starts. We do not claim a panel appointment or a public-sector contract unless the organisation has confirmed it."
+   },
+   {
+    "slug": "ngos-development",
+    "title": "NGOs & Development Organisations",
+    "image": "/images/team-computers.jpg",
+    "imageAlt": "African professionals working together at computers",
+    "introduction": "Development organisations often employ a mix of continuing staff, project staff and short assignments tied to funding cycles.",
+    "challenges": [
+     "Recruiting to project timelines",
+     "Keeping assignment end dates visible",
+     "Inducting people who join mid-project",
+     "Maintaining records that donors or boards may ask to see"
+    ],
+    "services": [
+     "Recruitment & Talent Acquisition",
+     "Contract & Workforce Management",
+     "Temporary Staffing",
+     "Training & Development"
+    ],
+    "support": "Support is scoped to the roles and locations the organisation names. Workforce activity is reported to the named contact. Past client relationships are not implied."
+   },
+   {
+    "slug": "financial-services",
+    "title": "Banking & Financial Services",
+    "image": "/images/banking-professional.jpg",
+    "imageAlt": "A smiling banking professional at her desk",
+    "introduction": "Banks and other financial organisations depend on accurate administration and careful handling of employee information.",
+    "challenges": [
+     "Confidential handling of employee and candidate data",
+     "Roles that require a documented selection process",
+     "Payroll accuracy for varied allowances",
+     "Cover for specialist teams during peaks or absence"
+    ],
+    "services": [
+     "Recruitment & Talent Acquisition",
+     "HR Outsourcing",
+     "Payroll Management",
+     "Temporary Staffing"
+    ],
+    "support": "We agree confidentiality expectations, the systems we may use, and which checks the organisation itself will carry out before a person starts."
+   },
+   {
+    "slug": "healthcare",
+    "title": "Healthcare & Medical Services",
+    "image": "/images/nurse.jpg",
+    "imageAlt": "A smiling nurse in blue scrubs with a stethoscope",
+    "introduction": "Healthcare employers need workforce support that respects professional duties, shift patterns and the sensitivity of the workplace.",
+    "challenges": [
+     "Filling shifts and time-limited cover without confusing the terms",
+     "Keeping credentials and start requirements with the employing organisation",
+     "Supervisors who have little time for administration",
+     "Consistent handling of joiners and leavers"
+    ],
+    "services": [
+     "Temporary Staffing",
+     "Recruitment & Talent Acquisition",
+     "HR Outsourcing",
+     "Contract & Workforce Management"
+    ],
+    "support": "Clinical privileging, licensing and fitness-to-practise decisions stay with the healthcare organisation and the relevant regulator. Avenyra Global handles the agreed recruitment or administration steps around those decisions."
+   },
+   {
+    "slug": "construction-engineering",
+    "title": "Construction & Engineering",
+    "image": "/images/construction.jpg",
+    "imageAlt": "A site technician in a hard hat working on electrical fittings",
+    "introduction": "Construction and engineering work moves with projects, sites and contracts. The workforce often does too.",
+    "challenges": [
+     "Project staff whose dates follow the programme",
+     "Site-based onboarding and role clarity",
+     "Payroll inputs from different sites",
+     "Demobilisation when a package of work ends"
+    ],
+    "services": [
+     "Contract & Workforce Management",
+     "Recruitment & Talent Acquisition",
+     "Payroll Management",
+     "Temporary Staffing"
+    ],
+    "support": "Assignments are recorded against the project, site and manager the organisation names. End dates are tracked so demobilisation is planned rather than discovered."
+   },
+   {
+    "slug": "manufacturing-logistics",
+    "title": "Manufacturing & Logistics",
+    "image": "/images/warehouse-worker.jpg",
+    "imageAlt": "A warehouse worker in a safety vest carrying boxes",
+    "introduction": "Manufacturing and logistics employers often need both a stable core team and extra hands when volume changes.",
+    "challenges": [
+     "Shift cover and seasonal volume",
+     "Clear duties for temporary workers",
+     "Attendance information that payroll can trust",
+     "Supervisors balancing production with people administration"
+    ],
+    "services": [
+     "Temporary Staffing",
+     "Payroll Management",
+     "HR Outsourcing",
+     "Training & Development"
+    ],
+    "support": "Cover is briefed around the shift, the site and the duties. Attendance and pay inputs follow the cut-off the organisation sets."
+   },
+   {
+    "slug": "hospitality-retail",
+    "title": "Hospitality & Retail",
+    "image": "/images/chef-kitchen.jpg",
+    "imageAlt": "A chef cooking over a flame in a restaurant kitchen",
+    "introduction": "Hospitality and retail teams change with trading hours, seasons and outlets. People processes need to keep up without becoming heavy.",
+    "challenges": [
+     "Hiring for customer-facing roles at pace",
+     "Several outlets with different managers",
+     "Temporary cover for peak periods",
+     "Consistent induction across sites"
+    ],
+    "services": [
+     "Recruitment & Talent Acquisition",
+     "Temporary Staffing",
+     "Training & Development",
+     "Payroll Management"
+    ],
+    "support": "We work to the outlets and roles in scope, and we keep hiring managers informed of who has been shortlisted or proposed for cover."
+   },
+   {
+    "slug": "smes-corporates",
+    "title": "SMEs & Corporate Organisations",
+    "image": "/images/lagos-meeting.jpg",
+    "imageAlt": "A team meeting around a table in a bright office",
+    "introduction": "Growing companies and established corporates both need a people function that matches their stage, not a template copied from somewhere else.",
+    "challenges": [
+     "A founder or finance lead carrying HR alongside another job",
+     "A first layer of proper employee records",
+     "Hiring for roles the organisation has not recruited before",
+     "Several departments that need one coherent approach"
+    ],
+    "services": [
+     "HR Outsourcing",
+     "Recruitment & Talent Acquisition",
+     "HR Advisory & Compliance",
+     "Employee Benefits Administration"
+    ],
+    "support": "The service can start with a narrow scope and widen when the organisation is ready. What is in scope is written down either way."
+   }
+  ],
+  "articles": [
+   {
+    "slug": "what-to-agree-before-hr-outsourcing",
+    "title": "What to agree before you outsource any HR work",
+    "description": "A useful HR outsourcing arrangement starts with a written scope: the tasks, the records, the approvals and the point of contact.",
+    "date": "2026-09-16",
+    "category": "HR Management",
+    "image": "/images/woman-laptop-office.jpg",
+    "imageAlt": "A professional working at a laptop in a bright office",
+    "paragraphs": [
+     "Outsourcing a piece of human resource work fails most often for a simple reason. The organisation and the provider never wrote down the same task list. One side hears “run our HR”. The other hears a defined set of administration. The gap appears later, usually in a hurry, around a leaver, a payroll change or an unhappy employee.",
+     "Before any work moves, name the activities. Employee files, onboarding checklists, leave records, query handling and monthly reports are different jobs. Say which of them are included. Say which systems hold the record of truth. Say who inside the organisation may instruct a change, and who must approve it when the change affects pay or a contract.",
+     "Agree the rhythm as well as the tasks. A weekly query log and a monthly workforce note are enough for many organisations. What matters is that managers know when they will hear from the provider, and the provider knows which questions can wait for that note.",
+     "Keep decisions where they belong. A provider can prepare a letter, assemble a file and remind a manager of the procedure the organisation has adopted. The decision to hire, to warn or to dismiss remains with the employer. An outsourcing agreement that blurs that line creates risk for both sides.",
+     "Review the scope after the first month, not after the first complaint. Early review is how a practical service becomes a steady one. If a task keeps falling outside the list, either add it deliberately or stop expecting it to be done."
+    ]
+   },
+   {
+    "slug": "a-clearer-recruitment-brief",
+    "title": "A clearer recruitment brief produces a fairer shortlist",
+    "description": "Selection improves when the role, the workplace and the criteria are agreed before candidates are invited to apply.",
+    "date": "2026-08-04",
+    "category": "Recruitment",
+    "image": "/images/portrait.jpg",
+    "imageAlt": "Portrait of a smiling African professional",
+    "paragraphs": [
+     "A hiring manager who says “we will know the right person when we see them” is usually short of time, not short of standards. The difficulty is that an unstated standard cannot be applied evenly. Candidates are left guessing, and the shortlist reflects whoever was easiest to find.",
+     "A usable brief answers a few plain questions. What will this person do in the first six months? Where will they work, and when? Which requirements are essential, and which are useful but teachable? Who decides, and by when? Those answers do not need to become a long specification. They do need to be stable enough to screen against.",
+     "Essential criteria should be things the organisation can evidence. A qualification, a level of experience, a language, a licence, or a type of work the person has actually done. Preferences dressed up as essentials narrow the field for no operational reason and are difficult to defend if someone asks why they were screened out.",
+     "Tell candidates the employment type and the location in the advertisement. Temporary, contract and permanent are not interchangeable descriptions. People arrange their lives around them.",
+     "When the shortlist is ready, share the same evidence with every interviewer: the brief, the criteria and the notes from screening. A fair process is mostly a consistent one. The hiring decision still belongs to the organisation."
+    ]
+   },
+   {
+    "slug": "records-that-make-employment-procedures-work",
+    "title": "Employment procedures only work when the record is complete",
+    "description": "Policies help managers when the file shows what was communicated, what was decided and what happens next.",
+    "date": "2026-07-21",
+    "category": "Employment Practices",
+    "image": "/images/nairobi-office.jpg",
+    "imageAlt": "A professional typing at a laptop in a Nairobi office",
+    "paragraphs": [
+     "Most organisations have a procedure for something that matters: probation, leave, grievance, discipline, or ending employment. The procedure is only as useful as the record behind it. A conversation that nobody noted is difficult to recall accurately three months later, and impossible to explain calmly if the matter becomes formal.",
+     "A sufficient note is short. It records the date, who was present, what was discussed, what was decided and what was agreed as the next step. It does not need to be a transcript. It does need to be written while the memory is fresh and shared with the people who must act on it.",
+     "Employee files should hold the documents a manager would expect to find: the offer or contract that was issued, identification of the role and location, changes that were confirmed, and correspondence about formal steps. Informal kindness and informal warnings are both easy to lose. If a step is serious enough to rely on later, it belongs in the file.",
+     "Access matters as much as storage. People data is not general office reading. Limit the file to the managers and HR practitioners who need it for the employment relationship, and say who that is.",
+     "When a procedure and a record disagree, stop and reconcile them before the next step. Acting quickly on an incomplete file is how small inconsistencies become formal disputes."
+    ]
+   },
+   {
+    "slug": "a-payroll-calendar-people-can-trust",
+    "title": "A payroll calendar people can trust",
+    "description": "Accurate pay depends less on heroics at month end and more on a cut-off, approved inputs and a named approver.",
+    "date": "2026-06-11",
+    "category": "Payroll",
+    "image": "/images/laptop-focus.jpg",
+    "imageAlt": "A professional concentrating on her laptop",
+    "paragraphs": [
+     "Employees experience payroll as a promise: the right amount, on the agreed day, with a payslip they can read. That promise is kept by a calendar, not by a last-minute effort. The organisations that pay calmly have decided, in advance, when inputs close and who is allowed to approve them.",
+     "List the inputs. New starters, leavers, unpaid leave, overtime, allowances, advances and any change to an account or a statutory detail. Each one needs an owner and a cut-off. An input that arrives after the cut-off waits for the next run unless the organisation has a written exception path.",
+     "Separate preparation from approval. The person who compiles the changes should not be the only person who releases the payment. A second review catches duplicated overtime, a leaver who was still paid, and a joiner whose start date was misread.",
+     "Keep a record of adjustments. If a figure changes between the draft and the final run, note who asked and why. The question will return, often from the employee, and the answer should not depend on memory.",
+     "Queries deserve a route. A shared inbox with a response expectation is better than a private message to whoever seems available. Statutory questions that the payroll team cannot answer should be referred to the organisation’s appointed adviser rather than guessed."
+    ]
+   },
+   {
+    "slug": "how-to-read-an-opportunity",
+    "title": "How to read an opportunity before you apply",
+    "description": "A careful application starts with the role itself: the duties, the location, the employment type and the closing date.",
+    "date": "2026-05-19",
+    "category": "Career Development",
+    "image": "/images/graduate.jpg",
+    "imageAlt": "A graduate in cap and gown in Nairobi",
+    "paragraphs": [
+     "Job advertisements vary in quality. Some are precise. Some are hopeful. Before you spend an evening on an application, read for the facts that will shape your working life if you are successful.",
+     "Start with the duties, not the adjectives. A title such as “executive” or “lead” means little until you can see the work. Look for what the person will produce, who they will work with, and whether the role supervises anyone. If those points are missing, it is reasonable to ask before you apply.",
+     "Check the employment type and the location. Permanent, contract and temporary arrangements carry different expectations about duration and benefits. A role described as hybrid still has a workplace. Know how often you would be expected there, and whether the organisation has stated it.",
+     "Use the closing date. A complete application sent in time is more useful than a perfect one sent after the organisation has moved on. If you are submitting a general CV rather than applying for a named vacancy, say so. It lets a recruiter file your details honestly.",
+     "Tailor the evidence, not the personality. Show where you have done similar work, for how long, and what you were responsible for. Leave claims you cannot discuss in an interview off the page. A shorter CV that is accurate will serve you better than a long one that is vague."
+    ]
+   },
+   {
+    "slug": "what-managers-owe-a-team",
+    "title": "What managers owe a team, in ordinary weeks",
+    "description": "Leadership in a workforce setting is mostly clarity: priorities, feedback, and a predictable way to raise a concern.",
+    "date": "2026-04-08",
+    "category": "Leadership",
+    "image": "/images/hr-meeting.jpg",
+    "imageAlt": "A manager talking with two team members",
+    "paragraphs": [
+     "Teams rarely need a speech. They need to know what matters this week, what “done” looks like, and how to say when something is blocking the work. Managers who provide those three things, steadily, are already practising leadership.",
+     "Priorities should be few enough to remember. When everything is urgent, people choose for themselves, and the choices will not match. A short weekly note or a standing meeting with a real agenda is enough. Cancel it when there is nothing to decide, rather than filling it.",
+     "Feedback works best close to the work. Praise that is specific teaches the team what to repeat. A correction that waits for an annual review arrives too late to be useful and too late to feel fair. Say what you observed, why it matters, and what you are asking for next.",
+     "Make the route for concerns obvious. People will not use a procedure they cannot find, or a manager who treats every question as disloyalty. Tell the team who they can speak to if the concern is about you. That single instruction changes the culture of a team more than a values poster.",
+     "Protect time for one-to-one conversations. They are where context travels: workload, development, and the practical difficulties of the job. A manager who learns those things early spends less time repairing them later."
+    ]
+   }
+  ],
+  "insightCategories": [
+   "HR Management",
+   "Recruitment",
+   "Employment Practices",
+   "Payroll",
+   "Career Development",
+   "Leadership"
+  ],
+  "pages": [],
+  "sections": []
+ },
+ "images": [
+  {
+   "path": "/images/banking-professional.jpg",
+   "thumb": "/images/opt/banking-professional-480.webp",
+   "size": [
+    1400,
+    2100
+   ]
+  },
+  {
+   "path": "/images/boardroom.jpg",
+   "thumb": "/images/opt/boardroom-480.webp",
+   "size": [
+    1400,
+    935
+   ]
+  },
+  {
+   "path": "/images/cafe-paperwork.jpg",
+   "thumb": "/images/opt/cafe-paperwork-480.webp",
+   "size": [
+    1400,
+    933
+   ]
+  },
+  {
+   "path": "/images/cafe-reading.jpg",
+   "thumb": "/images/opt/cafe-reading-480.webp",
+   "size": [
+    1400,
+    933
+   ]
+  },
+  {
+   "path": "/images/chef-kitchen.jpg",
+   "thumb": "/images/opt/chef-kitchen-480.webp",
+   "size": [
+    1400,
+    2100
+   ]
+  },
+  {
+   "path": "/images/colleagues.jpg",
+   "thumb": "/images/opt/colleagues-480.webp",
+   "size": [
+    900,
+    600
+   ]
+  },
+  {
+   "path": "/images/construction.jpg",
+   "thumb": "/images/opt/construction-480.webp",
+   "size": [
+    1400,
+    934
+   ]
+  },
+  {
+   "path": "/images/consultation.jpg",
+   "thumb": "/images/opt/consultation-480.webp",
+   "size": [
+    924,
+    933
+   ]
+  },
+  {
+   "path": "/images/contract-signing.jpg",
+   "thumb": "/images/opt/contract-signing-480.webp",
+   "size": [
+    1400,
+    935
+   ]
+  },
+  {
+   "path": "/images/data-review.jpg",
+   "thumb": "/images/opt/data-review-480.webp",
+   "size": [
+    1400,
+    933
+   ]
+  },
+  {
+   "path": "/images/document-review.jpg",
+   "thumb": "/images/opt/document-review-480.webp",
+   "size": [
+    1400,
+    2097
+   ]
+  },
+  {
+   "path": "/images/flipchart-workshop.jpg",
+   "thumb": "/images/opt/flipchart-workshop-480.webp",
+   "size": [
+    1400,
+    935
+   ]
+  },
+  {
+   "path": "/images/graduate.jpg",
+   "thumb": "/images/opt/graduate-480.webp",
+   "size": [
+    1400,
+    2100
+   ]
+  },
+  {
+   "path": "/images/handshake.jpg",
+   "thumb": "/images/opt/handshake-480.webp",
+   "size": [
+    1400,
+    935
+   ]
+  },
+  {
+   "path": "/images/home-study.jpg",
+   "thumb": "/images/opt/home-study-480.webp",
+   "size": [
+    1400,
+    951
+   ]
+  },
+  {
+   "path": "/images/hr-laptop.jpg",
+   "thumb": "/images/opt/hr-laptop-480.webp",
+   "size": [
+    1200,
+    675
+   ]
+  },
+  {
+   "path": "/images/hr-meeting.jpg",
+   "thumb": "/images/opt/hr-meeting-480.webp",
+   "size": [
+    900,
+    600
+   ]
+  },
+  {
+   "path": "/images/interview-table.jpg",
+   "thumb": "/images/opt/interview-table-480.webp",
+   "size": [
+    1400,
+    935
+   ]
+  },
+  {
+   "path": "/images/lagos-interview.jpg",
+   "thumb": "/images/opt/lagos-interview-480.webp",
+   "size": [
+    1400,
+    933
+   ]
+  },
+  {
+   "path": "/images/lagos-meeting.jpg",
+   "thumb": "/images/opt/lagos-meeting-480.webp",
+   "size": [
+    1400,
+    933
+   ]
+  },
+  {
+   "path": "/images/lagos-team-laptop.jpg",
+   "thumb": "/images/opt/lagos-team-laptop-480.webp",
+   "size": [
+    1400,
+    933
+   ]
+  },
+  {
+   "path": "/images/laptop-discussion.jpg",
+   "thumb": "/images/opt/laptop-discussion-480.webp",
+   "size": [
+    1400,
+    933
+   ]
+  },
+  {
+   "path": "/images/laptop-floor.jpg",
+   "thumb": "/images/opt/laptop-floor-480.webp",
+   "size": [
+    1400,
+    2097
+   ]
+  },
+  {
+   "path": "/images/laptop-focus.jpg",
+   "thumb": "/images/opt/laptop-focus-480.webp",
+   "size": [
+    1400,
+    933
+   ]
+  },
+  {
+   "path": "/images/laptop-lounge.jpg",
+   "thumb": "/images/opt/laptop-lounge-480.webp",
+   "size": [
+    1400,
+    933
+   ]
+  },
+  {
+   "path": "/images/logistics-checking.jpg",
+   "thumb": "/images/opt/logistics-checking-480.webp",
+   "size": [
+    1400,
+    933
+   ]
+  },
+  {
+   "path": "/images/logistics-clipboard.jpg",
+   "thumb": "/images/opt/logistics-clipboard-480.webp",
+   "size": [
+    1400,
+    933
+   ]
+  },
+  {
+   "path": "/images/meeting-room.jpg",
+   "thumb": "/images/opt/meeting-room-480.webp",
+   "size": [
+    1400,
+    935
+   ]
+  },
+  {
+   "path": "/images/nairobi-office.jpg",
+   "thumb": "/images/opt/nairobi-office-480.webp",
+   "size": [
+    1400,
+    785
+   ]
+  },
+  {
+   "path": "/images/nairobi-skyline.jpg",
+   "thumb": "/images/opt/nairobi-skyline-480.webp",
+   "size": [
+    1200,
+    900
+   ]
+  },
+  {
+   "path": "/images/nurse.jpg",
+   "thumb": "/images/opt/nurse-480.webp",
+   "size": [
+    1400,
+    2098
+   ]
+  },
+  {
+   "path": "/images/open-office.jpg",
+   "thumb": "/images/opt/open-office-480.webp",
+   "size": [
+    1400,
+    935
+   ]
+  },
+  {
+   "path": "/images/payroll-cash.jpg",
+   "thumb": "/images/opt/payroll-cash-480.webp",
+   "size": [
+    1400,
+    933
+   ]
+  },
+  {
+   "path": "/images/phone-laptop.jpg",
+   "thumb": "/images/opt/phone-laptop-480.webp",
+   "size": [
+    1400,
+    935
+   ]
+  },
+  {
+   "path": "/images/phone-smile.jpg",
+   "thumb": "/images/opt/phone-smile-480.webp",
+   "size": [
+    1400,
+    933
+   ]
+  },
+  {
+   "path": "/images/portrait.jpg",
+   "thumb": "/images/opt/portrait-480.webp",
+   "size": [
+    1400,
+    2100
+   ]
+  },
+  {
+   "path": "/images/professional.jpg",
+   "thumb": "/images/opt/professional-480.webp",
+   "size": [
+    1200,
+    1798
+   ]
+  },
+  {
+   "path": "/images/reading-group.jpg",
+   "thumb": "/images/opt/reading-group-480.webp",
+   "size": [
+    1400,
+    933
+   ]
+  },
+  {
+   "path": "/images/remote-work.jpg",
+   "thumb": "/images/opt/remote-work-480.webp",
+   "size": [
+    1200,
+    675
+   ]
+  },
+  {
+   "path": "/images/small-team.jpg",
+   "thumb": "/images/opt/small-team-480.webp",
+   "size": [
+    900,
+    601
+   ]
+  },
+  {
+   "path": "/images/smiling-portrait.jpg",
+   "thumb": "/images/opt/smiling-portrait-480.webp",
+   "size": [
+    1400,
+    935
+   ]
+  },
+  {
+   "path": "/images/sofa-colleagues.jpg",
+   "thumb": "/images/opt/sofa-colleagues-480.webp",
+   "size": [
+    1400,
+    933
+   ]
+  },
+  {
+   "path": "/images/sofa-laptop.jpg",
+   "thumb": "/images/opt/sofa-laptop-480.webp",
+   "size": [
+    1400,
+    935
+   ]
+  },
+  {
+   "path": "/images/systems-desk.jpg",
+   "thumb": "/images/opt/systems-desk-480.webp",
+   "size": [
+    1400,
+    933
+   ]
+  },
+  {
+   "path": "/images/team-computers.jpg",
+   "thumb": "/images/opt/team-computers-480.webp",
+   "size": [
+    1600,
+    1067
+   ]
+  },
+  {
+   "path": "/images/team-high-five.jpg",
+   "thumb": "/images/opt/team-high-five-480.webp",
+   "size": [
+    1400,
+    933
+   ]
+  },
+  {
+   "path": "/images/team-portrait.jpg",
+   "thumb": "/images/opt/team-portrait-480.webp",
+   "size": [
+    1400,
+    933
+   ]
+  },
+  {
+   "path": "/images/team-standing.jpg",
+   "thumb": "/images/opt/team-standing-480.webp",
+   "size": [
+    1400,
+    933
+   ]
+  },
+  {
+   "path": "/images/training-session.jpg",
+   "thumb": "/images/opt/training-session-480.webp",
+   "size": [
+    1400,
+    933
+   ]
+  },
+  {
+   "path": "/images/warehouse-boxes.jpg",
+   "thumb": "/images/opt/warehouse-boxes-480.webp",
+   "size": [
+    1400,
+    2133
+   ]
+  },
+  {
+   "path": "/images/warehouse-worker.jpg",
+   "thumb": "/images/opt/warehouse-worker-480.webp",
+   "size": [
+    1400,
+    968
+   ]
+  },
+  {
+   "path": "/images/woman-laptop-office.jpg",
+   "thumb": "/images/opt/woman-laptop-office-480.webp",
+   "size": [
+    1400,
+    935
+   ]
+  },
+  {
+   "path": "/images/women-team.jpg",
+   "thumb": "/images/opt/women-team-480.webp",
+   "size": [
+    1400,
+    935
+   ]
+  }
+ ]
+}

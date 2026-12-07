@@ -5,6 +5,7 @@
 import PostalMime from 'postal-mime'
 import { getByToken, logEvent, recordInbound, replyToContact } from './enquiries'
 import { getConnection } from './mailconn'
+import { saveInboundFiles } from './mailbox'
 import { settings, teamAddresses } from './settings'
 import { type Env, list } from './util'
 
@@ -60,5 +61,13 @@ export async function handleEmail(message: ForwardableEmailMessage, env: Env) {
     if (sent.status === 'failed') await logEvent(env, enquiry.id, `Reply from ${from} could not be sent: ${sent.error}`)
     return
   }
-  await recordInbound(env, enquiry, from, subject, body)
+  const cc = (parsed.cc ?? []).flatMap((a) => (a.address ? [a.address.toLowerCase()] : (a.group ?? []).map((g) => g.address?.toLowerCase() ?? ''))).filter(Boolean)
+  const messageId = await recordInbound(env, enquiry, from, subject, body, cc)
+  // Attachments they sent: kept with the email in the conversation.
+  if (parsed.attachments?.length && messageId) {
+    try {
+      const saved = await saveInboundFiles(env, enquiry.id, messageId, parsed.attachments.filter((a) => a.disposition !== 'inline' || a.filename))
+      if (saved.length < parsed.attachments.length) await logEvent(env, enquiry.id, `${parsed.attachments.length - saved.length} attachment(s) not kept (too large, or more than 10)`)
+    } catch (err) { console.error('inbound files', err) }
+  }
 }

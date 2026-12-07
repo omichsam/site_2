@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, NavLink, useLocation } from 'react-router-dom'
 import styles from '../styles/site.module.css'
-import { ArrowRightIcon, EnvelopeIcon, LogoMark, PhoneIcon } from './icons'
+import { ArrowRightIcon, BrandLogo, EnvelopeIcon, PhoneIcon } from './icons'
 import { CONTACT, nav } from '../content/company'
+import { settings, telHref } from '../content/settings'
 
 // Home is reached through the logo, so the desktop menu lists the other pages,
 // Contact Us included. The one button is Request a Consultation.
@@ -62,11 +63,7 @@ export default function Header() {
         <div className={styles.wrap}>
           <nav className={styles.nav} aria-label="Primary">
             <Link to="/" className={styles.brand}>
-              <LogoMark />
-              <span className={styles.brandWord}>
-                Avenyra{' '}
-                <span>Global</span>
-              </span>
+              <BrandLogo alt={`${settings.identity.wordmarkLead} ${settings.identity.wordmarkAccent}`} className={styles.brandImg} />
             </Link>
 
             <ul className={styles.navlinks}>
@@ -80,7 +77,7 @@ export default function Header() {
             </ul>
 
             <div className={styles.navcta}>
-              <Link to="/contact?enquiry=consultation" className={styles.navBtnPrimary}>Request a Consultation</Link>
+              {settings.navigation.ctaLabel && <Link to={settings.navigation.ctaHref} className={styles.navBtnPrimary}>{settings.navigation.ctaLabel}</Link>}
             </div>
 
             <button
@@ -113,11 +110,7 @@ export default function Header() {
       >
         <div className={styles.drawerHead}>
           <Link to="/" className={styles.brand} onClick={close}>
-            <LogoMark />
-            <span className={styles.brandWord}>
-              Avenyra{' '}
-              <span>Global</span>
-            </span>
+            <BrandLogo alt={`${settings.identity.wordmarkLead} ${settings.identity.wordmarkAccent}`} className={styles.brandImg} />
           </Link>
           <button type="button" className={styles.drawerClose} onClick={close} aria-label="Close menu">
             <svg width="18" height="18" viewBox="0 0 16 16" fill="none" aria-hidden="true">
@@ -141,11 +134,13 @@ export default function Header() {
         </nav>
 
         <div className={styles.drawerFoot}>
-          <Link to="/contact?enquiry=consultation" onClick={close} className={`${styles.btn} ${styles.btnPrimary}`}>
-            Request a Consultation
-          </Link>
+          {settings.navigation.ctaLabel && (
+            <Link to={settings.navigation.ctaHref} onClick={close} className={`${styles.btn} ${styles.btnPrimary}`}>
+              {settings.navigation.ctaLabel}
+            </Link>
+          )}
           <div className={styles.drawerContact}>
-            <a href={`tel:${CONTACT.phone.replace(/\s/g, '')}`}><PhoneIcon /> {CONTACT.phone}</a>
+            <a href={telHref(CONTACT.phone)}><PhoneIcon /> {CONTACT.phone}</a>
             <a href={`mailto:${CONTACT.email}`}><EnvelopeIcon /> {CONTACT.email}</a>
           </div>
         </div>

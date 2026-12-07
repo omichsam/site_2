@@ -1,6 +1,7 @@
 import type { CSSProperties } from 'react'
 import sizes from '../content/imageSizes.json'
 import { asset } from '../lib/asset'
+import { cms } from '../content/cms'
 
 const WIDTHS = [480, 960, 1400]
 const SIZES = sizes as unknown as Record<string, [number, number]>
@@ -9,8 +10,12 @@ export function photoName(src: string) {
   return src.replace(/^.*\//, '').replace(/\.jpe?g$/i, '')
 }
 
+/** Photos in public/images have optimised WebP copies; uploads and links do not. */
+const isLibraryPhoto = (src: string) => /^\/images\/[^/]+\.jpe?g$/i.test(src)
+
 /** The WebP file closest to a given width, for places that need one URL. */
 export function photoUrl(src: string, width = 960) {
+  if (!isLibraryPhoto(src)) return /^https?:/.test(src) ? src : asset(src)
   const w = WIDTHS.find((x) => x >= width) ?? 1400
   return asset(`/images/opt/${photoName(src)}-${w}.webp`)
 }
@@ -35,6 +40,23 @@ export default function Photo({
   /** The main photo at the top of a page: load it first instead of lazily. */
   priority?: boolean
 }) {
+  if (!isLibraryPhoto(src)) {
+    // Uploaded in the portal (/media/…) or a full link: one file, sized when known.
+    const [w, h] = cms.media?.[src] ?? [1400, 935]
+    return (
+      <img
+        src={/^https?:/.test(src) ? src : asset(src)}
+        alt={alt}
+        width={w}
+        height={h}
+        className={className}
+        style={style}
+        loading={priority ? 'eager' : 'lazy'}
+        decoding="async"
+        {...(priority ? { fetchPriority: 'high' as const } : {})}
+      />
+    )
+  }
   const name = photoName(src)
   const [width, height] = SIZES[name] ?? [1400, 935]
   const srcSet = WIDTHS.filter((_, i) => i === 0 || WIDTHS[i - 1] < width)

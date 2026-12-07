@@ -1,6 +1,10 @@
-export const company = {
-  name: "Avenyra Global",
-  tagline: "People. Potential. Progress.",
+// Company text used across pages. Editable in the portal under Website →
+// Company; contact details, menus and form options live in settings.ts.
+import { fromCms } from './cms'
+import { customPages } from './blocks'
+import { pageEnabled, settings, telHref, visible } from './settings'
+
+const defaults = {
   eyebrow: "Human Capital · Workforce · Technology Advisory · Kenya",
   headline: "Build and manage high-performing teams in Kenya.",
   hero:
@@ -9,147 +13,130 @@ export const company = {
     "Avenyra Global is a human resource outsourcing, recruitment and workforce solutions company. The firm works with businesses, institutions, government organisations, NGOs and people seeking employment.",
   metaDescription:
     "Avenyra Global provides human resource outsourcing, recruitment, payroll and workforce solutions for organisations in Kenya and internationally.",
-};
+  principles: [
+    {
+      title: "People First.",
+      text: "Workforce decisions affect livelihoods. Candidates, employees and managers are treated with respect and clarity.",
+    },
+    {
+      title: "Practical Solutions.",
+      text: "Support is shaped around how an organisation actually works, the roles it needs and the processes it already has.",
+    },
+    {
+      title: "Sustainable Growth.",
+      text: "Services are designed so they can continue as teams, locations and requirements change.",
+    },
+  ],
 
-export const CONTACT = {
-  phone: "+254 753 590 369",
-  email: "info@avenyraglobal.com",
-  location: "Nairobi, Kenya",
-};
+  differentiators: [
+    {
+      title: "Integrated HR Solutions.",
+      text: "Outsourcing, recruitment, payroll and workforce support can be commissioned together or separately, with one conversation about how the work fits.",
+    },
+    {
+      title: "Flexible Service Delivery.",
+      text: "The scope follows the organisation’s size, locations and the activities it wants a partner to carry.",
+    },
+    {
+      title: "Professional Service Approach.",
+      text: "Each assignment has an agreed scope, a reporting rhythm and a named point of contact.",
+    },
+    {
+      title: "People-Centred Focus.",
+      text: "Processes support people at work. When a matter needs a careful conversation, the process makes room for it.",
+    },
+  ],
+
+  process: [
+    {
+      step: "01",
+      title: "Understand",
+      text: "We understand your organisation’s workforce needs.",
+    },
+    {
+      step: "02",
+      title: "Plan",
+      text: "We develop an appropriate service approach.",
+    },
+    {
+      step: "03",
+      title: "Deliver",
+      text: "We implement the agreed HR and recruitment solutions.",
+    },
+    {
+      step: "04",
+      title: "Support",
+      text: "We provide ongoing communication and support.",
+    },
+  ],
+
+  values: [
+    {
+      title: "Integrity",
+      text: "We say what the work includes, keep confidence where it is required, and do not overstate what we can do.",
+    },
+    {
+      title: "Professionalism",
+      text: "Clients and candidates should experience orderly communication, careful records and a respectful manner.",
+    },
+    {
+      title: "People First",
+      text: "The person affected by a decision is kept in view, whether they are a hiring manager, an employee or a candidate.",
+    },
+    {
+      title: "Excellence",
+      text: "Routine work is done properly. Advice is considered before it is given.",
+    },
+    {
+      title: "Innovation",
+      text: "We look for clearer ways to handle workforce administration without adding process for its own sake.",
+    },
+    {
+      title: "Collaboration",
+      text: "Good workforce outcomes depend on working with managers, employees and partner organisations.",
+    },
+  ],
+}
+
+export const defaultCompany = defaults
+
+const doc = fromCms('company', defaults)
+
+export const company = {
+  name: settings.identity.name,
+  tagline: settings.identity.tagline,
+  eyebrow: doc.eyebrow,
+  headline: doc.headline,
+  hero: doc.hero,
+  description: doc.description,
+  metaDescription: doc.metaDescription,
+}
+
+export const CONTACT = settings.contact
 
 export const contactDetails = [
-  { label: "Office", value: CONTACT.location, href: "" },
-  { label: "Telephone", value: CONTACT.phone, href: `tel:${CONTACT.phone.replace(/\s/g, "")}` },
-  { label: "Email", value: CONTACT.email, href: `mailto:${CONTACT.email}` },
-];
+  { label: 'Office', value: CONTACT.location, href: '' },
+  { label: 'Telephone', value: CONTACT.phone, href: telHref(CONTACT.phone) },
+  { label: 'Email', value: CONTACT.email, href: `mailto:${CONTACT.email}` },
+]
 
-export const nav = [
-  { href: "/", label: "Home" },
-  { href: "/about", label: "About Us" },
-  { href: "/services", label: "Our Services" },
-  { href: "/industries", label: "Industries" },
-  { href: "/careers", label: "Careers" },
-  { href: "/insights", label: "Insights" },
-  { href: "/contact", label: "Contact Us" },
-] as const;
+const menu = visible(settings.navigation.items).filter((item) => pageEnabled(item.href))
+const extraPages = customPages.filter((p) => p.showInNav).map((p) => ({ label: p.title, href: `/${p.slug}`, visible: true }))
+const contactAt = menu.findIndex((item) => item.href === '/contact')
 
-export const principles = [
-  {
-    title: "People First.",
-    text: "Workforce decisions affect livelihoods. Candidates, employees and managers are treated with respect and clarity.",
-  },
-  {
-    title: "Practical Solutions.",
-    text: "Support is shaped around how an organisation actually works, the roles it needs and the processes it already has.",
-  },
-  {
-    title: "Sustainable Growth.",
-    text: "Services are designed so they can continue as teams, locations and requirements change.",
-  },
-];
+/** The main menu: visible items for sections that are switched on, plus custom pages chosen for it (before Contact). */
+export const nav = contactAt >= 0 ? [...menu.slice(0, contactAt), ...extraPages, ...menu.slice(contactAt)] : [...menu, ...extraPages]
 
-export const differentiators = [
-  {
-    title: "Integrated HR Solutions.",
-    text: "Outsourcing, recruitment, payroll and workforce support can be commissioned together or separately, with one conversation about how the work fits.",
-  },
-  {
-    title: "Flexible Service Delivery.",
-    text: "The scope follows the organisation’s size, locations and the activities it wants a partner to carry.",
-  },
-  {
-    title: "Professional Service Approach.",
-    text: "Each assignment has an agreed scope, a reporting rhythm and a named point of contact.",
-  },
-  {
-    title: "People-Centred Focus.",
-    text: "Processes support people at work. When a matter needs a careful conversation, the process makes room for it.",
-  },
-];
+/** Footer "Company" links, plus custom pages chosen for the footer. */
+export const footerLinks = [
+  ...visible(settings.footer.companyLinks).filter((item) => pageEnabled(item.href)),
+  ...customPages.filter((p) => p.showInFooter).map((p) => ({ label: p.title, href: `/${p.slug}`, visible: true })),
+]
 
-export const process = [
-  {
-    step: "01",
-    title: "Understand",
-    text: "We understand your organisation’s workforce needs.",
-  },
-  {
-    step: "02",
-    title: "Plan",
-    text: "We develop an appropriate service approach.",
-  },
-  {
-    step: "03",
-    title: "Deliver",
-    text: "We implement the agreed HR and recruitment solutions.",
-  },
-  {
-    step: "04",
-    title: "Support",
-    text: "We provide ongoing communication and support.",
-  },
-];
+export const { principles, differentiators, process, values } = doc
 
-export const values = [
-  {
-    title: "Integrity",
-    text: "We say what the work includes, keep confidence where it is required, and do not overstate what we can do.",
-  },
-  {
-    title: "Professionalism",
-    text: "Clients and candidates should experience orderly communication, careful records and a respectful manner.",
-  },
-  {
-    title: "People First",
-    text: "The person affected by a decision is kept in view, whether they are a hiring manager, an employee or a candidate.",
-  },
-  {
-    title: "Excellence",
-    text: "Routine work is done properly. Advice is considered before it is given.",
-  },
-  {
-    title: "Innovation",
-    text: "We look for clearer ways to handle workforce administration without adding process for its own sake.",
-  },
-  {
-    title: "Collaboration",
-    text: "Good workforce outcomes depend on working with managers, employees and partner organisations.",
-  },
-];
-
-export const enquiryTypes = [
-  "Request a consultation",
-  "Service enquiry",
-  "Partnership",
-  "Careers",
-  "General enquiry",
-] as const;
-
-export const jobCategories = [
-  "Human Resources",
-  "Finance & Payroll",
-  "Administration",
-  "Healthcare",
-  "Engineering",
-  "Hospitality",
-  "General",
-] as const;
-
-export const employmentTypes = ["Permanent", "Contract", "Temporary", "Internship"] as const;
-
-export const qualifications = [
-  "Secondary education",
-  "Certificate",
-  "Diploma",
-  "Bachelor’s degree",
-  "Postgraduate degree",
-  "Other",
-] as const;
-
-export const experienceBands = [
-  "Less than 1 year",
-  "1 to 3 years",
-  "4 to 7 years",
-  "8 to 12 years",
-  "More than 12 years",
-] as const;
+export const enquiryTypes = settings.forms.enquiryTypes
+export const jobCategories = settings.forms.careerFields
+export const employmentTypes = settings.forms.employmentTypes
+export const qualifications = settings.forms.qualifications
+export const experienceBands = settings.forms.experienceBands

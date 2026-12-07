@@ -15,9 +15,11 @@ export {
   ogImageSpecs,
   ogImageUrl,
   PRERENDER_ROUTES,
+  SITEMAP_ROUTES,
   SITE_URL,
   structuredData,
 } from './lib/seo'
+export { settings } from './content/settings'
 
 export function render(url: string) {
   return renderToString(

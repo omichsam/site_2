@@ -1,3 +1,5 @@
+import { listFromCms } from './cms'
+
 export type ServiceIcon =
   | "briefcase"
   | "search"
@@ -27,7 +29,7 @@ export type Service = {
   icon: ServiceIcon;
 };
 
-export const services: Service[] = [
+export const defaultServices: Service[] = [
   {
     slug: "hr-outsourcing",
     title: "HR Outsourcing",
@@ -269,6 +271,14 @@ export const services: Service[] = [
     icon: "heart",
   },
 ];
+
+const blankService: Service = {
+  slug: '', title: '', summary: '', introduction: '', description: '', activities: [], benefits: [],
+  delivery: '', image: '/images/hr-laptop.jpg', imageAlt: '', image2: '/images/consultation.jpg', image2Alt: '', icon: 'briefcase',
+}
+
+/** Services from the portal (Website → Services), or the list above. */
+export const services: Service[] = listFromCms('services', defaultServices, blankService).filter((s) => s.slug && s.title)
 
 export function getService(slug: string) {
   return services.find((service) => service.slug === slug);

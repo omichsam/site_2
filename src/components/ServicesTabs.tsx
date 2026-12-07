@@ -5,6 +5,7 @@ import { ArrowRightIcon } from './icons'
 import type { ServiceIcon } from '../content/services'
 import { pillars } from '../content/pillars'
 import Photo from './Photo'
+import { copy } from '../content/copy'
 
 export const SERVICE_AREA: Record<ServiceIcon, string> = {
   briefcase: 'Outsourcing',
@@ -141,7 +142,7 @@ export default function ServicesTabs() {
             ))}
           </ul>
           <Link to={`/services/${pillar.slug}`} className={styles.solutionLink}>
-            Explore {pillar.title} <ArrowRightIcon />
+            {copy.services.explore} {pillar.title} <ArrowRightIcon />
           </Link>
         </div>
       </div>

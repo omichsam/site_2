@@ -1,7 +1,7 @@
 export interface Env {
   DB: D1Database
   ASSETS: Fetcher
-  /** R2 bucket for uploaded CVs. Until it is bound, the CV form is switched off. */
+  /** R2 bucket for CVs, documents and email attachments. Without it they are kept in the database (up to 5 MB a file, src/blobs.ts). */
   FILES?: R2Bucket
   SITE_ORIGIN: string
   CRM_URL: string
@@ -17,6 +17,8 @@ export interface Env {
   RESEND_API_KEY?: string
   BREVO_API_KEY?: string
   TURNSTILE_SECRET?: string
+  /** Optional: Anthropic API key for the vacancy assistant (a key saved in Settings → Recruitment wins). */
+  ANTHROPIC_API_KEY?: string
 }
 
 export const STATUSES = ['new', 'contacted', 'in_progress', 'won', 'lost', 'closed'] as const

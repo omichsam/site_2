@@ -1,8 +1,25 @@
 // Creating enquiries, the thread of messages, and replies to the visitor.
 import { sendMail } from './mail'
-import { alertRecipients, autoAssign, settings } from './settings'
+import { alertRecipients, autoAssign, settings, type Settings } from './settings'
+import { prefsOf } from './accounts'
+import { type Change, logActivity } from './activity'
+import { fireWebhooks } from './api'
+import { notify } from './notify'
+import { companyFor } from './people'
 import { confirmation, newEnquiryAlert, replyAlert, teamReply, type EnquiryForMail } from './templates'
-import { type Env, DONE, type FormKind, nowIso, randomHex, replyAddress, statusLabel, type Status } from './util'
+import { type Env, clean, DONE, fail, type FormKind, json, nowIso, randomHex, replyAddress, statusLabel, STATUSES, type Status } from './util'
+
+// ---------- recruitment stages (Settings → Recruitment) ----------
+/** The stage that goes with a status: the current one if it still fits, else the first stage with that status. */
+export function stageByStatus(s: Settings, status: Status, current?: string | null) {
+  const cur = current ? s.recruitment.stages.find((x) => x.key === current) : undefined
+  if (cur && cur.status === status) return cur.key
+  return s.recruitment.stages.find((x) => x.status === status)?.key ?? null
+}
+/** The stage to show for an application. Older rows (and stages since removed) follow their status. */
+export const stageOf = (s: Settings, e: { form: string; stage?: string | null; status: Status }) =>
+  e.form !== 'cv' ? null : e.stage && s.recruitment.stages.some((x) => x.key === e.stage) ? e.stage : stageByStatus(s, e.status)
+export const stageLabel = (s: Settings, key: string | null) => s.recruitment.stages.find((x) => x.key === key)?.label ?? key ?? ''
 
 export interface NewEnquiry {
   form: FormKind
@@ -22,6 +39,10 @@ export interface NewEnquiry {
   details?: Record<string, string>
   cv?: { key: string; name: string; size: number; type: string }
   job_id?: number | null
+  /** Where an application came from (Company website, Referral, …). */
+  source?: string
+  /** Added by the team: no confirmation email to the person. */
+  quiet?: boolean
 }
 
 export interface EnquiryRow {
@@ -29,8 +50,36 @@ export interface EnquiryRow {
   ref: string
   form: FormKind
   job_id: number | null
+  stage: string | null
+  rating: number | null
   details: string | null
+  /** JSON: files sent with application questions [{ key, name, size, type, label }]. */
+  attachments?: string | null
+  form_version?: number | null
+  source?: string | null
+  screener?: string | null
+  screening?: string | null
+  screen_score?: number | null
+  screen_musts?: string | null
+  screen_decision?: string | null
+  screen_reason?: string | null
+  screened_by?: string | null
+  screened_at?: string | null
+  documents?: string | null
+  regret_sent_at?: string | null
+  withdrawn_at?: string | null
+  knockouts?: string | null
+  priority?: string | null
+  /** Email workspace (0015): folder (NULL: Inbox), star, unread and snooze. */
+  mail_folder?: string | null
+  folder_at?: string | null
+  starred?: number
+  unread?: number
+  snoozed_until?: string | null
   cv_key: string | null
+  client_shared_at?: string | null
+  client_shared_by?: string | null
+  client_cv?: number
   cv_name: string | null
   cv_size: number | null
   cv_type: string | null
@@ -60,6 +109,13 @@ export interface EnquiryRow {
 const SELECT = `SELECT e.*, c.name, c.email, c.phone, c.organisation FROM enquiries e JOIN contacts c ON c.id = e.contact_id`
 const nullIfEmpty = (s: string) => (s ? s : null)
 
+/** Records that an application entered a stage (for time in stage and drop-off reports). */
+export const enterStage = (env: Env, enquiryId: number, stage: string, by: string) =>
+  env.DB.prepare('INSERT INTO stage_history (enquiry_id, stage, entered_at, by) VALUES (?, ?, ?, ?)').bind(enquiryId, stage, nowIso(), by).run()
+
+/** The applicant's private page: their application, documents, interview times, the offer, withdrawing. */
+export const applicantUrl = (env: Env, token: string) => `${env.CRM_URL.replace(/\/$/, '')}/my-application#${token}`
+
 export async function createEnquiry(env: Env, input: NewEnquiry, ctx: ExecutionContext) {
   const db = env.DB
   await db.prepare(
@@ -70,6 +126,15 @@ export async function createEnquiry(env: Env, input: NewEnquiry, ctx: ExecutionC
        updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`,
   ).bind(input.email, input.name, nullIfEmpty(input.phone), nullIfEmpty(input.organisation)).run()
   const contact = await db.prepare('SELECT id FROM contacts WHERE email = ?').bind(input.email).first<{ id: number }>()
+  // File the person under their organisation (Contacts → Companies), unless someone already chose one.
+  const org = input.organisation.trim()
+  if (org && contact) {
+    // The same company under a slightly different name (Acme Ltd, ACME Limited) is matched, not added again.
+    try {
+      const has = await db.prepare('SELECT company_id FROM contacts WHERE id = ?').bind(contact.id).first<{ company_id: number | null }>()
+      if (!has?.company_id) await db.prepare('UPDATE contacts SET company_id = ? WHERE id = ?').bind(await companyFor(env, org), contact.id).run()
+    } catch (err) { console.error('company link', err) }
+  }
   const token = randomHex(12)
   const temp = `tmp-${token}`
   const now = nowIso()
@@ -85,8 +150,10 @@ export async function createEnquiry(env: Env, input: NewEnquiry, ctx: ExecutionC
   const id = inserted.meta.last_row_id
   const ref = `${input.form === 'cv' ? 'CV' : 'AVG'}-${1000 + Number(id)}`
   await db.batch([
-    db.prepare('UPDATE enquiries SET ref = ? WHERE id = ?').bind(ref, id),
-    db.prepare(`INSERT INTO messages (enquiry_id, kind, author, from_addr, subject, body) VALUES (?, 'in', ?, ?, ?, ?)`).bind(id, input.name, input.email, input.form === 'cv' ? 'CV submitted on the website' : 'Website enquiry', input.message || (input.form === 'cv' ? 'CV submitted (no note added).' : '')),
+    db.prepare('UPDATE enquiries SET ref = ?, unread = ? WHERE id = ?').bind(ref, input.quiet ? 0 : 1, id),
+    db.prepare(`INSERT INTO messages (enquiry_id, kind, author, from_addr, subject, body) VALUES (?, 'in', ?, ?, ?, ?)`).bind(id, input.name, input.email,
+      input.quiet ? `Application added by the team (${clean(input.source, 60) || 'Other'})` : input.form === 'cv' ? 'CV submitted on the website' : 'Website enquiry',
+      input.message || (input.form === 'cv' ? 'CV submitted (no note added).' : '')),
   ])
 
   // Automatic assignment (Settings → Assignment).
@@ -95,22 +162,46 @@ export async function createEnquiry(env: Env, input: NewEnquiry, ctx: ExecutionC
   if (assigned) {
     await db.prepare('UPDATE enquiries SET owner = ? WHERE id = ?').bind(assigned.owner, id).run()
     await logEvent(env, Number(id), `Assigned to ${assigned.owner} automatically (${assigned.how === 'rule' ? 'assignment rule' : 'taking turns'})`)
+    await notify(env, { names: [assigned.owner] }, { kind: 'assigned', title: `${input.name} was assigned to you`, body: `${ref} · ${input.form === 'cv' ? 'CV' : input.enquiry_type || 'Contact form'}`, link: `#/${ref}` })
+  }
+  let statusLink = ''
+  if (input.form === 'cv') {
+    const applicantToken = randomHex(16)
+    const first = stageByStatus(s, 'new')
+    await db.batch([
+      db.prepare('UPDATE enquiries SET stage = ?, source = ?, applicant_token = ? WHERE id = ?').bind(first, clean(input.source, 60) || 'Company website', applicantToken, id),
+      db.prepare('INSERT INTO stage_history (enquiry_id, stage, entered_at, by) VALUES (?, ?, ?, ?)').bind(id, first, now, input.quiet ? 'Team' : 'Website'),
+    ])
+    if (s.recruitment.applicantLink) statusLink = applicantUrl(env, applicantToken)
+    // The person who posted the job hears about each application.
+    if (input.job_id) {
+      const job = await db.prepare('SELECT title, created_by FROM jobs WHERE id = ?').bind(input.job_id).first<{ title: string; created_by: string | null }>()
+      if (job?.created_by && job.created_by !== assigned?.owner) await notify(env, { names: [job.created_by] }, { kind: 'application', title: `New application: ${job.title}`, body: `${input.name} · ${ref}`, link: `#/${ref}` })
+    }
   }
 
-  const forMail: EnquiryForMail = { ref, ...input }
+  const forMail: EnquiryForMail = { ref, ...input, statusLink }
   const reply = replyAddress(env, token)
   // Emails go out after the visitor already has their answer.
   ctx.waitUntil((async () => {
-    const c = confirmation(s, forMail)
-    const sent = await sendMail(env, { to: input.email, subject: c.subject, text: c.text, replyTo: reply })
-    await logEvent(env, Number(id), sent.status === 'failed' ? `Confirmation email to ${input.email} failed: ${sent.error}` : `Confirmation email sent to ${input.email}`)
+    if (!input.quiet) {
+      const c = confirmation(s, forMail)
+      const sent = await sendMail(env, { to: input.email, subject: c.subject, text: c.text, replyTo: reply })
+      await logEvent(env, Number(id), sent.status === 'failed' ? `Confirmation email to ${input.email} failed: ${sent.error}` : `Confirmation email sent to ${input.email}`)
+    }
     const alert = newEnquiryAlert(env, s, forMail)
     const recipients = new Set(alertRecipients(s, input.form))
     if (assigned && s.assignment.notifyOwner) {
-      const owner = await db.prepare('SELECT email FROM users WHERE name = ? AND active = 1').bind(assigned.owner).first<{ email: string }>()
-      if (owner) recipients.add(owner.email)
+      const owner = await db.prepare('SELECT email, prefs FROM users WHERE name = ? AND active = 1').bind(assigned.owner).first<{ email: string; prefs: string | null }>()
+      // Unless they turned "Email me when something is assigned to me" off in My account.
+      if (owner && prefsOf(owner).emailAssigned) recipients.add(owner.email)
     }
-    for (const to of recipients) await sendMail(env, { to, subject: alert.subject, text: alert.text, replyTo: reply })
+    if (!input.quiet) for (const to of recipients) await sendMail(env, { to, subject: alert.subject, text: alert.text, replyTo: reply })
+    await fireWebhooks(env, 'submission.created', {
+      ref, form: input.form, name: input.name, email: input.email, phone: input.phone || null, organisation: input.organisation || null,
+      enquiry_type: input.enquiry_type || null, solution: input.solution || null, details: input.details ?? {}, message: input.message || null,
+      owner: assigned?.owner ?? null, source_page: input.source_page || null, has_cv: !!input.cv,
+    })
   })())
   return ref
 }
@@ -133,24 +224,113 @@ export async function replyToContact(env: Env, e: EnquiryRow, body: string, auth
   const sent = await sendMail(env, { to: e.email, subject: mail.subject, text: mail.text, replyTo: replyAddress(env, e.reply_token) })
   const now = nowIso()
   const newStatus: Status = e.status === 'new' ? 'contacted' : e.status
+  // Only a change of status moves the stage; otherwise it stays where it is.
+  const stage = e.form === 'cv' && newStatus !== e.status ? stageByStatus(await settings(env), newStatus, e.stage) : null
   await env.DB.batch([
     env.DB.prepare(`INSERT INTO messages (enquiry_id, kind, author, from_addr, to_addr, subject, body, delivery, provider_id) VALUES (?, 'out', ?, ?, ?, ?, ?, ?, ?)`)
       .bind(e.id, author, env.MAIL_FROM, e.email, mail.subject, body.trim(), sent.status, sent.id ?? sent.error ?? null),
-    env.DB.prepare('UPDATE enquiries SET last_outbound_at = ?, status = ?, updated_at = ? WHERE id = ?').bind(now, newStatus, now, e.id),
+    env.DB.prepare('UPDATE enquiries SET last_outbound_at = ?, status = ?, stage = COALESCE(?, stage), updated_at = ? WHERE id = ?').bind(now, newStatus, stage, now, e.id),
   ])
   if (newStatus !== e.status) await logEvent(env, e.id, `Status changed to ${statusLabel(e.form, newStatus)}`, author)
+  if (stage && stage !== e.stage) await enterStage(env, e.id, stage, author)
   return sent
 }
 
-/** A reply from the visitor, arriving by email. */
-export async function recordInbound(env: Env, e: EnquiryRow, from: string, subject: string, body: string) {
+/** A reply from the visitor, arriving by email. Returns the new message's id. */
+export async function recordInbound(env: Env, e: EnquiryRow, from: string, subject: string, body: string, cc: string[] = []) {
   const now = nowIso()
   const reopen = DONE.includes(e.status)
+  const status: Status = reopen ? 'in_progress' : e.status
+  const stage = e.form === 'cv' && status !== e.status ? stageByStatus(await settings(env), status, e.stage) : null
   await env.DB.batch([
-    env.DB.prepare(`INSERT INTO messages (enquiry_id, kind, author, from_addr, subject, body) VALUES (?, 'in', ?, ?, ?, ?)`).bind(e.id, e.name, from, subject, body),
-    env.DB.prepare('UPDATE enquiries SET last_inbound_at = ?, status = ?, updated_at = ? WHERE id = ?').bind(now, reopen ? 'in_progress' : e.status, now, e.id),
+    env.DB.prepare(`INSERT INTO messages (enquiry_id, kind, author, from_addr, subject, body, cc) VALUES (?, 'in', ?, ?, ?, ?, ?)`).bind(e.id, e.name, from, subject, body, cc.length ? cc.join(', ') : null),
+    // New mail: unread, and back in the Inbox if it was archived or snoozed (spam and trash stay where they are).
+    env.DB.prepare(`UPDATE enquiries SET last_inbound_at = ?, status = ?, stage = COALESCE(?, stage), updated_at = ?, unread = 1, snoozed_until = NULL,
+      mail_folder = CASE WHEN mail_folder = 'archive' THEN NULL ELSE mail_folder END WHERE id = ?`).bind(now, status, stage, now, e.id),
   ])
+  const messageId = (await env.DB.prepare(`SELECT MAX(id) AS id FROM messages WHERE enquiry_id = ? AND kind = 'in'`).bind(e.id).first<{ id: number }>())?.id ?? 0
   if (reopen) await logEvent(env, e.id, `Reopened (was ${statusLabel(e.form, e.status)}): ${e.name} replied`)
+  if (e.owner) await notify(env, { names: [e.owner] }, { kind: 'reply', title: `${e.name} replied`, body: `${e.ref} · ${body.slice(0, 120)}`, link: `#/${e.ref}` })
   const alert = replyAlert(env, e.ref, e.name, body)
   for (const to of alertRecipients(await settings(env), e.form)) await sendMail(env, { to, subject: alert.subject, text: alert.text, replyTo: replyAddress(env, e.reply_token) })
+  return messageId
+}
+
+/**
+ * Change one submission: status, recruitment stage, owner, follow-up date or rating.
+ * Each change is written to its thread and the activity log, and connected systems are told.
+ */
+export const PRIORITIES = ['high', 'urgent']
+const PRIORITY_LABEL: Record<string, string> = { '': 'Normal', high: 'High', urgent: 'Urgent' }
+
+export async function updateEnquiry(env: Env, e: EnquiryRow, body: Record<string, unknown>, author: string, ctx?: ExecutionContext) {
+  const s = await settings(env)
+  const changes: string[] = []
+  const delta: Change[] = []
+  const sets: string[] = []
+  const binds: unknown[] = []
+  let status: Status | null = null
+  // A recruitment stage (CVs only) also sets the status it belongs to.
+  if (typeof body.stage === 'string' && e.form === 'cv' && body.stage !== stageOf(s, e)) {
+    const st = s.recruitment.stages.find((x) => x.key === body.stage)
+    if (!st) return fail('Unknown stage')
+    sets.push('stage = ?'); binds.push(st.key)
+    changes.push(`Moved to ${st.label}`)
+    delta.push({ field: 'Stage', from: stageLabel(s, stageOf(s, e)), to: st.label })
+    if (st.status !== e.status) { status = st.status; sets.push('status = ?'); binds.push(st.status) }
+  } else if (typeof body.status === 'string' && body.status !== e.status) {
+    if (!(STATUSES as readonly string[]).includes(body.status)) return fail('Unknown status')
+    status = body.status as Status
+    sets.push('status = ?'); binds.push(status)
+    if (e.form === 'cv') {
+      const st = stageByStatus(s, status, e.stage)
+      sets.push('stage = ?'); binds.push(st)
+      changes.push(`Moved to ${stageLabel(s, st)}`)
+      delta.push({ field: 'Stage', from: stageLabel(s, stageOf(s, e)), to: stageLabel(s, st) })
+    } else {
+      changes.push(`Status changed to ${statusLabel(e.form, status)}`)
+      delta.push({ field: 'Status', from: statusLabel(e.form, e.status), to: statusLabel(e.form, status) })
+    }
+  }
+  const newOwner = typeof body.owner === 'string' ? clean(body.owner, 60) : null
+  if (newOwner !== null && newOwner !== (e.owner ?? '')) {
+    sets.push('owner = ?'); binds.push(newOwner || null)
+    changes.push(newOwner ? `Assigned to ${newOwner}` : 'Unassigned')
+    delta.push({ field: 'Assigned to', from: e.owner, to: newOwner || null })
+  }
+  if (typeof body.follow_up_on === 'string' && body.follow_up_on !== (e.follow_up_on ?? '')) {
+    const d = body.follow_up_on
+    if (d && !/^\d{4}-\d{2}-\d{2}$/.test(d)) return fail('Follow-up date must be YYYY-MM-DD')
+    sets.push('follow_up_on = ?'); binds.push(d || null)
+    changes.push(d ? `Follow-up set for ${d}` : 'Follow-up cleared')
+    delta.push({ field: 'Follow-up date', from: e.follow_up_on, to: d || null })
+  }
+  if (typeof body.priority === 'string' && (body.priority || null) !== (e.priority ?? null)) {
+    const p = body.priority
+    if (p && !PRIORITIES.includes(p)) return fail('Priority must be normal, high or urgent')
+    sets.push('priority = ?'); binds.push(p || null)
+    changes.push(p ? `Priority set to ${PRIORITY_LABEL[p]}` : 'Priority set to normal')
+    delta.push({ field: 'Priority', from: PRIORITY_LABEL[e.priority ?? ''] ?? 'Normal', to: PRIORITY_LABEL[p] ?? 'Normal' })
+  }
+  if (body.rating !== undefined && Number(body.rating || 0) !== (e.rating ?? 0)) {
+    const r = Number(body.rating || 0)
+    if (!Number.isInteger(r) || r < 0 || r > 5) return fail('Rating must be from 0 to 5')
+    sets.push('rating = ?'); binds.push(r || null)
+    changes.push(r ? `Rated ${r} of 5` : 'Rating removed')
+    delta.push({ field: 'Rating', from: e.rating ? `${e.rating} of 5` : null, to: r ? `${r} of 5` : null })
+  }
+  if (!sets.length) return json({ ok: true })
+  sets.push('updated_at = ?'); binds.push(nowIso())
+  await env.DB.prepare(`UPDATE enquiries SET ${sets.join(', ')} WHERE id = ?`).bind(...binds, e.id).run()
+  const newStage = e.form === 'cv' ? (binds[sets.findIndex((x) => x === 'stage = ?')] as string | undefined) : undefined
+  if (newStage) await enterStage(env, e.id, newStage, author)
+  for (const c of changes) await logEvent(env, e.id, c, author)
+  await logActivity(env, author, 'updated', 'submission', e.ref, `${e.ref}: ${changes.join('; ')}`, { changes: delta })
+  if (newOwner) await notify(env, { names: [newOwner] }, { kind: 'assigned', title: `${author} assigned ${e.name} to you`, body: `${e.ref} · ${e.form === 'cv' ? 'CV' : e.enquiry_type || 'Contact form'}`, link: `#/${e.ref}` }, author)
+  // Tell connected systems (Settings → Integrations → Webhooks).
+  const hooks: Promise<void>[] = []
+  if (status) hooks.push(fireWebhooks(env, 'submission.status_changed', { ref: e.ref, form: e.form, from: e.status, to: status, by: author }))
+  if (newOwner !== null && newOwner !== (e.owner ?? '')) hooks.push(fireWebhooks(env, 'submission.assigned', { ref: e.ref, form: e.form, from: e.owner, to: newOwner || null, by: author }))
+  if (hooks.length) { const all = Promise.all(hooks).then(() => undefined); if (ctx) ctx.waitUntil(all); else await all }
+  return json({ ok: true })
 }

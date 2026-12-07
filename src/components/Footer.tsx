@@ -1,10 +1,18 @@
 import { Link } from 'react-router-dom'
 import styles from '../styles/site.module.css'
-import { LogoMark, ArrowRightIcon, PinIcon, PhoneIcon, EnvelopeIcon } from './icons'
+import { BrandLogo, ArrowRightIcon, PinIcon, PhoneIcon, EnvelopeIcon } from './icons'
 import { pillars } from '../content/pillars'
-import { company, CONTACT } from '../content/company'
+import { company, CONTACT, footerLinks } from '../content/company'
+import { settings, telHref } from '../content/settings'
+import { SocialLinks } from './Social'
 import { currentRelease } from '../content/releases'
 import MobileCollapse from './MobileCollapse'
+
+const ClockIcon = () => (
+  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
+    <circle cx="12" cy="12" r="8.5" /><path d="M12 7.5V12l3 2" />
+  </svg>
+)
 
 const ArrowUpIcon = () => (
   <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
@@ -13,36 +21,34 @@ const ArrowUpIcon = () => (
 )
 
 export default function Footer() {
+  const f = settings.footer
   return (
     <footer className={styles.footer}>
       <div className={styles.wrap}>
-        <div className={styles.footCta}>
+        {f.ctaEnabled && <div className={styles.footCta}>
           <div>
-            <span className={styles.footCtaEyebrow}>Let&rsquo;s talk</span>
-            <h2>Ready to build your team in Kenya?</h2>
-            <p>Tell us which roles you need, how your team will work and where you need support. We will help you shape the right recruitment, staffing and workforce management approach.</p>
+            <span className={styles.footCtaEyebrow}>{f.ctaEyebrow}</span>
+            <h2>{f.ctaTitle}</h2>
+            <p>{f.ctaText}</p>
           </div>
           <div className={styles.footCtaActions}>
-            <Link to="/contact?enquiry=consultation" className={`${styles.btn} ${styles.btnPrimary}`}>
-              Request a Solution <ArrowRightIcon />
+            <Link to={f.ctaHref} className={`${styles.btn} ${styles.btnPrimary}`}>
+              {f.ctaButton} <ArrowRightIcon />
             </Link>
             <a href={`mailto:${CONTACT.email}`} className={styles.footCtaMail}>
               <EnvelopeIcon /> {CONTACT.email}
             </a>
           </div>
-        </div>
+        </div>}
 
         <div className={styles.footTop}>
           <div className={styles.footBrand}>
             <Link to="/" className={styles.brand}>
-              <LogoMark size={52} className={styles.footLogo} />
-              <span className={styles.brandWord}>
-                Avenyra{' '}
-                <span>Global</span>
-              </span>
+              <BrandLogo light alt={`${settings.identity.wordmarkLead} ${settings.identity.wordmarkAccent}`} className={styles.footBrandImg} />
             </Link>
-            <p>Human resource outsourcing, recruitment and workforce solutions.</p>
+            <p>{settings.identity.footerBlurb}</p>
             <p className={styles.footMotto}>{company.tagline}</p>
+            <SocialLinks />
           </div>
 
           {/* On phones these two link lists fold under their headings. */}
@@ -63,11 +69,9 @@ export default function Footer() {
             <h2 className={styles.footColTitle}>Company</h2>
             <MobileCollapse label="Company" tone="dark">
               <ul>
-                <li><Link to="/about">About Us</Link></li>
-                <li><Link to="/industries">Industries</Link></li>
-                <li><Link to="/careers">Careers</Link></li>
-                <li><Link to="/insights">Insights</Link></li>
-                <li><Link to="/contact">Contact Us</Link></li>
+                {footerLinks.map((link) => (
+                  <li key={link.href}><Link to={link.href}>{link.label}</Link></li>
+                ))}
               </ul>
             </MobileCollapse>
           </nav>
@@ -75,26 +79,32 @@ export default function Footer() {
           <div className={styles.footCol}>
             <h2>Get in Touch</h2>
             <ul className={styles.footContact}>
-              <li><span className={styles.footContactIcon}><PinIcon /></span>{CONTACT.location}</li>
+              <li>
+                <span className={styles.footContactIcon}><PinIcon /></span>
+                {CONTACT.mapUrl ? <a href={CONTACT.mapUrl} target="_blank" rel="noopener noreferrer">{CONTACT.location}</a> : CONTACT.location}
+              </li>
               <li>
                 <span className={styles.footContactIcon}><PhoneIcon /></span>
-                <a href={`tel:${CONTACT.phone.replace(/\s/g, '')}`}>{CONTACT.phone}</a>
+                <a href={telHref(CONTACT.phone)}>{CONTACT.phone}</a>
               </li>
               <li>
                 <span className={styles.footContactIcon}><EnvelopeIcon /></span>
                 <a href={`mailto:${CONTACT.email}`}>{CONTACT.email}</a>
               </li>
+              {CONTACT.hours && <li><span className={styles.footContactIcon}><ClockIcon /></span>{CONTACT.hours}</li>}
             </ul>
           </div>
         </div>
 
         <div className={styles.footBottom}>
           {/* The prerendered year can lag the visitor's clock; let React fix it quietly. */}
-          <p suppressHydrationWarning>© {new Date().getFullYear()} Avenyra Global. All rights reserved.</p>
+          <p suppressHydrationWarning>© {new Date().getFullYear()} {f.copyright}</p>
           <div className={styles.footLegal}>
-            <Link to="/releases" title="What’s new in this version">
-              Version {__APP_VERSION__} · {currentRelease(__APP_VERSION__).name}
-            </Link>
+            {f.showVersion && settings.pages.releases && (
+              <Link to="/releases" title="What’s new in this version">
+                Version {__APP_VERSION__} · {currentRelease(__APP_VERSION__).name}
+              </Link>
+            )}
             <Link to="/privacy">Privacy Policy</Link>
             <Link to="/terms">Terms &amp; Conditions</Link>
           </div>

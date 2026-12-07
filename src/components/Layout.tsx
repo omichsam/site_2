@@ -4,6 +4,9 @@ import styles from '../styles/site.module.css'
 import Header from './Header'
 import Footer from './Footer'
 import ScrollTopButton from './ScrollTopButton'
+import Announcement from './Announcement'
+import Extra from './Extra'
+import { WhatsAppButton } from './Social'
 import { useRouteMeta } from '../lib/usePageMeta'
 import { startClickTracking, trackPage } from '../lib/analytics'
 
@@ -41,10 +44,15 @@ export default function Layout({ children }: { children: ReactNode }) {
   return (
     <div className={styles.page}>
       <a href="#main" className={styles.skipLink}>Skip to content</a>
+      <Announcement />
       <Header />
-      <main id="main">{children}</main>
+      <main id="main">
+        {children}
+        <Extra at="end" />
+      </main>
       <Footer />
       <ScrollTopButton />
+      <WhatsAppButton />
     </div>
   )
 }
