@@ -3119,12 +3119,18 @@ function renderDetail() {
     ...Object.entries(e.details || {}),
     ['Source', e.source], ['Sent from page', e.source_page],
   ].filter(([k, v], i, all) => v && all.findIndex(([k2]) => k2 === k) === i)
-  const original = h('section', { class: 'card sent', 'aria-label': 'Original submission' },
-    h('div', { class: 'sent-h' }, h('b', { text: form === 'cv' ? 'Their application' : 'Their enquiry' }), h('span', { class: 'fine', title: full(e.created_at), text: `Received ${full(e.created_at)}` })),
-    e.message ? h('div', { class: 'msg-body', text: e.message }) : h('p', { class: 'fine', text: form === 'cv' ? 'No cover letter. Their answers are below.' : 'No message.' }),
-    facts.length ? h('details', { class: 'sent-facts', open: !e.message ? true : null },
-      h('summary', { text: `${form === 'cv' ? 'Answers and details' : 'Form details'} (${facts.length})` }),
-      h('dl', { class: 'facts cols' }, ...facts.map(([k, v]) => h('div', {}, h('dt', { text: k }), h('dd', { text: v }))))) : null)
+  // Their message is usually also the first email in the conversation: show it once, there, and keep this card to the form's answers.
+  const squash = (t) => String(t || '').replace(/\s+/g, ' ').trim()
+  const firstIn = messages.find((m) => m.kind === 'in')
+  const repeated = !!e.message && !!firstIn && squash(firstIn.body).startsWith(squash(e.message).slice(0, 200))
+  const FACTS_SHOWN = 6
+  const allFacts = state.factsAll === e.ref
+  const original = (e.message && !repeated) || facts.length ? h('section', { class: 'card sent sent-summary', 'aria-label': 'Original submission' },
+    h('div', { class: 'sent-h' }, h('b', { text: form === 'cv' ? 'Their application' : 'What they asked about' }), h('span', { class: 'fine', title: full(e.created_at), text: `Sent from the website ${full(e.created_at)}` })),
+    e.message && !repeated ? h('div', { class: 'msg-body', text: e.message }) : null,
+    facts.length ? h('dl', { class: 'facts-inline' }, ...(allFacts ? facts : facts.slice(0, FACTS_SHOWN)).map(([k, v]) => h('div', {}, h('dt', { text: k }), h('dd', { text: v })))) : null,
+    facts.length > FACTS_SHOWN ? h('button', { class: 'link-btn facts-more', type: 'button', 'aria-expanded': String(allFacts), onclick: () => { state.factsAll = allFacts ? null : e.ref; renderDetail() } },
+      allFacts ? 'Show fewer' : `Show all ${facts.length} answers`) : null) : null
 
   // ---- conversation: emails and notes, filterable ----
   const showEvents = localStorage.getItem('crm-events') === 'on'
@@ -3363,6 +3369,13 @@ function relatedCard(e, others, related = {}) {
 function renderMessage(m) {
   const time = new Date(m.created_at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
   if (m.kind === 'event') return h('div', { class: 'event', title: full(m.created_at) }, `${m.body}${m.author && m.author !== 'System' ? ` · ${m.author}` : ''} · ${time}`)
+  if (m.kind === 'note') return h('article', { class: 'msg msg-note' },
+    h('div', { class: 'msg-head' },
+      h('span', { class: 'avatar xxs', text: initials(m.author || '?') }),
+      h('b', { text: m.author || 'Team' }),
+      h('span', { class: 'note-tag', title: 'Only your team sees notes. They are never emailed.', text: 'Internal note' }),
+      h('span', { class: 'msg-time', title: full(m.created_at), text: time })),
+    h('div', { class: 'msg-body', text: m.body }))
   const who = m.kind === 'in' ? (m.author || m.from_addr) : m.kind === 'out' ? m.author : `Note by ${m.author}`
   return h('article', { class: `msg msg-${m.kind}` },
     h('div', { class: 'msg-head' },
@@ -3370,7 +3383,7 @@ function renderMessage(m) {
       h('b', { text: who }),
       m.kind === 'out' ? h('span', { text: `to ${m.to_addr}` }) : null,
       h('span', { class: 'msg-time', title: full(m.created_at), text: time }),
-      m.kind === 'out' && m.delivery ? h('span', { class: `delivery delivery-${m.delivery}`, text: m.delivery === 'sent' ? '✓ Emailed' : m.delivery === 'logged' ? 'Test mode, not emailed' : 'Email failed' }) : null,
+      m.kind === 'out' && m.delivery ? h('span', { class: `delivery delivery-${m.delivery}`, text: m.delivery === 'sent' ? '✓ Emailed' : m.delivery === 'logged' ? 'Test mode' : 'Email failed', title: m.delivery === 'logged' ? 'Saved here but not emailed: the portal is in test mode' : '' }) : null,
     ),
     h('div', { class: 'msg-body', text: m.body }),
   )
@@ -8740,7 +8753,7 @@ function mailCard(m, ctx) {
     ]))
   const flags = [
     m.important ? h('span', { class: 'tag tag-pri-high', title: 'Sent as important', text: '! Important' }) : null,
-    m.kind === 'out' && m.delivery ? h('span', { class: `delivery delivery-${m.delivery}`, title: m.delivery === 'sent' ? 'Accepted by the mail service for delivery' : '', text: m.delivery === 'sent' ? '✓ Sent' : m.delivery === 'logged' ? 'Test mode, not emailed' : 'Failed' }) : null,
+    m.kind === 'out' && m.delivery ? h('span', { class: `delivery delivery-${m.delivery}`, title: m.delivery === 'sent' ? 'Accepted by the mail service for delivery' : m.delivery === 'logged' ? 'Saved here but not emailed: the portal is in test mode' : 'The mail service did not accept this email', text: m.delivery === 'sent' ? '✓ Sent' : m.delivery === 'logged' ? 'Test mode' : 'Not sent' }) : null,
     m.kind === 'out' && m.opened_at ? h('span', { class: 'delivery opened', title: `First opened ${full(m.opened_at)}${m.open_count > 1 ? `, opened ${m.open_count} times` : ''}. Some mail programs open emails automatically or block this, so treat it as a guide.` }, icon('eye'), `Opened ${ago(m.opened_at)}`) : null,
     files.length ? h('span', { class: 'clip', title: `${files.length} attachment${files.length === 1 ? '' : 's'}`, text: `📎 ${files.length}` }) : null,
   ]
