@@ -1,0 +1,86 @@
+/* Home page → Employer savings calculator. Brand colours come from .page in site.module.css. */
+.band { background: var(--white, #fff); scroll-margin-top: 90px; }
+
+.calc {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  overflow: hidden;
+  background: #fff;
+  box-shadow: 0 24px 60px -40px rgba(39, 30, 96, .35);
+}
+
+/* ---- inputs ---- */
+.inputs { display: grid; gap: 18px; align-content: start; padding: 32px; background: var(--cream); }
+.field { display: grid; gap: 7px; font-size: 14px; font-weight: 600; color: var(--indigo); }
+.field > label { font-weight: 600; }
+.field select, .field input[type="number"], .field input[type="text"] {
+  width: 100%;
+  min-height: 46px;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #fff;
+  font-size: 15.5px;
+  font-weight: 500;
+  color: var(--ink);
+}
+.field select:focus-visible, .field input:focus-visible { outline: 3px solid var(--periwinkle); outline-offset: 1px; }
+.field small { font-size: 13px; font-weight: 400; color: var(--inkSoft); }
+.rangeRow { display: flex; align-items: center; gap: 14px; }
+.rangeRow input[type="range"] { flex: 1; accent-color: var(--orange); height: 28px; }
+.rangeRow input.teamNum[type="number"] { width: 84px; flex: none; text-align: center; padding: 10px 8px; }
+.check { display: flex; align-items: flex-start; gap: 10px; font-size: 14px; color: var(--ink); cursor: pointer; }
+.check input { width: 18px; height: 18px; margin-top: 1px; accent-color: var(--indigo); flex: none; }
+.linkBtn { padding: 0; border: 0; background: none; font: inherit; font-weight: 600; color: var(--orangeText); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+
+/* ---- results ---- */
+.results { display: grid; align-content: start; gap: 6px; padding: 32px 36px; }
+.saveLabel { margin: 0; font-family: var(--label); font-size: 12.5px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--inkSoft); }
+.saveFigure { margin: 0; font-family: var(--display); font-size: clamp(38px, 5vw, 56px); font-weight: 700; line-height: 1.05; letter-spacing: -.03em; color: var(--indigo); font-variant-numeric: tabular-nums; }
+.savePct { margin: 4px 0 18px; font-size: 15.5px; color: var(--ink); }
+.savePct b { color: var(--orangeText); }
+
+.bars { display: grid; gap: 16px; margin-bottom: 18px; }
+.barRow { display: grid; gap: 7px; }
+.barHead { display: flex; justify-content: space-between; gap: 12px; font-size: 14px; color: var(--ink); }
+.barHead b { font-variant-numeric: tabular-nums; color: var(--indigo); white-space: nowrap; }
+.track { height: 14px; border-radius: 7px; background: #F1EEF6; overflow: hidden; }
+.bar { height: 100%; border-radius: 7px; transition: width .35s ease; }
+.barHome { background: #B9B1D6; }
+.barKenya { background: var(--orange); }
+
+.perPerson { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 0 0 14px; padding: 14px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.perPerson dt { font-size: 12.5px; color: var(--inkSoft); }
+.perPerson dd { margin: 3px 0 0; font-size: 18px; font-weight: 700; color: var(--indigo); font-variant-numeric: tabular-nums; }
+
+.how { margin-bottom: 18px; font-size: 14px; color: var(--inkSoft); }
+.how summary { cursor: pointer; font-weight: 600; color: var(--indigo); }
+.how ul { margin: 10px 0 0; padding-left: 18px; display: grid; gap: 6px; line-height: 1.55; }
+
+.cta { justify-self: start; }
+.disclaimer { margin: 12px 0 0; font-size: 12.5px; line-height: 1.55; color: var(--inkSoft); }
+
+/* ---- quality ---- */
+.quality { margin-top: 28px; padding: 28px 32px; border-radius: 20px; background: var(--indigo); color: rgba(255, 255, 255, .86); }
+.quality h3 { margin: 0 0 18px; font-size: 20px; color: #fff !important; }
+.quality ul { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 22px; margin: 0; padding: 0; list-style: none; }
+.quality li { display: flex; gap: 12px; align-items: flex-start; }
+.quality li > span:last-child { display: grid; gap: 4px; font-size: 14px; line-height: 1.55; }
+.quality b { font-size: 15px; color: #fff; }
+.qIcon { display: grid; place-items: center; flex: none; width: 28px; height: 28px; border-radius: 50%; background: var(--orange); color: var(--nightPurple); }
+
+@media (max-width: 980px) {
+  .calc { grid-template-columns: minmax(0, 1fr); }
+  .quality ul { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 600px) {
+  .inputs, .results { padding: 22px 18px; }
+  .quality { padding: 22px 18px; }
+  .quality ul { grid-template-columns: minmax(0, 1fr); }
+  .perPerson { grid-template-columns: minmax(0, 1fr); }
+  .barHead { flex-direction: column; gap: 2px; }
+  .cta { justify-self: stretch; justify-content: center; }
+}
+@media (prefers-reduced-motion: reduce) { .bar { transition: none; } }

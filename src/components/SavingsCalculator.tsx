@@ -1,0 +1,145 @@
+import { useId, useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
+import site from '../styles/site.module.css'
+import s from '../styles/savings.module.css'
+import Reveal from './Reveal'
+import { ArrowRightIcon, CheckIcon } from './icons'
+import { kenya, markets, roles, savingsCopy as c } from '../content/savings'
+
+/** Yearly cost per person at home and in Kenya, in US dollars. */
+function costs(marketKey: string, roleKey: string, homeSalaryUsd: number, withOverhead: boolean) {
+  const m = markets.find((x) => x.key === marketKey) ?? markets[0]
+  const r = roles.find((x) => x.key === roleKey) ?? roles[0]
+  const home = homeSalaryUsd * (1 + m.onCost) + (withOverhead ? m.overhead : 0)
+  const kenyaSalary = r.kenyaMonthly * 12
+  const away = kenyaSalary * (1 + kenya.onCost + kenya.serviceFee) + (withOverhead ? kenya.overhead : 0)
+  return { home, away, kenyaSalary }
+}
+
+export default function SavingsCalculator() {
+  const id = useId()
+  const [marketKey, setMarket] = useState(markets[0].key)
+  const [roleKey, setRole] = useState(roles[0].key)
+  const [team, setTeam] = useState(5)
+  const [withOverhead, setWithOverhead] = useState(true)
+  // The salary at home starts from our typical figure; once someone types their own, it is kept until they change the role or market.
+  const [ownSalary, setOwnSalary] = useState<string | null>(null)
+
+  const m = markets.find((x) => x.key === marketKey) ?? markets[0]
+  const r = roles.find((x) => x.key === roleKey) ?? roles[0]
+  const typicalLocal = Math.round((r.usSalary * m.salaryFactor * m.rate) / 1000) * 1000
+  const salaryLocal = ownSalary == null ? typicalLocal : Math.max(0, Number(ownSalary.replace(/[^\d.]/g, '')) || 0)
+
+  const money = useMemo(() => new Intl.NumberFormat('en-GB', { style: 'currency', currency: m.currency, maximumFractionDigits: 0 }), [m.currency])
+  const per = costs(marketKey, roleKey, salaryLocal / m.rate, withOverhead)
+  const home = per.home * team * m.rate
+  const away = per.away * team * m.rate
+  const saved = Math.max(0, home - away)
+  const pct = home > 0 ? Math.round((saved / home) * 100) : 0
+  const awayShare = home > 0 ? Math.min(100, (away / home) * 100) : 0
+
+  const pickMarket = (v: string) => { setMarket(v); setOwnSalary(null) }
+  const pickRole = (v: string) => { setRole(v); setOwnSalary(null) }
+
+  return (
+    <section id="savings" className={`${site.section} ${s.band}`} aria-labelledby={`${id}-title`}>
+      <div className={site.wrap}>
+        <Reveal className={`${site.secHead} ${site.secHeadRow}`}>
+          <div>
+            <div className={site.eyebrow}>{c.eyebrow}</div>
+            <h2 id={`${id}-title`}>{c.title}</h2>
+          </div>
+          <p>{c.text}</p>
+        </Reveal>
+
+        <Reveal className={s.calc}>
+          {/* ---- inputs ---- */}
+          <form className={s.inputs} onSubmit={(e) => e.preventDefault()} aria-label="Your team">
+            <label className={s.field}>
+              <span>Where would you otherwise hire?</span>
+              <select value={marketKey} onChange={(e) => pickMarket(e.target.value)}>
+                {(['North America', 'Europe'] as const).map((region) => (
+                  <optgroup key={region} label={region}>
+                    {markets.filter((x) => x.region === region).map((x) => <option key={x.key} value={x.key}>{x.label}</option>)}
+                  </optgroup>
+                ))}
+              </select>
+            </label>
+            <label className={s.field}>
+              <span>Role</span>
+              <select value={roleKey} onChange={(e) => pickRole(e.target.value)}>
+                {roles.map((x) => <option key={x.key} value={x.key}>{x.label}</option>)}
+              </select>
+            </label>
+            <div className={s.field}>
+              <label htmlFor={`${id}-team`}>Team size</label>
+              <div className={s.rangeRow}>
+                <input id={`${id}-team`} type="range" min={1} max={50} value={team} onChange={(e) => setTeam(Number(e.target.value))} aria-valuetext={`${team} ${team === 1 ? 'person' : 'people'}`} />
+                <input className={s.teamNum} type="number" min={1} max={500} value={team} aria-label="Team size, in people"
+                  onChange={(e) => setTeam(Math.max(1, Math.min(500, Math.round(Number(e.target.value) || 1))))} />
+              </div>
+            </div>
+            <label className={s.field}>
+              <span>Salary per person at home, a year ({m.currency})</span>
+              <input type="text" inputMode="numeric" autoComplete="off" value={ownSalary ?? String(typicalLocal)}
+                onFocus={(e) => e.target.select()} onChange={(e) => setOwnSalary(e.target.value.replace(/[^\d.,]/g, '').slice(0, 12))} />
+              <small>{ownSalary == null ? `Typical for this role in ${m.label}. Change it to your own figure.` : <>Your figure. <button type="button" className={s.linkBtn} onClick={() => setOwnSalary(null)}>Use the typical {money.format(typicalLocal)}</button></>}</small>
+            </label>
+            <label className={s.check}>
+              <input type="checkbox" checked={withOverhead} onChange={(e) => setWithOverhead(e.target.checked)} />
+              <span>Include office, equipment and recruiting costs</span>
+            </label>
+          </form>
+
+          {/* ---- results ---- */}
+          <div className={s.results} aria-live="polite">
+            <p className={s.saveLabel}>Estimated saving a year</p>
+            <p className={s.saveFigure}>{money.format(saved)}</p>
+            <p className={s.savePct}>{pct > 0 ? <><b>{pct}% less</b> for a team of {team} {team === 1 ? 'person' : 'people'}</> : 'No saving on these figures'}</p>
+
+            <div className={s.bars} role="img" aria-label={`Yearly cost: ${m.label} ${money.format(home)}; Kenya with Avenyra Global ${money.format(away)}.`}>
+              <div className={s.barRow}>
+                <div className={s.barHead}><span>Hiring in {m.label}</span><b>{money.format(home)}</b></div>
+                <div className={s.track}><div className={`${s.bar} ${s.barHome}`} style={{ width: '100%' }} /></div>
+              </div>
+              <div className={s.barRow}>
+                <div className={s.barHead}><span>Your team in Kenya, with Avenyra Global</span><b>{money.format(away)}</b></div>
+                <div className={s.track}><div className={`${s.bar} ${s.barKenya}`} style={{ width: `${Math.max(2, awayShare)}%` }} /></div>
+              </div>
+            </div>
+
+            <dl className={s.perPerson}>
+              <div><dt>Per person a month, {m.label}</dt><dd>{money.format((per.home * m.rate) / 12)}</dd></div>
+              <div><dt>Per person a month, Kenya</dt><dd>{money.format((per.away * m.rate) / 12)}</dd></div>
+            </dl>
+
+            <details className={s.how}>
+              <summary>How we estimate this</summary>
+              <ul>
+                <li>{m.label}: the salary above, plus about {Math.round(m.onCost * 100)}% in employer costs (social security, pension, insurance, benefits){withOverhead ? `, plus about ${money.format(m.overhead * m.rate)} per person for office, equipment and recruiting` : ''}.</li>
+                <li>Kenya: a typical salary of about {money.format(per.kenyaSalary * m.rate)} a year for this role, plus statutory employer costs (about {Math.round(kenya.onCost * 100)}%), Avenyra Global’s recruitment, HR, payroll and management support{withOverhead ? `, and about ${money.format(kenya.overhead * m.rate)} for equipment, internet and workspace` : ''}.</li>
+                <li>Currencies are converted at approximate rates.</li>
+              </ul>
+            </details>
+
+            <Link to={c.ctaLink} className={`${site.btn} ${site.btnPrimary} ${s.cta}`}>{c.cta} <ArrowRightIcon /></Link>
+            <p className={s.disclaimer}>{c.disclaimer}</p>
+          </div>
+        </Reveal>
+
+        {/* ---- quality ---- */}
+        <Reveal className={s.quality}>
+          <h3>{c.qualityTitle}</h3>
+          <ul>
+            {c.quality.map((q) => (
+              <li key={q.title}>
+                <span className={s.qIcon} aria-hidden="true"><CheckIcon size={16} /></span>
+                <span><b>{q.title}</b><span>{q.text}</span></span>
+              </li>
+            ))}
+          </ul>
+        </Reveal>
+      </div>
+    </section>
+  )
+}

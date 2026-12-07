@@ -15,6 +15,7 @@ import Extra from '../components/Extra'
 import { copy } from '../content/copy'
 import { settings } from '../content/settings'
 import { CRM_API } from '../lib/portal'
+import SavingsCalculator from '../components/SavingsCalculator'
 
 const c = copy.home
 
@@ -254,6 +255,9 @@ export default function HomePage() {
           </div>
         </section>
       )}
+
+      {/* ================= EMPLOYER SAVINGS CALCULATOR ================= */}
+      <SavingsCalculator />
 
       {/* ================= CAREERS (photo collage) ================= */}
       {settings.pages.careers && <section className={styles.section}>
