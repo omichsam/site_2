@@ -285,7 +285,10 @@ const defaults = {
   insights: {
     eyebrow: 'Insights',
     title: 'Practical notes on people and work.',
+    intro: 'Short, practical notes for employers and people looking for work: recruitment, payroll, employment practice and leading teams.',
     featured: 'Featured',
+    readFeatured: 'Read the article',
+    latest: 'Latest articles',
     all: 'All',
     empty: 'No articles in this topic yet.',
     readMore: 'Read more',
