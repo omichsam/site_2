@@ -79,6 +79,8 @@ npx wrangler r2 bucket create avenyra-crm-files
 npx wrangler secret put SETUP_KEY          # a one-time key for creating the first admin
 npx wrangler secret put SETTINGS_KEY       # any long random text; encrypts email keys and passwords saved in Settings
 npx wrangler secret put RESEND_API_KEY     # from step 3
+# Optional: "Continue with Google / LinkedIn" on the portals (see Portals → Ways to sign in)
+# npx wrangler secret put GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET / LINKEDIN_CLIENT_ID / LINKEDIN_CLIENT_SECRET
 npm run deploy
 ```
 
@@ -399,7 +401,35 @@ Most of these are set in **Settings → Recruitment → Stage emails** and **Can
 
 ## Portals: applicant accounts and the client portal
 
-Two extra sign-in pages are served by the portal. Neither uses a password: each time, the person is emailed a 6-digit code that works for 10 minutes. The website home page links to both, plus the staff sign-in, in a "Your portal with Avenyra" section.
+Two extra sign-in pages are served by the portal. The website home page links to both, plus the staff sign-in, in a "Your portal with Avenyra" section.
+
+**Ways to sign in** (staff keep their own email and password sign-in):
+
+| Method | Applicants | Clients |
+|---|---|---|
+| Emailed **one-click link** and **6-digit code**, in the same email. Both work once, for 10 minutes. | yes | yes, if invited |
+| **Continue with Google** | yes | yes, if invited |
+| **Continue with LinkedIn** | yes | yes, if invited |
+| **Password**, which they set, change or remove under *Profile & CV* (at least 10 characters) | yes | no |
+
+- Google and LinkedIn match the person by the email address the provider has verified. An applicant account is made on first sign-in. A client must sign in with the exact address they were invited with.
+- The Google and LinkedIn buttons appear only once their keys are set (see below). Until then, the page shows the email and password options only.
+- The *Apply* button on the website's Jobs page opens `/account#apply=<role>`. That target is kept through every sign-in method, Google and LinkedIn included.
+
+**Setting up Google** (free):
+1. In [Google Cloud console](https://console.cloud.google.com/) go to *APIs & Services*, then *OAuth consent screen*. Choose *External*, and set the app name, logo and the support email.
+2. Go to *Credentials*, then *Create credentials*, then *OAuth client ID*. Choose *Web application*.
+   - Authorised redirect URI: `https://<CRM_URL host>/api/p/oauth/google/callback`. Use the same host as `CRM_URL` in `wrangler.toml`.
+3. Run `npx wrangler secret put GOOGLE_CLIENT_ID`, then `npx wrangler secret put GOOGLE_CLIENT_SECRET`.
+4. Publish the consent screen. While it is in *Testing*, only the test users you add can sign in.
+
+**Setting up LinkedIn** (free):
+1. Create an app at [LinkedIn Developers](https://www.linkedin.com/developers/apps). It needs a LinkedIn company page to link to.
+2. Under *Products*, add **Sign In with LinkedIn using OpenID Connect**.
+3. Under *Auth*, add the redirect URL `https://<CRM_URL host>/api/p/oauth/linkedin/callback`.
+4. Run `npx wrangler secret put LINKEDIN_CLIENT_ID`, then `npx wrangler secret put LINKEDIN_CLIENT_SECRET`.
+
+To try either one locally, put the same four names in `.dev.vars` and add `http://localhost:8787/api/p/oauth/<google|linkedin>/callback` as an extra redirect URI.
 
 - **Applicant accounts** (`/account`): anyone can open one with their email address. Any applications sent from that address appear in it. In the account they can:
   - follow all their applications and finish anything asked of them (documents, interview slots, offers)
@@ -416,7 +446,7 @@ Two extra sign-in pages are served by the portal. Neither uses a password: each 
   1. On a vacancy, choose the client in the Publish step under *Client company*.
   2. On the company page, use *Client portal* to invite people, pause them or remove them. This needs the *Manage vacancies* permission.
   3. On an application for that vacancy, use *Share with client* or *Share with the CV*. Sharing the CV also needs the *Download CVs* permission. *Stop sharing* hides the application again.
-- **Sessions:** applicants stay signed in for 30 days and clients for 7, on at most 5 devices. *Sign out* ends the session. Sign-in attempts are rate-limited per address and per IP.
+- **Sessions:** applicants stay signed in for 30 days and clients for 7, on at most 5 devices. *Sign out* ends the session. Every sign-in method is rate-limited per address and per IP, and each sign-in is logged in the activity with its method.
 - **File storage without R2:** CVs and documents go to R2 when the `FILES` bucket is bound. Without it, they are kept in the database in 1 MB parts, up to 5 MB a file. CV uploads therefore work on the free plan without R2. Files already stored stay where they are if you add R2 later.
 - **Not built yet:** applicants can't message the recruiter from the account; email replies still go to the Inbox. The client portal has no interview scheduling.
 - **Website copy:** the home page section's text comes from `home.portals` in `src/content/copy.ts`. Those fields may not show in the Website (CMS) editor until they are added there.

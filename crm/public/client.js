@@ -21,7 +21,7 @@ async function start() {
         signInCard('client', {
           title: 'Client portal',
           lead: 'Follow the vacancies we are filling for you, review the candidates we put forward, and tell us what you think.',
-          note: 'Access is by invitation from your Avenyra contact. There is no password: each time, we email you a code.',
+          note: 'Access is by invitation from your Avenyra contact. Sign in with the email address they invited.',
         }, start))
     } else app.replaceChildren(h('section', { class: 'card' }, h('h1', { text: 'Something went wrong' }), h('p', { text: e.message })))
   }

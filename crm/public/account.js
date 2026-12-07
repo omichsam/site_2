@@ -38,7 +38,7 @@ async function start() {
         signInCard('applicant', {
           title: 'Your applicant account',
           lead: 'Follow all your applications in one place, keep your CV ready, apply in a few clicks and get emails about new vacancies.',
-          note: 'There is no password: each time, we email you a code. New here? Just enter your email address; your account is made when you first sign in, and any applications you sent from this address appear in it.',
+          note: 'New here? Just sign in: your account is made the first time, and any applications you sent from this address appear in it. You can add a password later under Profile & CV.',
         }, start))
     } else app.replaceChildren(h('section', { class: 'card' }, h('h1', { text: 'Something went wrong' }), h('p', { text: e.message })))
   }
@@ -199,7 +199,38 @@ function profile() {
         p.cv ? h('a', { class: 'btn quiet', href: '/api/p/applicant/cv', text: 'Download' }) : null,
         p.cv ? h('button', { class: 'quiet', type: 'button', text: 'Remove', onclick: async (e) => { if (!confirm('Remove the CV from your account? Applications you already sent keep their CV.')) return; const r = await busy(e.target, () => api('/applicant/cv', { method: 'DELETE' })); if (r) { data = r; draw(); flash('The CV is removed from your account.') } } }) : null),
       h('p', { class: 'fine', text: 'Applications you have already sent keep the CV they were sent with.' })),
-    h('section', { class: 'card' }, h('h2', { text: 'Your profile' }), h('p', { class: 'fine', text: 'Used to fill in your applications. Our recruitment team sees it with your applications.' }), form))
+    h('section', { class: 'card' }, h('h2', { text: 'Your profile' }), h('p', { class: 'fine', text: 'Used to fill in your applications. Our recruitment team sees it with your applications.' }), form),
+    passwordCard())
+}
+
+/** An optional password: another way to sign in besides the emailed link, Google or LinkedIn. */
+function passwordCard() {
+  const set = data.password?.set
+  const pw = h('input', { type: 'password', autocomplete: 'new-password', minlength: 10, maxlength: 200, required: true, 'aria-label': 'New password' })
+  const again = h('input', { type: 'password', autocomplete: 'new-password', required: true, 'aria-label': 'New password again' })
+  const save = h('button', { class: 'primary', type: 'submit', text: set ? 'Change password' : 'Set password' })
+  const form = h('form', { class: 'stack' },
+    h('input', { type: 'email', autocomplete: 'username', value: data.email, hidden: true, readonly: true }),
+    h('div', { class: 'grid2' }, h('label', {}, set ? 'New password' : 'Password', pw), h('label', {}, 'Type it again', again)),
+    h('div', { class: 'btns' }, save,
+      set ? h('button', { class: 'quiet', type: 'button', text: 'Remove password', onclick: async (e) => {
+        if (!confirm('Remove your password? You can still sign in with an emailed link, Google or LinkedIn.')) return
+        const r = await busy(e.target, () => api('/applicant/password', { method: 'DELETE' }))
+        if (r) { data = r; draw(); flash('Your password is removed.') }
+      } }) : null))
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault()
+    again.setCustomValidity(pw.value === again.value ? '' : 'The two passwords are not the same.')
+    if (!form.reportValidity()) return
+    const r = await busy(save, () => api('/applicant/password', { method: 'POST', body: { password: pw.value } }))
+    if (r) { data = r; draw(); flash(set ? 'Your password is changed.' : 'Your password is set. You can now sign in with it.') }
+  })
+  again.addEventListener('input', () => again.setCustomValidity(''))
+  return h('section', { class: 'card' }, h('h2', { text: 'Password' }),
+    h('p', { class: 'fine', text: set
+      ? `You can sign in with your password (set ${when(data.password.at)}), an emailed link, Google or LinkedIn.`
+      : 'Optional. Set one to sign in without waiting for an email. At least 10 characters.' }),
+    form)
 }
 
 // ---------------- job alerts ----------------

@@ -1,6 +1,10 @@
 // Portals for people outside the team (pages in public/: account.html, client.html).
 //
-//  - Applicants: anyone signs in with their email and a one-time code (no password). They see all
+// Ways to sign in (both portals): a 6-digit code by email, the one-click link in that same email,
+// Google or LinkedIn (matched by the provider's verified email address), and for applicants an
+// optional password they set under Profile. Clients still need an invitation for every method.
+//
+//  - Applicants: anyone signs in with their email (a code, link, password, Google or LinkedIn). They see all
 //    their applications, keep a profile and a CV, apply to open vacancies with them, and choose job
 //    alerts. Each application still opens on its private page (/my-application#<token>).
 //  - Client employers: people at a client company, invited by the team (Contacts → company →
@@ -12,7 +16,7 @@
 // can't send without permission. Codes are 6 digits, kept as a hash, valid for 10 minutes and
 // 5 tries; requests are rate-limited by connection and by address.
 import { logActivity } from './activity'
-import { type User, sha256 } from './auth'
+import { type User, hashPassword, passwordProblem, sha256, verifyPassword } from './auth'
 import { deleteBlob, fileLimit, openBlob, putBlob } from './blobs'
 import { getEnquiry, logEvent, stageOf, type EnquiryRow } from './enquiries'
 import { publicStep, wantedDocs } from './ats'
@@ -27,6 +31,7 @@ type Kind = 'applicant' | 'client'
 interface Account {
   id: number; kind: Kind; email: string; name: string | null; contact_id: number | null; company_id: number | null; job_title: string | null
   status: string; prefs: string | null; alerts_sent_at: string | null; invited_by: string | null; created_at: string; last_seen_at: string | null
+  password_hash: string | null; password_salt: string | null; password_iterations: number | null; password_set_at: string | null
 }
 type Submit = (env: Env, ctx: ExecutionContext, data: FormData, opts: { savedCv?: { key: string; name: string; size: number; type: string } | null; source?: string }) =>
   Promise<{ ref: string; contactId: number | null } | { error: string; status: number }>
@@ -95,12 +100,17 @@ async function sendCode(req: Request, env: Env, b: Record<string, unknown>) {
     env.DB.prepare(`DELETE FROM portal_codes WHERE kind = ? AND email = ? AND id NOT IN (SELECT id FROM portal_codes WHERE kind = ? AND email = ? ORDER BY id DESC LIMIT 2)`).bind(kind, email, kind, email),
     env.DB.prepare('INSERT INTO portal_codes (kind, email, code_hash, expires_at) VALUES (?, ?, ?, ?)').bind(kind, email, await codeHash(kind, email, code), new Date(Date.now() + CODE_MINUTES * 60e3).toISOString()),
   ])
+  // The same email carries a one-click link: a separate single-use token, kept as a hash.
+  const link = randomHex(32)
+  await env.DB.prepare('INSERT INTO portal_links (token_hash, kind, email, expires_at) VALUES (?, ?, ?, ?)')
+    .bind(await sha256(link), kind, email, new Date(Date.now() + CODE_MINUTES * 60e3).toISOString()).run()
   const s = await settings(env)
   const page = kind === 'client' ? 'client portal' : 'applicant account'
+  const url = `${crm(env)}/${kind === 'client' ? 'client' : 'account'}#signin=${link}`
   await sendMail(env, {
     to: email,
     subject: `${code} is your ${s.senderName} sign-in code`,
-    text: `Your code to sign in to your ${s.senderName} ${page} is:\n\n${code}\n\nIt works for ${CODE_MINUTES} minutes. If you didn't ask for it, you can ignore this email: nobody can sign in without the code.\n\n${s.senderName}`,
+    text: `Your code to sign in to your ${s.senderName} ${page} is:\n\n${code}\n\nOr sign in with one click:\n${url}\n\nThe code and the link work for ${CODE_MINUTES} minutes, once. If you didn't ask for them, you can ignore this email: nobody can sign in without them.\n\n${s.senderName}`,
   }).catch((err) => console.error('portal code', err))
   return done
 }
@@ -120,15 +130,136 @@ async function verifyCode(req: Request, env: Env, b: Record<string, unknown>) {
     return fail(rows.length && !usable.length ? 'Too many wrong tries. Ask for a new code.' : 'That code is not right, or it has expired. Check the latest email, or ask for a new code.')
   }
   await env.DB.prepare('DELETE FROM portal_codes WHERE kind = ? AND email = ?').bind(kind, email).run()
+  const r = await finishSignIn(env, req, kind, email, 'an emailed code')
+  return 'error' in r ? fail(r.error, r.status) : json({ ok: true, kind }, 200, { 'set-cookie': r.cookie })
+}
+
+const NO_CLIENT_ACCESS = 'This address doesn’t have access to the client portal. Ask your contact at Avenyra to invite you.'
+
+/**
+ * The end of every sign-in method, once the email address is proven: applicants get an account
+ * (linked to their contact record) on first sign-in; clients must already have an active one.
+ */
+async function finishSignIn(env: Env, req: Request, kind: Kind, email: string, method: string, name = ''): Promise<{ error: string; status: number } | { cookie: string; account: Account }> {
   if (kind === 'applicant') {
-    await env.DB.prepare(`INSERT INTO portal_accounts (kind, email, contact_id, name) VALUES ('applicant', ?, (SELECT id FROM contacts WHERE email = ?), (SELECT name FROM contacts WHERE email = ?))
-      ON CONFLICT(kind, email) DO UPDATE SET contact_id = COALESCE(portal_accounts.contact_id, excluded.contact_id), name = COALESCE(portal_accounts.name, excluded.name)`).bind(email, email, email).run()
+    await env.DB.prepare(`INSERT INTO portal_accounts (kind, email, contact_id, name) VALUES ('applicant', ?, (SELECT id FROM contacts WHERE email = ?), COALESCE((SELECT name FROM contacts WHERE email = ?), NULLIF(?, '')))
+      ON CONFLICT(kind, email) DO UPDATE SET contact_id = COALESCE(portal_accounts.contact_id, excluded.contact_id), name = COALESCE(portal_accounts.name, excluded.name)`).bind(email, email, email, name).run()
   }
   const a = await env.DB.prepare(`SELECT * FROM portal_accounts WHERE kind = ? AND email = ? AND status = 'active'`).bind(kind, email).first<Account>()
-  if (!a) return fail('This address doesn’t have access to the client portal. Ask your contact at Avenyra to invite you.', 403)
+  if (!a) return { error: NO_CLIENT_ACCESS, status: 403 }
   const cookie = await startSession(env, a, req)
-  await logActivity(env, who(a), 'login', kind === 'client' ? 'company' : 'contact', kind === 'client' ? a.company_id : a.contact_id, `Signed in to the ${kind === 'client' ? 'client portal' : 'applicant account'}`, { source: 'website' })
-  return json({ ok: true, kind }, 200, { 'set-cookie': cookie })
+  await logActivity(env, who(a), 'login', kind === 'client' ? 'company' : 'contact', kind === 'client' ? a.company_id : a.contact_id,
+    `Signed in to the ${kind === 'client' ? 'client portal' : 'applicant account'} with ${method}`, { source: 'website' })
+  return { cookie, account: a }
+}
+
+/** The one-click link from the code email: single use, same lifetime as the code. */
+async function verifyLink(req: Request, env: Env, b: Record<string, unknown>) {
+  const token = clean(b.token, 80)
+  if (!/^[a-f0-9]{64}$/.test(token)) return fail('This sign-in link is not complete. Please ask for a new one.')
+  if (await overLimit(env, `plink-ip:${clientIp(req)}`, 30, 3600)) return fail('Too many tries from this connection. Please try again later.', 429)
+  const hash = await sha256(token)
+  const row = await env.DB.prepare('SELECT kind, email FROM portal_links WHERE token_hash = ? AND used_at IS NULL AND expires_at > ?').bind(hash, nowIso()).first<{ kind: Kind; email: string }>()
+  if (!row) return fail('This sign-in link has expired or was already used. Please ask for a new one.')
+  await env.DB.batch([
+    env.DB.prepare('UPDATE portal_links SET used_at = ? WHERE token_hash = ?').bind(nowIso(), hash),
+    // The code sent with it is spent too.
+    env.DB.prepare('DELETE FROM portal_codes WHERE kind = ? AND email = ?').bind(row.kind, row.email),
+  ])
+  const r = await finishSignIn(env, req, row.kind, row.email, 'an emailed link')
+  return 'error' in r ? fail(r.error, r.status) : json({ ok: true, kind: row.kind }, 200, { 'set-cookie': r.cookie })
+}
+
+/** Applicants who set a password can use it instead of a code. Same answer for unknown addresses. */
+async function passwordSignIn(req: Request, env: Env, b: Record<string, unknown>) {
+  const email = clean(b.email, 254).toLowerCase()
+  const password = typeof b.password === 'string' ? b.password : ''
+  if (!isEmail(email) || !password) return fail('Enter your email address and password.')
+  if (await overLimit(env, `ppw-ip:${clientIp(req)}`, 30, 3600)) return fail('Too many tries from this connection. Please try again later.', 429)
+  if (await overLimit(env, `ppw:${email}`, 8, 900)) return fail('Too many tries for this address. Sign in with an emailed code instead, or try again in 15 minutes.', 429)
+  const a = await env.DB.prepare(`SELECT * FROM portal_accounts WHERE kind = 'applicant' AND email = ? AND status = 'active'`).bind(email).first<Account>()
+  // verifyPassword does the same work without a password, so timing doesn't reveal accounts.
+  const ok = await verifyPassword((a?.password_hash ? a : null) as unknown as User | null, password)
+  if (!ok || !a) return fail('The email or password is not correct. You can also sign in with an emailed code.', 401)
+  const r = await finishSignIn(env, req, 'applicant', email, 'a password')
+  return 'error' in r ? fail(r.error, r.status) : json({ ok: true, kind: 'applicant' }, 200, { 'set-cookie': r.cookie })
+}
+
+// ---------------- Google and LinkedIn ----------------
+// Standard OAuth 2.0 / OpenID Connect code flow. A random state, kept in a short-lived HttpOnly
+// cookie with the portal and where to return, protects the round trip. Only an email address the
+// provider marks as verified is accepted; nothing else from the provider is stored.
+
+type Provider = 'google' | 'linkedin'
+const PROVIDERS: Record<Provider, { label: string; auth: string; token: string; userinfo: string; scope: string; id: (e: Env) => string | undefined; secret: (e: Env) => string | undefined }> = {
+  google: {
+    label: 'Google', auth: 'https://accounts.google.com/o/oauth2/v2/auth', token: 'https://oauth2.googleapis.com/token',
+    userinfo: 'https://openidconnect.googleapis.com/v1/userinfo', scope: 'openid email profile',
+    id: (e) => e.GOOGLE_CLIENT_ID, secret: (e) => e.GOOGLE_CLIENT_SECRET,
+  },
+  linkedin: {
+    label: 'LinkedIn', auth: 'https://www.linkedin.com/oauth/v2/authorization', token: 'https://www.linkedin.com/oauth/v2/accessToken',
+    userinfo: 'https://api.linkedin.com/v2/userinfo', scope: 'openid profile email',
+    id: (e) => e.LINKEDIN_CLIENT_ID, secret: (e) => e.LINKEDIN_CLIENT_SECRET,
+  },
+}
+const OAUTH_COOKIE = 'avg_oauth'
+const providerOn = (env: Env, p: Provider) => !!(PROVIDERS[p].id(env) && PROVIDERS[p].secret(env))
+const callbackUrl = (env: Env, p: Provider) => `${crm(env)}/api/p/oauth/${p}/callback`
+const portalPage = (env: Env, kind: Kind) => `${crm(env)}/${kind === 'client' ? 'client' : 'account'}`
+
+/** Which sign-in methods the pages should offer. */
+export const signInMethods = (env: Env) => ({ google: providerOn(env, 'google'), linkedin: providerOn(env, 'linkedin') })
+
+async function oauthStart(req: Request, env: Env, p: Provider, url: URL) {
+  const kind: Kind = url.searchParams.get('kind') === 'client' ? 'client' : 'applicant'
+  if (!providerOn(env, p)) return Response.redirect(`${portalPage(env, kind)}#signin-error=${encodeURIComponent(`Signing in with ${PROVIDERS[p].label} is not set up.`)}`, 302)
+  if (await overLimit(env, `poauth-ip:${clientIp(req)}`, 30, 3600)) return Response.redirect(`${portalPage(env, kind)}#signin-error=${encodeURIComponent('Too many tries from this connection. Please try again later.')}`, 302)
+  // Where to land afterwards: a tab or #apply=<slug>, nothing else.
+  const back = (url.searchParams.get('back') ?? '').replace(/[^\w=-]/g, '').slice(0, 100)
+  const state = randomHex(16)
+  const q = new URLSearchParams({ response_type: 'code', client_id: PROVIDERS[p].id(env)!, redirect_uri: callbackUrl(env, p), scope: PROVIDERS[p].scope, state })
+  if (p === 'google') q.set('prompt', 'select_account')
+  return new Response(null, {
+    status: 302,
+    headers: {
+      location: `${PROVIDERS[p].auth}?${q}`,
+      'set-cookie': `${OAUTH_COOKIE}=${state}.${kind}.${p}.${back}; Path=/api/p/oauth; HttpOnly; Secure; SameSite=Lax; Max-Age=600`,
+      'cache-control': 'no-store',
+    },
+  })
+}
+
+async function oauthCallback(req: Request, env: Env, p: Provider, url: URL) {
+  const raw = (req.headers.get('cookie') ?? '').split(/;\s*/).find((c) => c.startsWith(`${OAUTH_COOKIE}=`))?.slice(OAUTH_COOKIE.length + 1) ?? ''
+  const [state, kindRaw, provider, back = ''] = raw.split('.')
+  const kind: Kind = kindRaw === 'client' ? 'client' : 'applicant'
+  const clear = `${OAUTH_COOKIE}=; Path=/api/p/oauth; HttpOnly; Secure; SameSite=Lax; Max-Age=0`
+  const bounce = (msg: string) => new Response(null, { status: 302, headers: { location: `${portalPage(env, kind)}#signin-error=${encodeURIComponent(msg)}`, 'set-cookie': clear, 'cache-control': 'no-store' } })
+  if (url.searchParams.get('error')) return bounce(`Signing in with ${PROVIDERS[p].label} was cancelled.`)
+  const code = url.searchParams.get('code') ?? ''
+  if (!state || provider !== p || url.searchParams.get('state') !== state || !code || !providerOn(env, p)) return bounce('That sign-in took too long or was interrupted. Please try again.')
+  try {
+    const tok = await fetch(PROVIDERS[p].token, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' },
+      body: new URLSearchParams({ grant_type: 'authorization_code', code, redirect_uri: callbackUrl(env, p), client_id: PROVIDERS[p].id(env)!, client_secret: PROVIDERS[p].secret(env)! }),
+    }).then((r) => r.json() as Promise<{ access_token?: string }>)
+    if (!tok.access_token) return bounce(`${PROVIDERS[p].label} did not confirm the sign-in. Please try again.`)
+    const me = await fetch(PROVIDERS[p].userinfo, { headers: { authorization: `Bearer ${tok.access_token}` } })
+      .then((r) => r.json() as Promise<{ email?: string; email_verified?: boolean | string; name?: string }>)
+    const email = clean(me.email, 254).toLowerCase()
+    if (!isEmail(email) || !(me.email_verified === true || me.email_verified === 'true')) return bounce(`Your ${PROVIDERS[p].label} account has no verified email address. Please sign in with an emailed code instead.`)
+    const r = await finishSignIn(env, req, kind, email, PROVIDERS[p].label, clean(me.name, 120))
+    if ('error' in r) return bounce(r.error)
+    const headers = new Headers({ location: `${portalPage(env, kind)}${back ? `#${back}` : ''}`, 'cache-control': 'no-store' })
+    headers.append('set-cookie', r.cookie)
+    headers.append('set-cookie', clear)
+    return new Response(null, { status: 302, headers })
+  } catch (err) {
+    console.error('oauth', p, err)
+    return bounce(`We couldn't reach ${PROVIDERS[p].label}. Please try again, or sign in with an emailed code.`)
+  }
 }
 
 // ---------------- the public routes ----------------
@@ -142,6 +273,11 @@ export async function portalRoute(req: Request, env: Env, url: URL, ctx: Executi
 
   if (path === '/api/p/code' && req.method === 'POST') return sendCode(req, env, await body())
   if (path === '/api/p/verify' && req.method === 'POST') return verifyCode(req, env, await body())
+  if (path === '/api/p/link' && req.method === 'POST') return verifyLink(req, env, await body())
+  if (path === '/api/p/password' && req.method === 'POST') return passwordSignIn(req, env, await body())
+  if (path === '/api/p/methods' && get) return json({ ok: true, ...signInMethods(env) })
+  const oauth = path.match(/^\/api\/p\/oauth\/(google|linkedin)\/(start|callback)$/)
+  if (oauth && get) return oauth[2] === 'start' ? oauthStart(req, env, oauth[1] as Provider, url) : oauthCallback(req, env, oauth[1] as Provider, url)
   if (path === '/api/p/signout' && req.method === 'POST') {
     const token = cookieValue(req)
     if (/^[a-f0-9]{64}$/.test(token)) await env.DB.prepare('DELETE FROM portal_sessions WHERE token_hash = ?').bind(await sha256(token)).run()
@@ -220,6 +356,7 @@ async function applicantData(env: Env, s: Settings, a: Account) {
     applications,
     applied: applications.filter((x) => x.job?.slug && !['withdrawn'].includes(x.step.key)).map((x) => x.job!.slug),
     alerts: { on: false, fields: [], words: '', ...(prefs.alerts ?? {}) }, fields,
+    password: { set: !!a.password_hash, at: a.password_set_at },
     privacy: { pool: !!cand?.pool_consent, keepUntil: cand?.keep_until ?? null, eraseRequested: !!cand?.erase_requested_at, poolMonths: s.recruitment.poolMonths },
     cvMaxMb: Math.floor(fileLimit(env, s.intake.cvMaxMb * 1024 * 1024) / 1048576),
   }
@@ -317,6 +454,27 @@ async function applicantRoute(req: Request, env: Env, path: string, a: Account, 
     return json({ ok: true, ...(await applicantData(env, s, a)) })
   }
 
+  // An optional password, as another way in. Signing in with a code still works either way.
+  if (sub === '/password' && (req.method === 'POST' || req.method === 'DELETE')) {
+    if (req.method === 'DELETE') {
+      await env.DB.prepare('UPDATE portal_accounts SET password_hash = NULL, password_salt = NULL, password_iterations = NULL, password_set_at = NULL WHERE id = ?').bind(a.id).run()
+      a.password_hash = null; a.password_set_at = null
+      await logActivity(env, me, 'updated', 'contact', a.contact_id, 'The applicant removed their account password', { source: 'website' })
+      return json({ ok: true, ...(await applicantData(env, s, a)) })
+    }
+    const b = await body()
+    const password = typeof b.password === 'string' ? b.password : ''
+    const problem = passwordProblem(password, a.email)
+    if (problem) return fail(problem)
+    const h = await hashPassword(password)
+    const at = nowIso()
+    await env.DB.prepare('UPDATE portal_accounts SET password_hash = ?, password_salt = ?, password_iterations = ?, password_set_at = ? WHERE id = ?')
+      .bind(h.hash, h.salt, h.iterations, at, a.id).run()
+    a.password_hash = h.hash; a.password_set_at = at
+    await logActivity(env, me, 'updated', 'contact', a.contact_id, 'The applicant set a password for their account', { source: 'website' })
+    return json({ ok: true, ...(await applicantData(env, s, a)) })
+  }
+
   if (sub === '/privacy' && req.method === 'POST') {
     const b = await body()
     const cid = await ensureContact(env, a)
@@ -385,6 +543,7 @@ export async function jobAlerts(env: Env) {
 export const prunePortal = (env: Env) => env.DB.batch([
   env.DB.prepare('DELETE FROM portal_sessions WHERE expires_at < ?').bind(nowIso()),
   env.DB.prepare('DELETE FROM portal_codes WHERE expires_at < ?').bind(nowIso()),
+  env.DB.prepare('DELETE FROM portal_links WHERE expires_at < ?').bind(nowIso()),
 ])
 
 // ---------------- client employers ----------------

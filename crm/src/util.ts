@@ -19,6 +19,12 @@ export interface Env {
   TURNSTILE_SECRET?: string
   /** Optional: Anthropic API key for the vacancy assistant (a key saved in Settings → Recruitment wins). */
   ANTHROPIC_API_KEY?: string
+  /** Optional: "Continue with Google" on the applicant account and client portal (an OAuth web client; see crm/README.md). */
+  GOOGLE_CLIENT_ID?: string
+  GOOGLE_CLIENT_SECRET?: string
+  /** Optional: "Continue with LinkedIn" (a LinkedIn app with "Sign In with LinkedIn using OpenID Connect"). */
+  LINKEDIN_CLIENT_ID?: string
+  LINKEDIN_CLIENT_SECRET?: string
 }
 
 export const STATUSES = ['new', 'contacted', 'in_progress', 'won', 'lost', 'closed'] as const
