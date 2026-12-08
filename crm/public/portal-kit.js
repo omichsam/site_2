@@ -146,8 +146,57 @@ export function signInPage(kind, onDone) {
   return shell
 }
 
-/** Sends someone to the right portal after signing in from either page. */
-export const afterSignIn = (pageKind, start) => (kind) => { if (kind === pageKind) start(); else location.assign(AUDIENCE[kind].page) }
+const go = (kind, pageKind, start) => { if (kind === pageKind) start(); else location.assign(AUDIENCE[kind].page + (kind === 'applicant' ? location.hash : '')) }
+
+/**
+ * After signing in from either page: someone with both a job seeker and an employer profile
+ * (when an admin allows it) chooses which to open; everyone else goes straight to theirs.
+ */
+export const afterSignIn = (pageKind, start) => async (kind) => {
+  const me = await api('/me').catch(() => null)
+  if (!me?.dual || !me.other || me.other.paused) return go(kind, pageKind, start)
+  const app = document.getElementById('app')
+  const option = (k, text) => h('button', { type: 'button', class: `choice${k === kind ? ' last' : ''}`, onclick: async (e) => {
+    const btn = e.currentTarget
+    btn.disabled = true
+    try {
+      if (k !== me.kind) { await api('/switch', { method: 'POST', body: { kind: k } }); location.assign(AUDIENCE[k].page + (k === 'applicant' ? location.hash : '')); return }
+      go(k, pageKind, start)
+    } catch (x) { btn.disabled = false; flash(x.message, true) }
+  } }, h('span', { class: 'choice-ic' }, svg(k === 'applicant' ? ICON.seeker : ICON.employer, 22)),
+    h('span', { class: 'choice-t' }, h('b', { text: AUDIENCE[k].label }), h('span', { text })), svg(ICON.back, 16))
+  const employerText = (me.kind === 'client' ? false : me.other.pending) ? 'Waiting for our approval' : 'Your vacancies and candidates'
+  const card = h('section', { class: 'card signin' },
+    h('div', { class: 'signin-head' }, h('h1', { text: 'Choose a profile' }),
+      h('p', { class: 'muted signin-sub' }, 'You have two profiles on ', h('b', { text: me.email }), '. You can switch at any time from the top of the page.')),
+    h('div', { class: 'choices' }, option('applicant', 'Your applications, CV and job alerts'), option('client', employerText)))
+  app.replaceChildren(authShell({ eyebrow: 'Welcome back', headline: me.name ? `Hello, ${me.name.split(/\s+/)[0]}.` : 'Welcome back.', lead: 'Where would you like to go?', points: [] }, card, { back: false }))
+}
+
+let meCache = null
+/**
+ * "Switch to Employer" / "Add an employer profile": shown when an admin allows one sign-in to hold
+ * both profiles. Empty otherwise. Fills itself in once the server answers.
+ */
+export function profileSwitch(className = 'quiet small') {
+  const box = h('span', { class: 'profile-switch' })
+  ;(meCache ??= api('/me').catch(() => null)).then((me) => {
+    if (!me?.dual || !me.kind) return
+    const k = me.kind === 'client' ? 'applicant' : 'client'
+    const has = me.other && !me.other.paused
+    if (me.other?.paused) return
+    const btn = h('button', { class: className, type: 'button' }, svg(k === 'applicant' ? ICON.seeker : ICON.employer, 16), has ? `Switch to ${AUDIENCE[k].label.toLowerCase()}` : k === 'client' ? 'Also hiring? Add an employer profile' : 'Add a job seeker profile')
+    btn.addEventListener('click', async () => {
+      if (!has && !confirm(k === 'client'
+        ? `Add an employer profile to ${me.email}? You'll tell us about your company, and we confirm new employers by hand.`
+        : `Add a job seeker profile to ${me.email}? You can then apply for jobs with the same sign-in.`)) return
+      const r = await busy(btn, () => api('/switch', { method: 'POST', body: { kind: k, create: !has } }))
+      if (r) location.assign(AUDIENCE[k].page)
+    })
+    box.replaceChildren(btn)
+  })
+  return box
+}
 
 export function signInCard(startKind, onKind, onDone) {
   let kind = startKind
@@ -370,7 +419,7 @@ export async function signOut() {
 export function topBar(brand, who) {
   return h('header', { class: 'topbar' },
     h('span', { class: 'brand' }, h('img', { class: 'brand-mark', src: '/brand/avenyra-mark.png', alt: '', width: 26, height: 28 }), brand),
-    who ? h('span', { class: 'who' }, h('span', { class: 'fine', text: who }), h('button', { class: 'quiet small', type: 'button', text: 'Sign out', onclick: signOut })) : null)
+    who ? h('span', { class: 'who' }, profileSwitch(), h('span', { class: 'fine', text: who }), h('button', { class: 'quiet small', type: 'button', text: 'Sign out', onclick: signOut })) : null)
 }
 
 /** Tabs that keep their place in the address (#tab). */

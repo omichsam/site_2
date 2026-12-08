@@ -45,7 +45,7 @@ function draw() {
   const pick = (k) => { tab = k; draw() }
   app.replaceChildren(
     topBar(`${data.company} careers`, data.email),
-    data.demo ? h('div', { class: 'demo-banner', role: 'note' }, h('b', { text: 'Demo account. ' }), 'Look around freely: nothing you do here is saved, and the data is made up.') : null,
+    data.demo ? h('div', { class: 'demo-banner', role: 'note' }, h('b', { text: 'Demo account. ' }), 'Look around freely: nothing you do here is saved, and the data is made up.') : '',
     h('div', { class: 'hello' }, h('h1', { text: data.profile.name ? `Hello, ${data.profile.name.split(/\s+/)[0]}` : 'Welcome' }),
       h('p', { class: 'muted', text: todo ? `You have ${todo} thing${todo === 1 ? '' : 's'} to do on your applications.` : 'Here you can follow your applications and apply for open vacancies.' })),
     tabs([['applications', 'My applications', todo || null], ['vacancies', 'Vacancies', open || null], ['profile', 'Profile & CV'], ['alerts', 'Job alerts'], ['privacy', 'Privacy']], tab, pick),

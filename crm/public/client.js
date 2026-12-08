@@ -2,7 +2,7 @@
 // vacancies, see the candidates shared with them, give feedback and ask for a vacancy.
 // New employers sign up here too: they send their company details, then wait for the team to
 // link their account to a company (until then they see only the sign-up steps).
-import { afterSignIn, api, authShell, busy, flash, h, ICON, passwordCard, signInPage, signOut, svg, tabs, topBar, when } from './portal-kit.js'
+import { afterSignIn, api, authShell, busy, flash, h, ICON, passwordCard, profileSwitch, signInPage, signOut, svg, tabs, topBar, when } from './portal-kit.js'
 
 const app = document.getElementById('app')
 let data = null
@@ -33,7 +33,7 @@ function draw() {
   const pick = (k) => { tab = k; draw() }
   app.replaceChildren(
     topBar(`${data.agency} · ${data.company.name}`, data.me.email),
-    data.demo ? h('div', { class: 'demo-banner', role: 'note' }, h('b', { text: 'Demo account. ' }), 'Look around freely: nothing you do here is saved, and the data is made up.') : null,
+    data.demo ? h('div', { class: 'demo-banner', role: 'note' }, h('b', { text: 'Demo account. ' }), 'Look around freely: nothing you do here is saved, and the data is made up.') : '',
     h('div', { class: 'hello' }, h('h1', { text: data.company.name }),
       h('p', { class: 'muted', text: waiting ? `${waiting} candidate${waiting === 1 ? ' is' : 's are'} waiting for your feedback.` : 'Your vacancies and the candidates we have shared with you.' })),
     h('div', { class: 'tiles' },
@@ -123,7 +123,7 @@ function drawPending() {
   const stepper = h('ol', { class: 'stepper' },
     ...[['Email confirmed', 'done'], ['Company details', review ? 'done' : 'now'], ['Our approval', review ? 'now' : '']].map(([t, st], i) =>
       h('li', { class: st || null, 'aria-current': st === 'now' ? 'step' : null }, h('span', { class: 'dot' }, st === 'done' ? svg(ICON.check, 13) : String(i + 1)), h('span', { text: t }))))
-  const card = h('section', { class: 'card signin' }, stepper, ...(review ? reviewView() : detailsForm()))
+  const card = h('section', { class: 'card signin' }, stepper, ...(review ? reviewView() : detailsForm()), profileSwitch('quiet wide'))
   app.replaceChildren(authShell(PENDING_SIDE, card, { back: false }))
 }
 

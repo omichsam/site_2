@@ -30,7 +30,7 @@ import { sendMail } from './mail'
 import { notify } from './notify'
 import { can, denied } from './permissions'
 import { nextRef, slugify } from './recruitment'
-import { settings, type Settings } from './settings'
+import { save as saveSettings, settings, type Settings } from './settings'
 import { type Env, clean, clientIp, fail, isEmail, json, nowIso, overLimit, randomHex } from './util'
 
 type Kind = 'applicant' | 'client'
@@ -352,10 +352,16 @@ export async function portalRoute(req: Request, env: Env, url: URL, ctx: Executi
   }
   const a = await currentAccount(env, req)
   // Who is signed in (kind null: nobody). Asked by the pages before anything else, so it never fails.
-  if (path === '/api/p/me' && get) return json(a ? { ok: true, kind: a.kind, email: a.email, name: a.name } : { ok: true, kind: null })
+  if (path === '/api/p/me' && get) {
+    if (!a) return json({ ok: true, kind: null })
+    const dual = !a.demo && (await settings(env)).portalAccess.dualProfiles
+    const o = dual ? await otherProfile(env, a) : null
+    return json({ ok: true, kind: a.kind, email: a.email, name: a.name, dual, other: o ? { kind: o.kind, pending: o.kind === 'client' && !o.company_id, paused: o.status !== 'active' } : null })
+  }
   if (!a) return fail('Please sign in.', 401, { 'set-cookie': clearCookie() })
   // Demo accounts look at things but never change anything.
   if (a.demo) return demoRoute(req, env, path, a)
+  if (path === '/api/p/switch' && req.method === 'POST') return switchProfile(req, env, a, await body())
   if (a.kind === 'applicant' && path.startsWith('/api/p/applicant')) return applicantRoute(req, env, path, a, ctx, submit, body)
   if (a.kind === 'client' && path.startsWith('/api/p/client')) return clientRoute(req, env, path, a, body)
   return fail('Not found', 404)
@@ -397,6 +403,35 @@ async function usernameChange(env: Env, a: Account, body: () => Promise<Record<s
   await env.DB.prepare('UPDATE portal_accounts SET username = ? WHERE id = ?').bind(username, a.id).run()
   a.username = username
   return null
+}
+
+// ---------------- two profiles on one email ----------------
+// When an admin allows it (Settings → Demo accounts → "Job seeker and employer on one sign-in"),
+// someone signed in can open, or create, the other profile on the same email address. The address
+// is already proven by the current session, so no second sign-in is needed; a new employer profile
+// still starts pending and waits for the team's approval.
+
+const otherProfile = (env: Env, a: Account) =>
+  env.DB.prepare('SELECT * FROM portal_accounts WHERE email = ? AND kind <> ? AND demo = 0').bind(a.email, a.kind).first<Account>()
+
+async function switchProfile(req: Request, env: Env, a: Account, b: Record<string, unknown>) {
+  if (!(await settings(env)).portalAccess.dualProfiles) return fail('Switching between a job seeker and an employer profile is not available.', 403)
+  const kind: Kind = b.kind === 'client' ? 'client' : 'applicant'
+  if (kind === a.kind) return json({ ok: true, kind })
+  const other = await otherProfile(env, a)
+  if (!other && b.create !== true) return fail('You have no profile of that kind yet.', 404)
+  const r = await finishSignIn(env, req, kind, a.email, other ? 'a switch from their other profile' : 'a new profile added to their sign-in', a.name ?? '')
+  if ('error' in r) return fail(r.error, r.status)
+  // Copy the sign-in details over to a new profile, so the same username and password work for both.
+  if (!other) {
+    const taken = a.username ? await env.DB.prepare('SELECT 1 FROM portal_accounts WHERE kind = ? AND username = ? AND id <> ?').bind(kind, a.username, r.account.id).first() : null
+    await env.DB.prepare(`UPDATE portal_accounts SET username = COALESCE(username, ?), password_hash = COALESCE(password_hash, ?), password_salt = COALESCE(password_salt, ?),
+      password_iterations = COALESCE(password_iterations, ?), password_set_at = COALESCE(password_set_at, ?) WHERE id = ?`)
+      .bind(taken ? null : a.username, a.password_hash, a.password_salt, a.password_iterations, a.password_set_at, r.account.id).run()
+  }
+  const token = cookieValue(req)
+  if (token) await env.DB.prepare('DELETE FROM portal_sessions WHERE token_hash = ?').bind(await sha256(token)).run()
+  return json({ ok: true, kind, created: !other }, 200, { 'set-cookie': r.cookie })
 }
 
 // ---------------- applicants ----------------
@@ -1017,7 +1052,15 @@ function demoClient(s: Settings, a: Account) {
 export async function demoStaffRoute(req: Request, env: Env, path: string, me: User): Promise<Response> {
   if (me.role !== 'admin') return denied('demo accounts')
   const list = async () => (await env.DB.prepare(`SELECT id, kind, email, username, status, password_set_at, last_seen_at FROM portal_accounts WHERE demo = 1 ORDER BY kind`).all()).results
-  if (path === '/api/demo' && req.method === 'GET') return json({ ok: true, accounts: await list(), portal: crm(env) })
+  const both = async () => (await env.DB.prepare(`SELECT COUNT(*) AS n FROM (SELECT email FROM portal_accounts WHERE demo = 0 GROUP BY email HAVING COUNT(DISTINCT kind) = 2)`).first<{ n: number }>())?.n ?? 0
+  if (path === '/api/demo' && req.method === 'GET') return json({ ok: true, accounts: await list(), portal: crm(env), dualProfiles: (await settings(env)).portalAccess.dualProfiles, both: await both() })
+  if (path === '/api/demo/access' && req.method === 'POST') {
+    const b = (await req.json().catch(() => ({}))) as Record<string, unknown>
+    const on = b.dualProfiles === true
+    await saveSettings(env, { portalAccess: { dualProfiles: on } }, me.name)
+    await logActivity(env, me.name, 'updated', 'settings', null, `Job seeker and employer on one sign-in: ${on ? 'allowed' : 'not allowed'}`, { category: 'settings' })
+    return json({ ok: true, dualProfiles: on })
+  }
   const m = path.match(/^\/api\/demo\/(applicant|client)$/)
   if (!m || req.method !== 'POST') return fail('Not found', 404)
   const b = (await req.json().catch(() => ({}))) as Record<string, unknown>

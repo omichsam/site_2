@@ -416,6 +416,12 @@ Two extra sign-in pages are served by the portal. The website home page links to
 - Google and LinkedIn accept only an email address the provider has verified. Their buttons appear only once the keys are set (see below).
 - The *Apply* button on the website's Jobs page opens `/account#apply=<role>`. That target is kept through every way of signing in.
 
+**Job seeker and employer on one sign-in** (off by default). An admin allows it under **Settings → Demo accounts and portal access**. Then one email address can hold both profiles:
+- After signing in, someone with both sees **Choose a profile**.
+- At the top of either portal, a button switches to the other profile, or adds it: *Also hiring? Add an employer profile* / *Add a job seeker profile*. A new profile gets the same username and password.
+- The address is already proven by the current session, so switching needs no second sign-in. A new employer profile still waits for approval under Companies.
+- Turned off, each profile signs in on its own as before.
+
 **Demo accounts (for testing on the live site).** Under **Settings → Demo accounts** (admins only) there is one job seeker (`demo.applicant`) and one employer (`demo.employer`). They are **off** until an admin switches them on. Switching one on creates a fresh password, which is shown once; *New password* replaces it, and *Switch off* ends any session. A demo account can't change anything: every save, upload, application, feedback or request is refused before it runs, no email is sent, and nothing is written to the activity log. The employer sees a made-up company with made-up candidates, never a real client's. The job seeker sees sample applications next to the real open vacancies.
 
 **Setting up Google** (free):

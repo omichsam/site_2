@@ -207,3 +207,16 @@ dl.summary dd { margin: 0; color: var(--ink); overflow-wrap: anywhere; }
 @media (prefers-reduced-motion: reduce) { .signin, .spinner { animation: none; } button.wide, .oauth-btn { transition: none; } }
 
 .demo-banner { padding: 10px 14px; border-radius: 12px; background: #FFF4DC; border: 1px solid #F3D9A4; color: #6B4300; font-size: 14px; }
+
+/* Two profiles on one sign-in */
+.choices { display: grid; gap: 10px; }
+button.choice { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 14px; width: 100%; padding: 16px; border: 1px solid var(--line); border-radius: 14px; background: #fff; color: var(--ink); text-align: left; transition: border-color .15s, box-shadow .15s, transform .15s; }
+button.choice:hover { background: #fff; color: var(--ink); border-color: var(--orange); box-shadow: 0 8px 20px -12px rgba(223, 110, 40, .6); transform: translateY(-1px); }
+button.choice > svg { transform: rotate(180deg); color: var(--soft); }
+.choice-ic { width: 44px; height: 44px; display: grid; place-items: center; border-radius: 12px; background: #FDEEE4; color: var(--orange); }
+.choice-t { display: grid; gap: 2px; }
+.choice-t b { font-size: 16px; color: var(--indigo); }
+.choice-t span { font-size: 13.5px; font-weight: 400; color: var(--soft); }
+.profile-switch:empty { display: none; }
+.profile-switch button svg { color: var(--orange); }
+.auth-points:empty { display: none; }

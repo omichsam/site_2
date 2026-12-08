@@ -679,7 +679,7 @@ const inboxHash = (form = state.form) => (form === 'enquiry' ? '#/contact' : for
 // ---------- frame: side menu, top bar, phone tabs ----------
 const PAGE_TITLES = { overview: 'Overview', users: 'Users', user: 'Users', roles: 'Roles and access', account: 'My account', settings: 'Settings', roadmap: 'Coming next', jobs: 'Vacancies', job: 'Vacancies', analytics: 'Analytics', tasks: 'Tasks', talent: 'Candidates', setup: 'Setup guide',
   recruit: 'Recruitment overview', screening: 'Screening and shortlisting', interviews: 'Interviews and assessments', offers: 'Offers and selection', pool: 'Talent pool', candidate: 'Candidates', 'recruit-reports': 'Recruitment analytics', reports: 'Reports and exports',
-  website: 'Website', doc: 'Website', media: 'Images', publishing: 'Publishing', contacts: 'Contacts', contact: 'Contacts', companies: 'Companies', company: 'Companies', demo: 'Demo accounts', activity: 'Activity log' }
+  website: 'Website', doc: 'Website', media: 'Images', publishing: 'Publishing', contacts: 'Contacts', contact: 'Contacts', companies: 'Companies', company: 'Companies', demo: 'Demo accounts and portal access', activity: 'Activity log' }
 const NAV_PARENT = { user: 'users', job: 'jobs', doc: 'website', contact: 'contacts', company: 'companies', candidate: 'talent' }
 
 function closeMenus() { document.querySelectorAll('.menu-pop').forEach((m) => { m.hidden = true }); document.querySelectorAll('[aria-expanded="true"].menu-btn').forEach((b) => b.setAttribute('aria-expanded', 'false')) }
@@ -4319,7 +4319,16 @@ async function renderDemo(shown = null) {
   }
   fill(box, h('div', { class: 'page narrow' },
     h('a', { class: 'back-link', href: '#/settings' }, icon('back'), 'Settings'),
-    pageHead('Demo accounts', 'Test sign-ins for the applicant account and the client portal, on the live site. Only admins see this page.'),
+    pageHead('Demo accounts and portal access', 'Test sign-ins for the applicant account and the client portal, and who can hold both profiles. Only admins see this page.'),
+    h('section', { class: 'panel demo-card' },
+      h('div', { class: 'panel-h' }, h('h3', { text: 'Job seeker and employer on one sign-in' }), h('span', { class: `tag ${d.dualProfiles ? 'tag-ok' : ''}`, text: d.dualProfiles ? 'Allowed' : 'Off' })),
+      h('div', { class: 'pad stack' },
+        h('p', { class: 'fine', text: 'When allowed, one email address can have both a job seeker and an employer profile. After signing in, people with both choose which to open, and they can switch, or add the other profile, from the top of the page. A new employer profile still waits for your approval under Companies.' }),
+        d.both ? h('p', { class: 'fine', text: `${d.both} ${d.both === 1 ? 'person has' : 'people have'} both profiles now.` }) : null,
+        h('div', { class: 'btn-row' }, h('button', { class: `btn btn-small ${d.dualProfiles ? 'btn-quiet' : 'btn-primary'}`, type: 'button', text: d.dualProfiles ? 'Turn off' : 'Allow it', onclick: async () => {
+          try { await call('/api/demo/access', { method: 'POST', body: JSON.stringify({ dualProfiles: !d.dualProfiles }) }); toast(d.dualProfiles ? 'Turned off. Each profile now signs in on its own.' : 'Allowed'); renderDemo() } catch (x) { toast(x.message, true) }
+        } })))),
+    h('h3', { class: 'set-h', text: 'Demo accounts' }),
     h('div', { class: 'card demo-rules' }, h('b', { text: 'What a demo account can do' }),
       h('ul', {}, h('li', { text: 'Look around: the applicant sees sample applications and the real open vacancies; the employer sees a made-up company with made-up candidates, never a real client’s.' }),
         h('li', { text: 'Nothing else: every save, upload, application, feedback or request is refused. No emails are sent and nothing is added to the activity log.' }),
@@ -5632,7 +5641,7 @@ async function renderSettingsHome() {
     h('div', { class: 'set-grid' },
       can('users.manage') ? h('a', { class: 'set-card', href: '#/users' }, h('span', { class: 'set-ic' }, icon('users')), h('span', {}, h('b', { text: 'Users' }), h('span', { class: 'fine', text: 'Invite people and change their access.' })), h('span', { class: 'go', text: '›' })) : null,
       can('roles.manage') ? h('a', { class: 'set-card', href: '#/roles' }, h('span', { class: 'set-ic' }, icon('shield')), h('span', {}, h('b', { text: 'Roles and access' }), h('span', { class: 'fine', text: 'What each role can see and do.' })), h('span', { class: 'go', text: '›' })) : null,
-      state.user?.role === 'admin' ? h('a', { class: 'set-card', href: '#/demo' }, h('span', { class: 'set-ic' }, icon('shield')), h('span', {}, h('b', { text: 'Demo accounts' }), h('span', { class: 'fine', text: 'Test sign-ins for the applicant and employer portals. They can’t change anything.' })), h('span', { class: 'go', text: '›' })) : null,
+      state.user?.role === 'admin' ? h('a', { class: 'set-card', href: '#/demo' }, h('span', { class: 'set-ic' }, icon('shield')), h('span', {}, h('b', { text: 'Demo accounts and portal access' }), h('span', { class: 'fine', text: 'Test sign-ins that can’t change anything, and job seeker + employer on one sign-in.' })), h('span', { class: 'go', text: '›' })) : null,
       h('a', { class: 'set-card', href: '#/account' }, h('span', { class: 'set-ic' }, icon('users')), h('span', {}, h('b', { text: 'My account' }), h('span', { class: 'fine', text: 'Your profile, password and preferences.' })), h('span', { class: 'go', text: '›' }))),
   ))
 }

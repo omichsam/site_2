@@ -78,6 +78,8 @@ export interface Settings {
   api: ApiSettings
   recruitment: Recruitment
   setup: SetupState
+  /** Applicant and client portals: whether one email can hold both a job seeker and an employer profile (admins switch it in Settings → Demo accounts). */
+  portalAccess: { dualProfiles: boolean }
 }
 
 // ---------- recruitment ----------
@@ -327,7 +329,7 @@ export const GENERAL_DEFAULTS: General = { portalName: 'Avenyra Portal', default
 export const INTAKE_DEFAULTS: Intake = { contactOpen: true, cvOpen: true, closedMessage: 'This form is closed for now. Please email us instead.', perHour: 20, extraOrigins: [], cvMaxMb: 5 }
 export const USER_DEFAULTS: UserDefaults = { defaultRole: 'staff', inviteNote: '', selfEdit: true, ownerList: 'everyone' }
 export const API_DEFAULTS: ApiSettings = { enabled: true, perMinute: 60, maxKeyDays: 365, webhookFailures: 20 }
-const MERGED = ['security', 'general', 'intake', 'userDefaults', 'api', 'recruitment', 'setup', 'inbox']
+const MERGED = ['security', 'general', 'intake', 'userDefaults', 'api', 'recruitment', 'setup', 'inbox', 'portalAccess']
 
 /** Sign-in and account rules (Settings → Security). */
 export interface Security {
@@ -397,6 +399,7 @@ export function defaults(env: Env): Settings {
     api: { ...API_DEFAULTS },
     recruitment: structuredClone(RECRUITMENT_DEFAULTS),
     setup: { dismissed: false, done: [] },
+    portalAccess: { dualProfiles: false },
     templates: {
       enquiry: [
         { name: 'Suggest a call', body: 'Dear {first_name},\n\nThank you for contacting {company}. I would be glad to discuss this with you. Are you available for a short call this week? Please let me know a day and time that suits you.\n\nKind regards,\n{my_name}' },
