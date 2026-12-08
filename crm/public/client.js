@@ -1,6 +1,6 @@
 // The client portal: /client. For people at a client company, invited by the team. They follow
 // their company's vacancies, see the candidates shared with them, give feedback and ask for a vacancy.
-import { api, busy, flash, h, signInCard, tabs, topBar, when } from './portal-kit.js'
+import { api, busy, flash, h, signInPage, tabs, topBar, when } from './portal-kit.js'
 
 const app = document.getElementById('app')
 let data = null
@@ -17,12 +17,15 @@ async function start() {
     data = await api('/client'); draw()
   } catch (e) {
     if (e.signedOut) {
-      app.replaceChildren(topBar('Avenyra client portal'), h('div', { id: 'flash' }),
-        signInCard('client', {
-          title: 'Client portal',
-          lead: 'Follow the vacancies we are filling for you, review the candidates we put forward, and tell us what you think.',
-          note: 'Access is by invitation from your Avenyra contact. Sign in with the email address they invited.',
-        }, start))
+      app.replaceChildren(signInPage('client', {
+        eyebrow: 'Client portal',
+        headline: 'Your hiring, in clear view.',
+        lead: 'Follow the vacancies we are filling for you, from shortlist to hire.',
+        points: ['See progress on every vacancy', 'Review the candidates we put forward', 'Give feedback and ask for new roles'],
+        title: 'Sign in',
+        sub: 'Use the email address your Avenyra contact invited.',
+        note: 'Access is by invitation. No invitation yet? Ask your contact at Avenyra.',
+      }, start))
     } else app.replaceChildren(h('section', { class: 'card' }, h('h1', { text: 'Something went wrong' }), h('p', { text: e.message })))
   }
 }

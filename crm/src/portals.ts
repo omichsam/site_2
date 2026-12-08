@@ -275,7 +275,7 @@ export async function portalRoute(req: Request, env: Env, url: URL, ctx: Executi
   if (path === '/api/p/verify' && req.method === 'POST') return verifyCode(req, env, await body())
   if (path === '/api/p/link' && req.method === 'POST') return verifyLink(req, env, await body())
   if (path === '/api/p/password' && req.method === 'POST') return passwordSignIn(req, env, await body())
-  if (path === '/api/p/methods' && get) return json({ ok: true, ...signInMethods(env) })
+  if (path === '/api/p/methods' && get) return json({ ok: true, ...signInMethods(env), site: site(env) })
   const oauth = path.match(/^\/api\/p\/oauth\/(google|linkedin)\/(start|callback)$/)
   if (oauth && get) return oauth[2] === 'start' ? oauthStart(req, env, oauth[1] as Provider, url) : oauthCallback(req, env, oauth[1] as Provider, url)
   if (path === '/api/p/signout' && req.method === 'POST') {

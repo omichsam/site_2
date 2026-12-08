@@ -1,6 +1,6 @@
 // The applicant account: /account. Sign in with an emailed code, then: my applications,
 // open vacancies (apply with the saved profile and CV), profile and CV, job alerts, privacy.
-import { api, busy, flash, h, signInCard, size, tabs, topBar, when } from './portal-kit.js'
+import { api, busy, flash, h, signInPage, size, tabs, topBar, when } from './portal-kit.js'
 
 const app = document.getElementById('app')
 let data = null
@@ -34,12 +34,15 @@ async function start() {
     if (scrollTo) { document.getElementById(`job-${scrollTo}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); scrollTo = '' }
   } catch (e) {
     if (e.signedOut) {
-      app.replaceChildren(topBar('Avenyra careers'), h('div', { id: 'flash' }),
-        signInCard('applicant', {
-          title: 'Your applicant account',
-          lead: 'Follow all your applications in one place, keep your CV ready, apply in a few clicks and get emails about new vacancies.',
-          note: 'New here? Just sign in: your account is made the first time, and any applications you sent from this address appear in it. You can add a password later under Profile & CV.',
-        }, start))
+      app.replaceChildren(signInPage('applicant', {
+        eyebrow: 'Applicant account',
+        headline: 'Your next role, all in one place.',
+        lead: 'One account for every application you send to Avenyra Global.',
+        points: ['Follow each application, step by step', 'Keep your CV ready and apply in a few clicks', 'Get new vacancies that match you by email'],
+        title: 'Sign in or join',
+        sub: 'New here? Just sign in: your account is made the first time.',
+        note: 'Applications you already sent from this address appear in your account. You can add a password later under Profile & CV.',
+      }, start))
     } else app.replaceChildren(h('section', { class: 'card' }, h('h1', { text: 'Something went wrong' }), h('p', { text: e.message })))
   }
 }

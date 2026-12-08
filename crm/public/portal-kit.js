@@ -54,9 +54,10 @@ const LINKEDIN_SVG = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidde
 function providerButton(kind, p, label, svg) {
   const a = h('a', { class: 'oauth-btn', href: '#' })
   a.innerHTML = svg
-  a.append(h('span', { text: `Continue with ${label}` }))
+  a.append(h('span', { text: label }))
   a.addEventListener('click', (e) => {
     e.preventDefault()
+    a.classList.add('going')
     // Come back to the same place, e.g. #apply=<role> from the Jobs page.
     const back = location.hash.slice(1).replace(/^signin(-error)?=.*$/, '')
     location.href = `/api/p/oauth/${p}/start?${new URLSearchParams({ kind, back })}`
@@ -64,12 +65,51 @@ function providerButton(kind, p, label, svg) {
   return a
 }
 
+const svg = (body, size = 20) => {
+  const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+  s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('width', size); s.setAttribute('height', size); s.setAttribute('aria-hidden', 'true')
+  s.innerHTML = body
+  return s
+}
+const ICON = {
+  check: '<path d="M5 12.5l4.2 4.2L19 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>',
+  mail: '<rect x="3" y="5" width="18" height="14" rx="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M4 7.5l8 5.5 8-5.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>',
+  eye: '<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.8"/>',
+  eyeOff: '<path d="M4 4l16 16M10.6 6A9.7 9.7 0 0 1 12 5.5C18 5.5 21.5 12 21.5 12a17 17 0 0 1-3 3.7M6.6 7.3C4 9.1 2.5 12 2.5 12S6 18.5 12 18.5c1.7 0 3.2-.5 4.4-1.2M9.9 9.9a3 3 0 0 0 4.2 4.2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>',
+  back: '<path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>',
+  lock: '<rect x="4.5" y="10.5" width="15" height="10" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5" fill="none" stroke="currentColor" stroke-width="1.8"/>',
+}
+
 /**
- * The sign-in card: Google and LinkedIn (when set up), an emailed code with a one-click link,
- * and for applicants an optional password. kind: applicant | client; onDone runs once signed in.
+ * The whole signed-out screen: a brand panel (what the account is for) beside the sign-in card.
+ * opts: { eyebrow, headline, lead, points[], title, sub, note }
  */
-export function signInCard(kind, { title, lead, note }, onDone) {
+export function signInPage(kind, opts, onDone) {
+  const back = h('a', { class: 'auth-back', href: '/', hidden: true }, svg(ICON.back, 16), 'Back to the website')
+  signInMethods().then((m) => { if (m.site) { back.href = m.site; back.hidden = false } })
+  return h('div', { class: 'auth' },
+    h('aside', { class: 'auth-side' },
+      h('img', { class: 'auth-logo', src: '/brand/avenyra-logo-light.png', alt: 'Avenyra Global', width: 150, height: 50 }),
+      h('div', { class: 'auth-pitch' },
+        h('p', { class: 'auth-eyebrow', text: opts.eyebrow }),
+        h('h2', { text: opts.headline }),
+        h('p', { class: 'auth-lead', text: opts.lead }),
+        h('ul', { class: 'auth-points' }, ...opts.points.map((t) => h('li', {}, h('span', { class: 'tick' }, svg(ICON.check, 14)), t)))),
+      h('p', { class: 'auth-safe' }, svg(ICON.lock, 15), 'Private to you. Sign-in is encrypted and rate-limited.')),
+    h('div', { class: 'auth-main' },
+      h('div', { class: 'auth-inner' },
+        h('div', { id: 'flash', 'aria-live': 'polite' }),
+        signInCard(kind, opts, onDone),
+        back)))
+}
+
+/**
+ * The sign-in card: Google and LinkedIn (when set up), an emailed link and code, and for
+ * applicants an optional password. kind: applicant | client; onDone runs once signed in.
+ */
+export function signInCard(kind, { title, sub, lead, note }, onDone) {
   let email = ''
+  let mode = 'link'
   const card = h('section', { class: 'card signin' })
   const err = h('p', { class: 'msg err', role: 'alert', hidden: true })
   const show = (m) => { err.textContent = m; err.hidden = !m }
@@ -78,69 +118,90 @@ export function signInCard(kind, { title, lead, note }, onDone) {
     quick.replaceChildren(
       m.google ? providerButton(kind, 'google', 'Google', GOOGLE_SVG) : '',
       m.linkedin ? providerButton(kind, 'linkedin', 'LinkedIn', LINKEDIN_SVG) : '')
-    if (m.google || m.linkedin) { quick.append(h('p', { class: 'or' }, h('span', { text: 'or use your email' }))); quick.hidden = false }
+    quick.classList.toggle('one', !(m.google && m.linkedin))
+    if (m.google || m.linkedin) {
+      quick.prepend(h('p', { class: 'oauth-title', text: 'Continue with' }))
+      quick.append(h('p', { class: 'or' }, h('span', { text: 'or with your email' })))
+      quick.hidden = false
+    }
   })
+  // replaceChildren would print null for a missing part.
+  const put = (...kids) => card.replaceChildren(...kids.flat().filter(Boolean))
+  const head = () => [h('h1', { text: title }), sub || lead ? h('p', { class: 'muted signin-sub', text: sub || lead }) : null]
+
+  // Applicants choose between an emailed link and their password.
+  const modes = () => kind !== 'applicant' ? null : h('div', { class: 'seg', role: 'tablist', 'aria-label': 'How to sign in' },
+    ...[['link', 'Email link'], ['password', 'Password']].map(([k, label]) => h('button', {
+      type: 'button', role: 'tab', 'aria-selected': String(mode === k), class: mode === k ? 'on' : null, text: label,
+      onclick: () => { if (mode === k) return; const v = card.querySelector('input[type=email]')?.value.trim(); if (v !== undefined) email = v; mode = k; show(''); k === 'password' ? stepPassword() : stepEmail() },
+    })))
 
   const stepEmail = () => {
-    const input = h('input', { type: 'email', autocomplete: 'email', required: true, value: email, placeholder: 'name@example.com', 'aria-label': 'Email address' })
-    const go = h('button', { class: 'primary', type: 'submit', text: 'Email me a sign-in link' })
-    card.replaceChildren(
-      h('h1', { text: title }), h('p', { class: 'muted', text: lead }),
-      quick,
+    mode = 'link'
+    const input = h('input', { type: 'email', autocomplete: 'email', required: true, value: email, placeholder: 'name@example.com' })
+    const go = h('button', { class: 'primary wide', type: 'submit', text: 'Email me a sign-in link' })
+    put(...head(), quick, modes(),
       h('form', { class: 'stack', onsubmit: async (e) => {
         e.preventDefault(); show('')
         email = input.value.trim()
         if (!email) return
-        go.disabled = true
-        try { await api('/code', { method: 'POST', body: { kind, email } }); stepCode() } catch (x) { show(x.message) } finally { go.disabled = false }
-      } }, h('label', {}, 'Email address', input), err,
-      h('div', { class: 'btns' }, go,
-        kind === 'applicant' ? h('button', { class: 'quiet', type: 'button', text: 'Use my password', onclick: () => { email = input.value.trim(); show(''); stepPassword() } }) : null)),
-      note ? h('p', { class: 'fine', text: note }) : null)
-    input.focus()
+        go.disabled = true; go.textContent = 'Sending…'
+        try { await api('/code', { method: 'POST', body: { kind, email } }); stepCode() } catch (x) { show(x.message) } finally { go.disabled = false; go.textContent = 'Email me a sign-in link' }
+      } }, h('label', {}, 'Email address', input), err, go),
+      note ? h('p', { class: 'fine signin-note', text: note }) : null)
+    if (!quick.hidden || email) input.focus({ preventScroll: true })
   }
 
   const stepPassword = () => {
-    const mail = h('input', { type: 'email', autocomplete: 'username', required: true, value: email, 'aria-label': 'Email address' })
-    const pw = h('input', { type: 'password', autocomplete: 'current-password', required: true, 'aria-label': 'Password' })
-    const go = h('button', { class: 'primary', type: 'submit', text: 'Sign in' })
-    card.replaceChildren(
-      h('h1', { text: title }),
-      h('p', { class: 'muted', text: 'Sign in with the password you set under Profile.' }),
-      quick,
+    mode = 'password'
+    const mail = h('input', { type: 'email', autocomplete: 'username', required: true, value: email, placeholder: 'name@example.com' })
+    const pw = h('input', { type: 'password', autocomplete: 'current-password', required: true })
+    const eye = h('button', { type: 'button', class: 'peek', 'aria-label': 'Show password', 'aria-pressed': 'false' }, svg(ICON.eye, 18))
+    eye.addEventListener('click', () => {
+      const on = pw.type === 'password'
+      pw.type = on ? 'text' : 'password'
+      eye.setAttribute('aria-pressed', String(on)); eye.setAttribute('aria-label', on ? 'Hide password' : 'Show password')
+      eye.replaceChildren(svg(on ? ICON.eyeOff : ICON.eye, 18)); pw.focus()
+    })
+    const go = h('button', { class: 'primary wide', type: 'submit', text: 'Sign in' })
+    put(...head(), quick, modes(),
       h('form', { class: 'stack', onsubmit: async (e) => {
         e.preventDefault(); show('')
         email = mail.value.trim()
-        go.disabled = true
-        try { await api('/password', { method: 'POST', body: { email, password: pw.value } }); onDone() } catch (x) { show(x.message); go.disabled = false }
-      } }, h('label', {}, 'Email address', mail), h('label', {}, 'Password', pw), err,
-      h('div', { class: 'btns' }, go, h('button', { class: 'quiet', type: 'button', text: 'Email me a link instead', onclick: () => { email = mail.value.trim(); show(''); stepEmail() } }))),
-      h('p', { class: 'fine', text: 'No password yet? Sign in with an emailed link, then add one under Profile & CV.' }))
-    ;(email ? pw : mail).focus()
+        go.disabled = true; go.textContent = 'Signing in…'
+        try { await api('/password', { method: 'POST', body: { email, password: pw.value } }); onDone() } catch (x) { show(x.message); go.disabled = false; go.textContent = 'Sign in' }
+      } }, h('label', {}, 'Email address', mail), h('label', {}, 'Password', h('span', { class: 'pw' }, pw, eye)), err, go),
+      h('p', { class: 'fine signin-note' }, 'No password yet? ', h('button', { class: 'link', type: 'button', text: 'Get an email link', onclick: () => { email = mail.value.trim(); show(''); stepEmail() } }), ', then add one under Profile & CV.'))
+    ;(email ? pw : mail).focus({ preventScroll: true })
   }
 
   const stepCode = () => {
-    const input = h('input', { type: 'text', inputmode: 'numeric', autocomplete: 'one-time-code', maxlength: 6, pattern: '[0-9]{6}', required: true, class: 'code-input', 'aria-label': '6-digit code' })
-    const go = h('button', { class: 'primary', type: 'submit', text: 'Sign in' })
-    card.replaceChildren(
+    const input = h('input', { type: 'text', inputmode: 'numeric', autocomplete: 'one-time-code', maxlength: 6, pattern: '[0-9]{6}', required: true, class: 'code-input', placeholder: '••••••', 'aria-label': '6-digit code' })
+    const go = h('button', { class: 'primary wide', type: 'submit', text: 'Sign in' })
+    // A full code signs in straight away.
+    input.addEventListener('input', () => { input.value = input.value.replace(/\D/g, '').slice(0, 6); if (input.value.length === 6) go.click() })
+    put(
+      h('div', { class: 'mail-icon' }, svg(ICON.mail, 28)),
       h('h1', { text: 'Check your email' }),
-      h('p', { class: 'muted' }, kind === 'client' ? 'If ' : 'We sent a sign-in link and a 6-digit code to ', h('b', { text: email }), kind === 'client' ? ' has access to the client portal, we have sent it a sign-in link and a 6-digit code.' : '.',
-        ' Click the link in the email, or enter the code here. Both work for 10 minutes.'),
+      h('p', { class: 'muted signin-sub' }, kind === 'client' ? 'If ' : 'We sent a sign-in link to ', h('b', { text: email }),
+        kind === 'client' ? ' has access to the client portal, we sent it a sign-in link.' : '.', ' Open it on this device, or type the 6-digit code from the same email.'),
       h('form', { class: 'stack', onsubmit: async (e) => {
         e.preventDefault(); show('')
-        go.disabled = true
-        try { await api('/verify', { method: 'POST', body: { kind, email, code: input.value } }); onDone() } catch (x) { show(x.message); go.disabled = false }
-      } }, h('label', {}, 'Code', input), err,
-      h('div', { class: 'btns' }, go, h('button', { class: 'quiet', type: 'button', text: 'Use another address', onclick: stepEmail }),
-        h('button', { class: 'quiet', type: 'button', text: 'Send a new email', onclick: async (e) => { show(''); const ok = await busy(e.target, () => api('/code', { method: 'POST', body: { kind, email } })); if (ok) flash('We sent a new email.') } }))))
-    input.focus()
+        if (go.disabled) return
+        go.disabled = true; go.textContent = 'Signing in…'
+        try { await api('/verify', { method: 'POST', body: { kind, email, code: input.value } }); onDone() } catch (x) { show(x.message); go.disabled = false; go.textContent = 'Sign in' }
+      } }, h('label', { class: 'code-label' }, 'Code', input), err, go),
+      h('p', { class: 'fine signin-note' }, 'The link and code work for 10 minutes. Nothing there? Check spam, ',
+        h('button', { class: 'link', type: 'button', text: 'send a new email', onclick: async (e) => { show(''); const ok = await busy(e.target, () => api('/code', { method: 'POST', body: { kind, email } })); if (ok) flash('We sent a new email.') } }),
+        ' or ', h('button', { class: 'link', type: 'button', text: 'use another address', onclick: stepEmail }), '.'))
+    input.focus({ preventScroll: true })
   }
 
   // Arriving from the one-click link in the email, or back from Google/LinkedIn with a problem.
   const hash = location.hash.slice(1)
   if (hash.startsWith('signin=')) {
     history.replaceState(null, '', location.pathname + location.search)
-    card.replaceChildren(h('h1', { text: 'Signing you in…' }), err)
+    card.replaceChildren(h('div', { class: 'signing' }, h('span', { class: 'spinner', 'aria-hidden': 'true' }), h('h1', { text: 'Signing you in…' })), err)
     api('/link', { method: 'POST', body: { token: hash.slice(7) } })
       .then(() => onDone())
       .catch((x) => { stepEmail(); show(x.message) })
