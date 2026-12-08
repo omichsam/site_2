@@ -1,3 +1,4 @@
+import { ask } from './portal-kit.js'
 // The applicant's page: /my-application#<token>. The token stays in the address's #part, so it
 // is never sent in links to other sites or kept in server logs.
 const app = document.getElementById('app')
@@ -68,7 +69,7 @@ function draw(d) {
   if (d.interviews.length) parts.push(h('section', { class: 'card' }, h('h2', { text: 'Your interviews' }),
     ...d.interviews.map((t) => h('div', { class: 'row' }, h('div', {}, h('b', { text: t.label }), h('p', { class: 'fine', text: [day(t.date), t.time, t.minutes ? `${t.minutes} minutes` : '', t.format].filter(Boolean).join(' · ') }),
       t.location ? h('p', { class: 'fine', text: `Place: ${t.location}` }) : null, t.link ? h('p', { class: 'fine' }, 'Video call: ', h('a', { href: t.link, rel: 'noopener', target: '_blank', text: t.link })) : null),
-    t.canCancel ? h('button', { class: 'quiet', type: 'button', onclick: () => { if (confirm('Cancel this booking? The time will be offered to others.')) act('/cancel-booking', { slot: t.slot }, 'Your booking is cancelled. You can choose another time if one is offered.') } }, 'Cancel booking') : null))))
+    t.canCancel ? h('button', { class: 'quiet', type: 'button', onclick: async () => { if (await ask({ title: 'Cancel this booking?', text: 'The time will be offered to others.', ok: 'Cancel booking', danger: true })) act('/cancel-booking', { slot: t.slot }, 'Your booking is cancelled. You can choose another time if one is offered.') } }, 'Cancel booking') : null))))
   // The offer.
   if (d.offer) {
     const o = d.offer
@@ -77,8 +78,8 @@ function draw(d) {
       h('p', { class: 'fine', text: [o.position, o.startDate ? `Starts ${day(o.startDate)}` : '', o.status === 'sent' && o.expiryDate ? `Please answer by ${day(o.expiryDate)}` : '', o.respondedAt ? `Answered ${when(o.respondedAt)}` : ''].filter(Boolean).join(' · ') }),
       o.letter ? h('div', { class: 'letter', text: o.letter }) : null,
       o.status === 'sent' && !o.expired ? [h('label', {}, 'Message to us', note), h('div', { class: 'btns' },
-        h('button', { class: 'primary', type: 'button', onclick: () => { if (confirm('Accept this offer?')) act('/offer', { accept: true, note: note.value }, 'Congratulations! We have let the team know, and they will be in touch about your start.') } }, 'Accept the offer'),
-        h('button', { class: 'quiet', type: 'button', onclick: () => { if (confirm('Decline this offer? This can’t be undone here.')) act('/offer', { accept: false, note: note.value }, 'Thank you for letting us know.') } }, 'Decline'))] : null,
+        h('button', { class: 'primary', type: 'button', onclick: async () => { if (await ask({ title: 'Accept this offer??', ok: 'Accept offer', danger: false })) act('/offer', { accept: true, note: note.value }, 'Congratulations! We have let the team know, and they will be in touch about your start.') } }, 'Accept the offer'),
+        h('button', { class: 'quiet', type: 'button', onclick: async () => { if (await ask({ title: 'Decline this offer?', text: 'This can’t be undone here.', ok: 'Decline offer', danger: true })) act('/offer', { accept: false, note: note.value }, 'Thank you for letting us know.') } }, 'Decline'))] : null,
       o.expired ? h('p', { class: 'msg err', text: 'This offer has expired. Please reply to our email if you would still like to discuss it.' }) : null))
   }
   // Documents.
@@ -103,11 +104,11 @@ function draw(d) {
     p.eraseRequested ? h('p', { text: 'You asked us to delete your personal data. Our team will do this shortly and confirm by email.' }) : [
       h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: p.pool ? true : null, onchange: (e) => act('/pool', { keep: e.target.checked }, e.target.checked ? 'Thank you. We will keep your details for future vacancies.' : 'We won’t keep your details for future vacancies.') }),
         h('span', {}, 'Keep my CV and details for future vacancies', p.poolMonths ? h('span', { class: 'fine', text: ` (for ${p.poolMonths} months${p.keepUntil ? `, until ${day(p.keepUntil)}` : ''}; we will ask before deleting)` }) : null)),
-      h('div', { class: 'btns' }, h('button', { class: 'danger', type: 'button', onclick: () => { if (confirm('Ask us to delete all your personal data? Any open application will be closed.')) act('/erase', {}, 'Your request is recorded. Our team will delete your data and confirm by email.') } }, 'Delete my data'))]))
+      h('div', { class: 'btns' }, h('button', { class: 'danger', type: 'button', onclick: async () => { if (await ask({ title: 'Ask us to delete all your personal data?', text: 'Any open application will be closed.', ok: 'Ask for deletion', danger: true })) act('/erase', {}, 'Your request is recorded. Our team will delete your data and confirm by email.') } }, 'Delete my data'))]))
   if (d.canWithdraw) {
     const reason = h('textarea', { rows: 2, placeholder: 'Why are you withdrawing? (optional)' })
     parts.push(h('section', { class: 'card' }, h('h2', { text: 'Withdraw your application' }), h('p', { class: 'fine', text: 'If you no longer want to be considered, you can withdraw. Any interviews will be cancelled.' }),
-      h('label', {}, 'Reason', reason), h('div', { class: 'btns' }, h('button', { class: 'danger', type: 'button', onclick: () => { if (confirm('Withdraw your application? This can’t be undone here.')) act('/withdraw', { reason: reason.value }, 'Your application has been withdrawn. Thank you for your interest.') } }, 'Withdraw'))))
+      h('label', {}, 'Reason', reason), h('div', { class: 'btns' }, h('button', { class: 'danger', type: 'button', onclick: async () => { if (await ask({ title: 'Withdraw your application?', text: 'This can’t be undone here.', ok: 'Withdraw', danger: true })) act('/withdraw', { reason: reason.value }, 'Your application has been withdrawn. Thank you for your interest.') } }, 'Withdraw'))))
   }
   parts.push(h('p', { class: 'fine' }, 'Questions? Reply to any of our emails', d.contactEmail ? [' or write to ', h('a', { href: `mailto:${d.contactEmail}`, text: d.contactEmail })] : null, '. Keep this link private: anyone with it can see your application.'))
   app.replaceChildren(...parts.filter(Boolean))

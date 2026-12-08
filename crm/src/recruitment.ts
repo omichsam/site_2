@@ -172,7 +172,7 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/
 const money = (v: unknown) => { const n = Math.round(Number(String(v ?? '').replace(/[^\d.]/g, ''))); return Number.isFinite(n) && n > 0 && n < 1e10 ? n : null }
 
 /** A vacancy from the editor: database columns → values, or a message to show. */
-function readJob(input: Record<string, unknown>) {
+export function readJob(input: Record<string, unknown>) {
   const text = (k: string, max: number) => clean(input[k], max, true)
   const date = (k: string) => (DATE.test(clean(input[k], 10)) ? clean(input[k], 10) : null)
   const openings = Number(input.openings || 0)

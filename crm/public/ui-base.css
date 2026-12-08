@@ -1,0 +1,146 @@
+/* ui-base.css: the one design base for the whole of Avenyra Portal — the team's admin site, the
+   employer portal and the job seeker portal all load it first. Fonts, colours, text, form fields,
+   drop-downs, switches and the confirmation dialog live here, so one change here changes them
+   everywhere. Each area's own stylesheet (app.css, portal.css) adds its layout on top. */
+
+@font-face { font-family: 'Inter'; font-style: normal; font-display: swap; font-weight: 100 900; src: url(/fonts/inter-latin-wght-normal.woff2) format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: 'Inter'; font-style: normal; font-display: swap; font-weight: 100 900; src: url(/fonts/inter-latin-ext-wght-normal.woff2) format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+@font-face { font-family: 'Plus Jakarta Sans'; font-style: normal; font-display: swap; font-weight: 200 800; src: url(/fonts/plus-jakarta-sans-latin-wght-normal.woff2) format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: 'Plus Jakarta Sans'; font-style: normal; font-display: swap; font-weight: 200 800; src: url(/fonts/plus-jakarta-sans-latin-ext-wght-normal.woff2) format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+
+
+:root {
+  --indigo: #271E60; --night: #36115C; --orange: #DF6E28; --orangeText: #B4531A; --peri: #7149CC; --periText: #5B37B0;
+  --ink: #1C1830; --inkSoft: #5A5478; --line: #E7E3F0; --lineStrong: #D6D0E6; --hair: #ECEAF2; --bg: #F6F4FA;
+  --ok: #1f7a46; --okBg: #E6F4EC; --warn: #8a5300; --warnBg: #FFF4DC; --bad: #b3261e; --badBg: #FDECEA;
+  --font: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif;
+  --display: 'Plus Jakarta Sans', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  font-family: var(--font);
+  font-feature-settings: 'cv11', 'ss01';
+}
+body { font-family: var(--font); font-size: 14px; line-height: 1.5; letter-spacing: -.003em; -webkit-font-smoothing: antialiased; }
+h1, h2, h3, h4 { font-family: var(--display); letter-spacing: -.015em; }
+button, input, select, textarea { font-family: inherit; }
+
+/* ================= Form fields: one look everywhere =================
+   A base for any field without its own style. :where() keeps it at zero specificity,
+   so the styled ones (filters, editors, the search bar…) keep theirs. */
+:where(input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="color"], [type="hidden"], [role="switch"]), select, textarea) {
+  min-height: 38px; padding: 7px 11px; border: 1px solid var(--lineStrong); border-radius: 10px;
+  background-color: #fff; color: var(--ink); font-size: 14px; line-height: 1.4; transition: border-color .15s, box-shadow .15s;
+}
+:where(input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="color"], [role="switch"]), select, textarea):hover { border-color: #BDB3DA; }
+:where(input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="color"], [role="switch"]), select, textarea):focus-visible { outline: none; border-color: var(--peri); box-shadow: 0 0 0 3px rgba(113, 73, 204, .15); }
+:where(input, select, textarea):disabled { background-color: var(--bg); color: var(--inkSoft); cursor: not-allowed; }
+::placeholder { color: #A39CBB; opacity: 1; }
+input[type="checkbox"], input[type="radio"] { accent-color: var(--indigo); }
+
+/* Drop-downs: one chevron in place of each browser's own arrow, with room for it. */
+select:not([multiple]):not([size]) {
+  appearance: none; -webkit-appearance: none; cursor: pointer; text-overflow: ellipsis;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none'%3E%3Cpath d='M3 4.5l3 3 3-3' stroke='%23271E60' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") !important;
+  background-repeat: no-repeat !important; background-position: right 11px center !important; background-size: 12px 12px !important;
+  padding-right: 32px !important;
+}
+select:not([multiple]):not([size]):disabled { cursor: not-allowed; opacity: .75; }
+.bulk select:not([multiple]) { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none'%3E%3Cpath d='M3 4.5l3 3 3-3' stroke='%23ffffff' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") !important; }
+.mini-select select:not([multiple]) { padding-right: 24px !important; background-position: right 4px center !important; }
+select option { color: var(--ink); background: #fff; }
+
+
+/* ---------- On/off switch ---------- */
+button.switch { position: relative; flex: none; width: 40px; min-width: 40px; height: 23px; min-height: 0; padding: 0; border: 0; border-radius: 999px; background: #D6D0E6; cursor: pointer; transition: background .15s; }
+button.switch::after { content: ''; position: absolute; top: 3px; left: 3px; width: 17px; height: 17px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0, 0, 0, .25); transition: transform .15s; }
+button.switch[aria-checked="true"] { background: var(--ok); }
+button.switch[aria-checked="true"]::after { transform: translateX(17px); }
+button.switch:hover { background: #C5BDDB; }
+button.switch[aria-checked="true"]:hover { background: #18663a; }
+button.switch:disabled { opacity: .5; cursor: not-allowed; }
+
+/* ---------- "Are you sure?": one confirmation dialog everywhere ---------- */
+.ask-wrap { position: fixed; inset: 0; z-index: 200; display: grid; place-items: center; padding: 16px; background: rgba(28, 24, 48, 0); transition: background .16s; }
+.ask-wrap.in { background: rgba(28, 24, 48, .45); }
+.ask { width: min(420px, 100%); display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 12px 14px; padding: 20px; border-radius: 16px; background: #fff; box-shadow: 0 24px 60px -20px rgba(28, 24, 48, .5); transform: translateY(8px) scale(.98); opacity: 0; transition: transform .16s, opacity .16s; }
+.ask-wrap.in .ask { transform: none; opacity: 1; }
+.ask-ic { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 12px; background: #F1ECFC; color: var(--peri); }
+.ask-ic.bad { background: var(--badBg); color: var(--bad); }
+.ask-t h2 { margin: 2px 0 4px; font-size: 16.5px; color: var(--ink); }
+.ask-t p { margin: 0; color: var(--inkSoft); font-size: 13.5px; line-height: 1.5; }
+.ask-btns { grid-column: 1 / -1; display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+.ask-btns .btn { min-height: 38px; padding: 8px 16px; border-radius: 10px; font-weight: 600; }
+.btn.danger-fill { background: var(--bad); border-color: var(--bad); color: #fff; }
+.btn.danger-fill:hover { background: #8f1d17; border-color: #8f1d17; color: #fff; }
+@media (prefers-reduced-motion: reduce) { .ask, .ask-wrap { transition: none; } }
+
+/* ---------- Posting vacancies (job-posting.js): the same dialogs on the staff site and the employer portal ---------- */
+.jp-wrap { position: fixed; inset: 0; z-index: 90; display: grid; place-items: center; padding: 20px; background: rgba(28, 24, 48, .45); }
+.jp-modal { width: min(560px, 100%); max-height: calc(100vh - 40px); display: flex; flex-direction: column; border-radius: 18px; background: #fff; box-shadow: 0 30px 80px -30px rgba(28, 24, 48, .6); font-family: var(--font); color: var(--ink); }
+.jp-modal.wide { width: min(820px, 100%); }
+.jp-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 14px 18px; border-bottom: 1px solid var(--line); }
+.jp-head h3 { margin: 0; font: 700 16px/1.3 var(--display); color: var(--indigo); }
+.jp-x { width: 32px; height: 32px; border: 0; border-radius: 10px; background: transparent; color: var(--inkSoft); font-size: 15px; cursor: pointer; }
+.jp-x:hover, .jp-x:focus-visible { background: var(--bg); color: var(--ink); }
+.jp-body { padding: 16px 18px 18px; overflow: auto; }
+.jp { font-size: 14px; line-height: 1.45; }
+.jp-stack { display: grid; gap: 12px; }
+.jp-stack-sm { display: grid; gap: 8px; }
+.jp-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.jp-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.jp-between { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.jp-grow { flex: 1; }
+.jp-field { display: grid; gap: 5px; min-width: 0; }
+.jp-lbl { font-size: 13px; font-weight: 600; color: var(--ink); }
+.jp-field input, .jp-field select, .jp-field textarea, .jp textarea { width: 100%; }
+.jp-fine { font-size: 12.5px; color: var(--inkSoft); font-weight: 400; }
+.jp-muted { margin: 0; color: var(--inkSoft); }
+.jp p { margin: 0; }
+.jp-error { color: var(--bad); font-size: 13px; }
+.jp-warn { color: var(--warn); }
+.jp-status { padding: 8px 12px; border-radius: 10px; font-size: 13px; }
+.jp-status.ok { background: var(--okBg); color: var(--ok); }
+.jp-opts { display: grid; gap: 10px; }
+.jp-opt { display: flex; align-items: flex-start; gap: 14px; width: 100%; padding: 13px 15px; border: 1px solid var(--line); border-radius: 14px; background: #fff; text-align: left; cursor: pointer; font: inherit; color: var(--ink); transition: border-color .15s, box-shadow .15s, transform .15s; }
+.jp-opt:hover, .jp-opt:focus-visible { border-color: var(--peri); box-shadow: 0 8px 24px -16px rgba(28, 24, 48, .5); transform: translateY(-1px); }
+.jp-opt-ic { display: grid; place-items: center; flex: none; width: 38px; height: 38px; border-radius: 11px; background: #EFEAFB; color: var(--indigo); }
+.jp-opt-ic svg { width: 20px; height: 20px; }
+.jp-opt-tx { display: grid; gap: 2px; }
+.jp-opt-tx b { font-size: 14.5px; color: var(--indigo); }
+.jp-assist { display: grid; gap: 4px; padding: 10px 12px; border-radius: 12px; background: #EFEAFB; }
+.jp-more { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; }
+.jp-more[open] > summary { margin-bottom: 10px; }
+.jp-more summary, .jp-map summary { cursor: pointer; }
+.jp-foot { position: sticky; bottom: -18px; padding: 12px 0 4px; background: #fff; border-top: 1px solid var(--hair); }
+.jp-drop { display: grid; justify-items: center; gap: 4px; padding: 20px; border: 2px dashed var(--lineStrong); border-radius: 14px; background: var(--bg); text-align: center; cursor: pointer; }
+.jp-drop svg { width: 26px; height: 26px; color: var(--indigo); }
+.jp-drop.over, .jp-drop:focus-visible { border-color: var(--peri); background: #EFEAFB; outline: none; }
+.jp-drop.has-file { border-style: solid; border-color: var(--ok); }
+.jp-found { display: grid; gap: 8px; padding: 12px 14px; border-radius: 12px; background: var(--bg); border: 1px solid var(--line); }
+.jp-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.jp-chip { padding: 3px 9px; border-radius: 999px; background: #fff; border: 1px solid var(--line); font-size: 12px; color: var(--inkSoft); }
+.jp-chip.ok { background: var(--okBg); border-color: transparent; color: var(--ok); }
+.jp-map { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; }
+.jp-map-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 8px 14px; margin-top: 10px; }
+.jp-map-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; align-items: center; font-size: 13px; }
+.jp-map-row > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.jp-table-wrap { overflow: auto; border: 1px solid var(--line); border-radius: 12px; }
+.jp-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.jp-table th { position: sticky; top: 0; background: var(--bg); text-align: left; font-weight: 600; color: var(--inkSoft); font-size: 12px; }
+.jp-table th, .jp-table td { padding: 7px 10px; border-bottom: 1px solid var(--hair); vertical-align: top; }
+.jp-table tr.bad td { background: var(--badBg); }
+.jp-tag { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+.jp-tag.ok { background: var(--okBg); color: var(--ok); }
+.jp-tag.due { background: var(--warnBg); color: var(--warn); }
+.jp-check { display: flex; align-items: center; gap: 8px; font-size: 13.5px; }
+.jp-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.jp-list li { display: grid; gap: 2px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; }
+@media (max-width: 640px) {
+  .jp-wrap { padding: 0; place-items: end stretch; }
+  .jp-modal, .jp-modal.wide { width: 100%; max-height: 92vh; border-radius: 18px 18px 0 0; }
+  .jp-grid, .jp-map-row { grid-template-columns: 1fr; }
+  .jp-foot .jp-grow { display: none; }
+  .jp-foot button { flex: 1 1 auto; }
+}

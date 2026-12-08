@@ -619,15 +619,7 @@ a.feature:hover { background: #EFEAFB; }
    Look v3: self-hosted fonts and a calmer, minimal frame.
    Plus Jakarta Sans for headings and the brand; Inter for everything else.
    ===================================================================== */
-@font-face { font-family: 'Inter'; font-style: normal; font-display: swap; font-weight: 100 900; src: url(/fonts/inter-latin-wght-normal.woff2) format('woff2');
-  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
-@font-face { font-family: 'Inter'; font-style: normal; font-display: swap; font-weight: 100 900; src: url(/fonts/inter-latin-ext-wght-normal.woff2) format('woff2');
-  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
-@font-face { font-family: 'Plus Jakarta Sans'; font-style: normal; font-display: swap; font-weight: 200 800; src: url(/fonts/plus-jakarta-sans-latin-wght-normal.woff2) format('woff2');
-  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
-@font-face { font-family: 'Plus Jakarta Sans'; font-style: normal; font-display: swap; font-weight: 200 800; src: url(/fonts/plus-jakarta-sans-latin-ext-wght-normal.woff2) format('woff2');
-  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
-
+/* Fonts: in ui-base.css, shared with the portals. */
 :root {
   --font: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif;
   --display: 'Plus Jakarta Sans', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
@@ -1858,45 +1850,19 @@ textarea.letter { font-family: Georgia, 'Times New Roman', serif; font-size: 14p
 .job-approved { background: #E8F1FB; color: #1d4f91; }
 
 /* ---------- posting and importing vacancies ---------- */
-.post-opts { display: grid; gap: 10px; }
-.post-opt { display: flex; align-items: flex-start; gap: 14px; width: 100%; padding: 14px 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--white); text-align: left; cursor: pointer; font: inherit; color: var(--ink); transition: border-color .15s, box-shadow .15s, transform .15s; }
-.post-opt:hover, .post-opt:focus-visible { border-color: var(--peri); box-shadow: 0 8px 24px -16px rgba(28, 24, 48, .5); transform: translateY(-1px); }
-.post-ic { display: grid; place-items: center; flex: none; width: 40px; height: 40px; border-radius: 12px; background: var(--softPeri); color: var(--indigo); }
-.post-ic .i { width: 20px; height: 20px; }
-.post-tx { display: grid; gap: 2px; }
-.post-tx b { font-size: 14.5px; color: var(--indigo); }
 .post-start { display: grid; gap: 6px; padding: 22px; border: 1px dashed var(--lineStrong); border-radius: 18px; background: var(--card); }
 .post-start > b { font-size: 16px; color: var(--indigo); }
 .post-start-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; margin-top: 8px; }
 .post-tile { display: grid; gap: 4px; justify-items: start; padding: 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--white); text-align: left; cursor: pointer; font: inherit; color: var(--ink); text-decoration: none; }
 .post-tile:hover, .post-tile:focus-visible { border-color: var(--peri); }
 .post-tile .i { width: 22px; height: 22px; color: var(--indigo); margin-bottom: 4px; }
+.btn-row .grow { flex: 1; }
 .job-tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .job-tools .search-box { display: flex; align-items: center; gap: 8px; flex: 1 1 260px; padding: 0 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--white); }
 .job-tools .search-box input { flex: 1; min-width: 0; border: 0; padding: 9px 0; background: none; font: inherit; outline: none; }
 .job-tools .search-box .i { width: 16px; height: 16px; color: var(--inkSoft); }
 .job-tools select { flex: 0 1 220px; }
-.quick-post .qp-assist { display: grid; gap: 4px; padding: 10px 12px; border-radius: 12px; background: var(--softPeri); }
-.quick-post .qp-foot { align-items: center; position: sticky; bottom: -20px; padding: 12px 0 4px; background: var(--white); border-top: 1px solid var(--hair); }
-.quick-post .grow, .btn-row .grow { flex: 1; }
-.drop-zone { display: grid; justify-items: center; gap: 4px; padding: 22px; border: 2px dashed var(--lineStrong); border-radius: 16px; background: var(--card); text-align: center; cursor: pointer; }
-.drop-zone .i { width: 26px; height: 26px; color: var(--indigo); }
-.drop-zone.over, .drop-zone:focus-visible { border-color: var(--peri); background: var(--softPeri); outline: none; }
-.drop-zone.has-file { border-style: solid; border-color: var(--ok); }
-.found-box { display: grid; gap: 8px; padding: 12px 14px; border-radius: 14px; background: var(--card); border: 1px solid var(--line); }
-.found-box .chip.ok { background: var(--okBg); color: var(--ok); }
-.map-box { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; }
-.map-box summary { cursor: pointer; }
-.map-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 8px 14px; margin-top: 10px; }
-.map-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; align-items: center; font-size: 13px; }
-.map-row > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
-.import-table { margin-top: 0; }
-.import-table tr.bad td { background: var(--badBg); }
-.import-table .error { font-size: 12.5px; }
 @media (max-width: 640px) {
-  .quick-post .qp-foot { flex-wrap: wrap; }
-  .quick-post .qp-foot .btn { flex: 1 1 auto; }
-  .map-row { grid-template-columns: 1fr; }
 }
 
 /* ---------- Analytics, reports and the audit trail ---------- */
@@ -2749,30 +2715,7 @@ img.logo-mark { display: block; width: auto; height: 32px; border-radius: 0; bac
 .plans-table td.c, .plans-table th.c { text-align: center; }
 .client-portal .cp-plan-grid label:last-child { grid-column: 1 / -1; }
 
-/* ================= Form fields: one look everywhere =================
-   A base for any field without its own style. :where() keeps it at zero specificity,
-   so the styled ones (filters, editors, the search bar…) keep theirs. */
-:where(input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="color"], [type="hidden"], [role="switch"]), select, textarea) {
-  min-height: 38px; padding: 7px 11px; border: 1px solid var(--lineStrong); border-radius: 10px;
-  background-color: #fff; color: var(--ink); font-size: 14px; line-height: 1.4; transition: border-color .15s, box-shadow .15s;
-}
-:where(input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="color"], [role="switch"]), select, textarea):hover { border-color: #BDB3DA; }
-:where(input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="color"], [role="switch"]), select, textarea):focus-visible { outline: none; border-color: var(--peri); box-shadow: 0 0 0 3px rgba(113, 73, 204, .15); }
-:where(input, select, textarea):disabled { background-color: var(--bg); color: var(--inkSoft); cursor: not-allowed; }
-::placeholder { color: #A39CBB; opacity: 1; }
-input[type="checkbox"], input[type="radio"] { accent-color: var(--indigo); }
-
-/* Drop-downs: one chevron in place of each browser's own arrow, with room for it. */
-select:not([multiple]):not([size]) {
-  appearance: none; -webkit-appearance: none; cursor: pointer; text-overflow: ellipsis;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none'%3E%3Cpath d='M3 4.5l3 3 3-3' stroke='%23271E60' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") !important;
-  background-repeat: no-repeat !important; background-position: right 11px center !important; background-size: 12px 12px !important;
-  padding-right: 32px !important;
-}
-select:not([multiple]):not([size]):disabled { cursor: not-allowed; opacity: .75; }
-.bulk select:not([multiple]) { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none'%3E%3Cpath d='M3 4.5l3 3 3-3' stroke='%23ffffff' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") !important; }
-.mini-select select:not([multiple]) { padding-right: 24px !important; background-position: right 4px center !important; }
-select option { color: var(--ink); background: #fff; }
+/* Form fields: in ui-base.css, shared with the portals. */
 
 /* Employer plans table */
 .plans-table { table-layout: fixed; }

@@ -6,6 +6,7 @@ import { type Change, logActivity } from './activity'
 import { fireWebhooks } from './api'
 import { notify } from './notify'
 import { companyFor } from './people'
+import { tellEmployer } from './employer-mail'
 import { confirmation, newEnquiryAlert, replyAlert, teamReply, type EnquiryForMail } from './templates'
 import { type Env, clean, DONE, fail, type FormKind, json, nowIso, randomHex, replyAddress, statusLabel, STATUSES, type Status } from './util'
 
@@ -173,6 +174,8 @@ export async function createEnquiry(env: Env, input: NewEnquiry, ctx: ExecutionC
       db.prepare('INSERT INTO stage_history (enquiry_id, stage, entered_at, by) VALUES (?, ?, ?, ?)').bind(id, first, now, input.quiet ? 'Team' : 'Website'),
     ])
     if (s.recruitment.applicantLink) statusLink = applicantUrl(env, applicantToken)
+    // The client company hears about it too, if it sees every applicant and asked to (hiring portal → Settings → Email).
+    if (input.job_id) ctx.waitUntil(tellEmployer(env, Number(id), 'application'))
     // The person who posted the job hears about each application.
     if (input.job_id) {
       const job = await db.prepare('SELECT title, created_by FROM jobs WHERE id = ?').bind(input.job_id).first<{ title: string; created_by: string | null }>()
@@ -219,9 +222,9 @@ export async function logEvent(env: Env, enquiryId: number, body: string, author
 }
 
 /** A reply from the team (dashboard or email) to the visitor. */
-export async function replyToContact(env: Env, e: EnquiryRow, body: string, author: string) {
+export async function replyToContact(env: Env, e: EnquiryRow, body: string, author: string, opts: { cc?: string[] } = {}) {
   const mail = teamReply(await settings(env), e.ref, body, e.form)
-  const sent = await sendMail(env, { to: e.email, subject: mail.subject, text: mail.text, replyTo: replyAddress(env, e.reply_token) })
+  const sent = await sendMail(env, { to: e.email, subject: mail.subject, text: mail.text, replyTo: replyAddress(env, e.reply_token), ...(opts.cc?.length ? { cc: opts.cc } : {}) })
   const now = nowIso()
   const newStatus: Status = e.status === 'new' ? 'contacted' : e.status
   // Only a change of status moves the stage; otherwise it stays where it is.

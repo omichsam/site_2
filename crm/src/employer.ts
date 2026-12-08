@@ -12,9 +12,11 @@ import { logActivity } from './activity'
 import { openBlob } from './blobs'
 import { getEnquiry, logEvent, replyToContact, type EnquiryRow } from './enquiries'
 import { sendMail } from './mail'
+import { INBOX_DEFAULTS, MAIL_EVENTS, type CompanySettings, type MailPrefs } from './employer-mail'
 import { notify } from './notify'
-import type { Account } from './portals'
-import { nextRef, slugify } from './recruitment'
+import { imageData, meSettings, servePicture, type Account } from './portals'
+import { extractJob } from './assist'
+import { nextRef, readJob, slugify } from './recruitment'
 import { PLAN_FEATURES, type EmployerPlan, type PlanFeature, type Settings } from './settings'
 import { type Env, clean, fail, isEmail, json, nowIso, overLimit, randomHex } from './util'
 
@@ -27,7 +29,7 @@ const parse = <T>(s: string | null | undefined, fallback: T): T => { try { retur
 const crm = (env: Env) => env.CRM_URL.replace(/\/$/, '')
 const today = () => new Date().toISOString().slice(0, 10)
 
-interface Company { id: number; name: string; portal_access: string; plan: string; plan_until: string | null; plan_features: string | null; plan_seats: number | null }
+interface Company { id: number; name: string; portal_access: string; plan: string; plan_until: string | null; plan_features: string | null; plan_seats: number | null; logo_at?: string | null; portal_settings?: string | null }
 interface Ctx { env: Env; s: Settings; a: Account; company: Company; who: string; full: boolean; manager: boolean; plan: Plan }
 type Features = Record<PlanFeature, boolean>
 interface Plan { key: string; name: string; until: string | null; expired: boolean; features: Features; seats: number; free: EmployerPlan }
@@ -45,6 +47,11 @@ export function companyPlan(s: Settings, co: Pick<Company, 'plan' | 'plan_until'
   const extra = expired ? {} : parse<Partial<Features>>(co.plan_features, {})
   const features = Object.fromEntries(Object.keys(PLAN_FEATURES).map((k) => [k, typeof extra[k as PlanFeature] === 'boolean' ? !!extra[k as PlanFeature] : !!base.features?.[k as PlanFeature]])) as Features
   return { key: chosen.key, name: chosen.name, until: co.plan_until, expired, features, seats: (!expired && co.plan_seats) || base.seats || 1, free }
+}
+/** The company's own portal settings, with defaults. */
+function companySettings(co: Pick<Company, 'portal_settings'>): Required<Pick<CompanySettings, 'about' | 'website' | 'inbox' | 'signature'>> & { inboxEvents: Record<string, boolean> } {
+  const cs = parse<CompanySettings>(co.portal_settings ?? null, {})
+  return { about: cs.about ?? '', website: cs.website ?? '', inbox: cs.inbox ?? '', signature: cs.signature ?? '', inboxEvents: Object.fromEntries(MAIL_EVENTS.map((k) => [k, cs.inboxEvents?.[k] ?? INBOX_DEFAULTS[k]])) }
 }
 const UPGRADE = (c: Ctx, what: string) => fail(`${what} isn’t part of your ${c.plan.expired ? c.plan.free.name : c.plan.name} plan. Contact ${c.s.senderName} at ${c.s.senderEmail} to add it.`, 402)
 
@@ -137,7 +144,8 @@ function filterOf(url: URL): CandFilter {
 
 async function dashboard(c: Ctx) {
   const { env, s, a, company } = c
-  const jobs = (await env.DB.prepare(`SELECT id, ref, slug, title, field, location, work_mode, employment_type, salary, openings, summary, description, responsibilities, qualifications, skills, benefits,
+  const jobs = (await env.DB.prepare(`SELECT id, ref, slug, title, field, department, location, work_mode, employment_type, salary, openings, summary, description, responsibilities, qualifications, skills, benefits,
+      education, experience, competencies, certifications, reporting_line,
       status, published_at, closing_date, created_at, created_by FROM jobs WHERE client_company_id = ? ORDER BY CASE status WHEN 'open' THEN 0 WHEN 'pending' THEN 1 WHEN 'draft' THEN 2 WHEN 'paused' THEN 3 ELSE 4 END, created_at DESC LIMIT 200`)
     .bind(company.id).all<Record<string, string | number | null>>()).results
   const totals = (await env.DB.prepare(`SELECT e.job_id, COUNT(*) AS n FROM enquiries e JOIN jobs j ON j.id = e.job_id WHERE j.client_company_id = ? AND e.form = 'cv' AND e.withdrawn_at IS NULL
@@ -157,8 +165,8 @@ async function dashboard(c: Ctx) {
     .bind(...binds).first<{ n: number; days: number | null }>()
   const review = await candidates(c, { stage: 'shortlisted', unreviewed: true, limit: 6 })
   const fresh = c.full ? await candidates(c, { stage: 'new', sort: 'applied', limit: 6 }) : []
-  const team = (await env.DB.prepare(`SELECT id, name, email, client_role, status, last_seen_at FROM portal_accounts WHERE kind = 'client' AND company_id = ? AND demo = 0 ORDER BY status, name`)
-    .bind(company.id).all<{ id: number; name: string | null; email: string; client_role: string; status: string; last_seen_at: string | null }>()).results
+  const team = (await env.DB.prepare(`SELECT id, name, email, client_role, status, last_seen_at, photo_at, job_title FROM portal_accounts WHERE kind = 'client' AND company_id = ? AND demo = 0 ORDER BY status, name`)
+    .bind(company.id).all<{ id: number; name: string | null; email: string; client_role: string; status: string; last_seen_at: string | null; photo_at: string | null; job_title: string | null }>()).results
   // Booked interviews, and times offered that the candidate hasn't picked from yet (only for candidates this company sees).
   const slots = (await env.DB.prepare(`SELECT s.id, s.job_id, j.title AS job, s.format, s.location, s.meeting_link, s.lead, s.starts_on, s.starts_at, s.minutes, s.enquiry_id,
         EXISTS (SELECT 1 FROM interview_slots o WHERE o.batch = s.batch AND o.enquiry_id IS NOT NULL) AS taken, e.ref AS c_ref, ct.name AS c_name
@@ -173,7 +181,10 @@ async function dashboard(c: Ctx) {
   }))
   const chosen = s.employerPlans.find((p) => p.key === c.plan.key)
   return {
-    company: { name: company.name, access: c.full ? 'full' : 'shortlist' },
+    company: {
+      name: company.name, access: c.full ? 'full' : 'shortlist', logo: company.logo_at ? `/api/p/client/logo?v=${Date.parse(company.logo_at)}` : null,
+      settings: companySettings(company),
+    },
     plan: {
       key: c.plan.key, name: c.plan.name, until: c.plan.until, expired: c.plan.expired, free: c.plan.free.name, features: c.plan.features, seats: c.plan.seats, price: chosen?.price || '',
       // A custom agreement: the team switched tools or places on or off for this company alone.
@@ -181,11 +192,12 @@ async function dashboard(c: Ctx) {
     },
     plans: s.employerPlans.map((p) => ({ key: p.key, name: p.name, price: p.price || '', seats: p.seats, features: p.features })),
     agency: s.senderName, contactEmail: s.senderEmail,
-    me: { name: a.name, email: a.email, role: c.manager ? 'manager' : 'viewer' },
+    me: { name: a.name, email: a.email, role: c.manager ? 'manager' : 'viewer', ...meSettings(a) },
     stages: CLIENT_STAGES.filter(([k]) => c.full || k !== 'new').map(([key, label]) => ({ key, label })),
     jobs: jobs.map((j) => ({
       id: j.id, ref: j.ref, slug: j.slug, title: j.title, field: j.field, location: j.location, workMode: j.work_mode, type: j.employment_type, salary: j.salary, openings: j.openings,
       summary: j.summary, description: j.description, responsibilities: j.responsibilities, qualifications: j.qualifications, skills: j.skills, benefits: j.benefits,
+      department: j.department, education: j.education, experience: j.experience, competencies: j.competencies, certifications: j.certifications, reportingLine: j.reporting_line,
       status: j.status, statusLabel: JOB_STATUS[String(j.status)] ?? String(j.status), published: j.published_at, closing: j.closing_date, created: j.created_at,
       byClient: String(j.created_by ?? '').endsWith('(client)'), editable: ['pending', 'draft'].includes(String(j.status)) && String(j.created_by ?? '').endsWith('(client)'),
       applications: totals.find((t) => t.job_id === j.id)?.n ?? 0,
@@ -198,7 +210,10 @@ async function dashboard(c: Ctx) {
     weekly: [...Array(8)].map((_, i) => weekly.find((w) => w.wk === 7 - i)?.n ?? 0),
     hires: { n: hires?.n ?? 0, days: hires?.days == null ? null : Math.round(hires.days) },
     interviews,
-    team: team.map((t) => ({ id: t.id, name: t.name, email: t.email, role: t.client_role, status: t.status, lastSeen: t.last_seen_at, me: t.id === a.id })),
+    drafts: (await env.DB.prepare('SELECT id, author, title, data, updated_at FROM client_job_drafts WHERE company_id = ? ORDER BY updated_at DESC LIMIT 50').bind(company.id)
+      .all<{ id: number; author: string; title: string | null; data: string; updated_at: string }>()).results.map((d) => ({ id: d.id, author: d.author, title: d.title, at: d.updated_at, data: parse<Record<string, string>>(d.data, {}) })),
+    workModes: s.recruitment.workModes ?? [], employmentTypes: s.recruitment.employmentTypes ?? [], aiAssist: !!s.recruitment.aiAssist,
+    team: team.map((t) => ({ id: t.id, name: t.name, email: t.email, role: t.client_role, status: t.status, lastSeen: t.last_seen_at, me: t.id === a.id, title: t.job_title, photo: t.photo_at ? `/api/p/photo/${t.id}?v=${Date.parse(t.photo_at)}` : null })),
     fields: (await env.DB.prepare(`SELECT DISTINCT field FROM jobs WHERE field IS NOT NULL AND field <> '' ORDER BY field LIMIT 60`).all<{ field: string }>()).results.map((r) => r.field),
     password: { set: !!a.password_hash, at: a.password_set_at, username: a.username },
   }
@@ -227,24 +242,51 @@ const teamNames = async (env: Env, e: EnquiryRow) => {
   return [e.owner, j?.recruiter, j?.hiring_manager].filter(Boolean) as string[]
 }
 
-const JOB_FIELDS = ['title', 'field', 'location', 'work_mode', 'employment_type', 'salary', 'summary', 'description', 'responsibilities', 'qualifications', 'skills', 'benefits'] as const
-const JOB_MAX: Record<string, number> = { title: 120, field: 80, location: 120, work_mode: 40, employment_type: 60, salary: 120, summary: 400, description: 8000, responsibilities: 4000, qualifications: 4000, skills: 2000, benefits: 2000 }
-const LISTS = ['responsibilities', 'qualifications', 'skills', 'benefits']
+/**
+ * What an employer may write on a vacancy. It goes through the team's own vacancy reader
+ * (recruitment.ts readJob), so both sides check vacancies the same way; the employer can't set
+ * anything else (the recruiter, the approver, screening and the like stay with our team).
+ */
+export const CLIENT_JOB_KEYS = ['title', 'field', 'department', 'location', 'workMode', 'employmentType', 'salary', 'openings', 'closingDate', 'reportingLine',
+  'summary', 'description', 'responsibilities', 'qualifications', 'education', 'experience', 'skills', 'competencies', 'certifications', 'benefits'] as const
+const LIST_KEYS = ['responsibilities', 'qualifications', 'education', 'skills', 'competencies', 'certifications', 'benefits']
+const SNAKE: Record<string, string> = { workMode: 'work_mode', employmentType: 'employment_type', closingDate: 'closing_date', reportingLine: 'reporting_line' }
+const COLS = ['title', 'field', 'department', 'location', 'work_mode', 'employment_type', 'salary', 'openings', 'closing_date', 'reporting_line',
+  'summary', 'description', 'responsibilities', 'qualifications', 'education', 'experience', 'skills', 'competencies', 'certifications', 'benefits'] as const
+type JobVals = Record<(typeof COLS)[number], string | number | null>
 
-function jobInput(b: Record<string, unknown>) {
-  const v: Record<string, string | number | null> = {}
-  for (const k of JOB_FIELDS) {
-    const raw = clean(b[k], JOB_MAX[k], true)
-    // Lists are kept one item per line, as the team’s editor does.
-    v[k] = (LISTS.includes(k) ? raw.split(/\n+/).map((x) => x.replace(/^[\s•\-*]+/, '').trim()).filter(Boolean).slice(0, 30).join('\n') : raw) || null
+/** An employer's vacancy, checked; or what's wrong with it. */
+function jobInput(b: Record<string, unknown>, needText = true): JobVals | string {
+  const input: Record<string, unknown> = {}
+  for (const k of CLIENT_JOB_KEYS) {
+    let v = b[k] ?? b[SNAKE[k] ?? k]
+    // Lists: one item per line, without the bullets people paste.
+    if (LIST_KEYS.includes(k) && typeof v === 'string') v = v.split(/\n+/).map((x) => x.replace(/^\s*([•\-*–]|\d+[.)])\s*/, '').trim()).filter(Boolean).slice(0, 30).join('\n')
+    input[k] = v
   }
-  v.openings = Math.min(Math.max(Math.trunc(Number(b.openings) || 1), 1), 999)
-  v.closing_date = /^\d{4}-\d{2}-\d{2}$/.test(String(b.closing_date ?? '')) ? String(b.closing_date) : null
-  return v
+  input.openings = Math.min(Math.max(Math.trunc(Number(input.openings) || 1), 1), 999)
+  const r = readJob(input)
+  if (typeof r === 'string') return r
+  if (r.cols.closing_date && String(r.cols.closing_date) < today()) return 'The closing date has already passed.'
+  if (needText && (!r.cols.description || !r.cols.summary)) return 'Add a short summary and the “About the role” text.'
+  return Object.fromEntries(COLS.map((k) => [k, r.cols[k] ?? null])) as JobVals
+}
+
+/** Adds an employer's vacancy for our team to review. Returns its id. */
+async function createJob(c: Ctx, v: JobVals, how = 'in the employer portal') {
+  const { env, a, company } = c
+  const ref = await nextRef(env)
+  const by = `${a.name || a.email} (client)`
+  const res = await env.DB.prepare(`INSERT INTO jobs (slug, ref, ${COLS.join(', ')}, status, created_by, requested_by, request_reason, client_company_id)
+      VALUES (?, ?, ${COLS.map(() => '?').join(', ')}, 'pending', ?, ?, ?, ?)`)
+    .bind(`${slugify(String(v.title))}-${randomHex(2)}`, ref, ...COLS.map((k) => v[k]), by, by, `Posted by ${a.name || a.email} at ${company.name} ${how}. Review it, then publish.`, company.id).run()
+  const id = Number(res.meta.last_row_id)
+  await logActivity(env, c.who, 'created', 'job', id, `Vacancy posted by ${company.name} for review: ${v.title} (${ref})`, { source: 'website', category: 'recruitment' })
+  return id
 }
 
 async function context(env: Env, s: Settings, a: Account): Promise<Ctx | null> {
-  const company = await env.DB.prepare('SELECT id, name, portal_access, plan, plan_until, plan_features, plan_seats FROM companies WHERE id = ?').bind(a.company_id).first<Company>()
+  const company = await env.DB.prepare('SELECT id, name, portal_access, plan, plan_until, plan_features, plan_seats, logo_at, portal_settings FROM companies WHERE id = ?').bind(a.company_id).first<Company>()
   if (!company) return null
   const plan = companyPlan(s, company)
   return { env, s, a, company, who: `${a.name || a.email} (${company.name})`, full: company.portal_access === 'full' && plan.features.fullAccess, manager: a.client_role !== 'viewer', plan }
@@ -334,10 +376,15 @@ export async function employerRoute(req: Request, env: Env, s: Settings, sub: st
       const text = clean(b.body, 5000, true)
       if (text.length < 5) return fail('Write your message.')
       if (await overLimit(env, `pmsg:${a.id}`, 60, 86400)) return fail('You have sent many messages today. Please try again tomorrow.', 429)
+      const cs = companySettings(company)
+      const mine = parse<{ mail?: MailPrefs }>(a.prefs, {}).mail ?? {}
+      const sign = cs.signature ? cs.signature.replace(/\{name\}/g, a.name || a.email) : `${a.name || a.email}${a.job_title ? `, ${a.job_title}` : ''}\n${company.name}`
+      // A copy to the sender's own email, if they asked (Settings → Email). Replies still come back here.
+      const cc = mine.copyMe ? [mine.to && isEmail(mine.to) ? mine.to : a.email] : []
       await replyToContact(env, e, `${text}
 
-${a.name || a.email}, ${company.name}
-(sent through ${s.senderName})`, `${a.name || a.email} (${company.name})`)
+${sign}
+(sent through ${s.senderName})`, `${a.name || a.email} (${company.name})`, { cc })
       await logEvent(env, row.id, `${c.who} emailed the candidate from the employer portal`, c.who)
       return respond(c)
     }
@@ -410,22 +457,79 @@ ${a.name || a.email}, ${company.name}
   }
 
   // ---------- vacancies ----------
-  if ((sub === '/jobs' || sub.startsWith('/jobs/')) && !get && !c.plan.features.postJobs) return UPGRADE(c, 'Posting vacancies')
+  if ((sub === '/jobs' || sub.startsWith('/jobs/') || sub.startsWith('/drafts')) && !get && !c.plan.features.postJobs) return UPGRADE(c, 'Posting vacancies')
+  if (sub === '/jobs/extract' && req.method === 'POST') {
+    // Reads an advert (pasted text, a Word document's text, or a PDF) into the form. Nothing is saved.
+    if (await overLimit(env, `pextract:${a.id}`, 30, 3600)) return fail('That’s a lot of adverts in one hour. Please wait a little.', 429)
+    const b = await body()
+    return extractJob(env, { text: b.text, pdf: b.pdf, lists: { fields: b.fields, employmentTypes: b.employmentTypes, workModes: b.workModes } })
+  }
   if (sub === '/jobs' && req.method === 'POST') {
-    const v = jobInput(await body())
-    if (!v.title) return fail('Enter the job title.')
-    if (!v.description && !v.summary) return fail('Describe the role: a short summary or the full description.')
-    if (await overLimit(env, `pjob:${a.id}`, 15, 86400)) return fail('You have posted several vacancies today. Please contact us.', 429)
-    const ref = await nextRef(env)
-    const by = `${a.name || a.email} (client)`
-    const res = await env.DB.prepare(`INSERT INTO jobs (slug, ref, title, field, location, work_mode, employment_type, salary, openings, summary, description, responsibilities, qualifications, skills, benefits,
-        closing_date, status, created_by, requested_by, request_reason, client_company_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?)`)
-      .bind(`${slugify(String(v.title))}-${randomHex(2)}`, ref, v.title, v.field, v.location, v.work_mode, v.employment_type, v.salary, v.openings, v.summary, v.description,
-        v.responsibilities, v.qualifications, v.skills, v.benefits, v.closing_date, by, by, `Posted by ${a.name || a.email} at ${company.name} in the employer portal. Review it, then publish.`, company.id).run()
-    const id = Number(res.meta.last_row_id)
-    await logActivity(env, c.who, 'created', 'job', id, `Vacancy posted by ${company.name} for review: ${v.title} (${ref})`, { source: 'website', category: 'recruitment' })
+    const b = await body()
+    const v = jobInput(b)
+    if (typeof v === 'string') return fail(v)
+    if (await overLimit(env, `pjob:${a.id}`, 30, 86400)) return fail('You have posted many vacancies today. Please contact us.', 429)
+    const id = await createJob(c, v)
+    if (Number(b.draft)) await env.DB.prepare('DELETE FROM client_job_drafts WHERE id = ? AND company_id = ?').bind(Number(b.draft), company.id).run()
     await notify(env, { perm: 'jobs.manage' }, { kind: 'approval', title: `${company.name} posted a vacancy for review: ${v.title}`, body: `${v.openings} position${v.openings === 1 ? '' : 's'} · from ${a.name || a.email}`, link: `#/jobs/${id}` })
     return respond(c, 201)
+  }
+  if (sub === '/jobs/import' && req.method === 'POST') {
+    // Several vacancies from a spreadsheet; the same contract as the team's import (job-posting.js).
+    // { jobs, publish, check }. publish: the complete ones go to our team for review, the rest are kept as
+    // drafts; otherwise all are kept as drafts. check: only say what would happen.
+    const b = await body()
+    const list = b.jobs
+    if (!Array.isArray(list) || !list.length) return fail('There are no vacancies to import.')
+    if (list.length > 50) return fail('Import at most 50 vacancies at a time.')
+    if (!b.check && await overLimit(env, `pjobimport:${a.id}`, 10, 86400)) return fail('You have imported several files today. Please contact us.', 429)
+    const n = (await env.DB.prepare('SELECT COUNT(*) AS n FROM client_job_drafts WHERE company_id = ?').bind(company.id).first<{ n: number }>())?.n ?? 0
+    let room = 50 - n
+    const rows: { row: number; title: string; ok: boolean; problem?: string; note?: string; id?: number; status?: string; statusLabel?: string }[] = []
+    for (const [i, raw] of list.entries()) {
+      const input = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
+      const title = clean(input.title, 120)
+      const base = jobInput(input, false)
+      if (typeof base === 'string') { rows.push({ row: i + 1, title, ok: false, problem: base }); continue }
+      const complete = typeof jobInput(input) !== 'string'
+      const asDraft = !b.publish || !complete
+      const note = asDraft ? (b.publish ? 'Kept as a draft: add a summary and the “About the role” text.' : 'Kept as a draft.') : ''
+      if (asDraft && room <= 0) { rows.push({ row: i + 1, title, ok: false, problem: 'You have 50 drafts. Delete some first.' }); continue }
+      if (b.check) { rows.push({ row: i + 1, title, ok: true, note }); if (asDraft) room--; continue }
+      if (asDraft) {
+        const data = JSON.stringify(Object.fromEntries(CLIENT_JOB_KEYS.map((k) => [k, clean(input[k], k === 'description' ? 8000 : 4000, true)])))
+        const r = await env.DB.prepare('INSERT INTO client_job_drafts (company_id, account_id, author, title, data) VALUES (?, ?, ?, ?, ?)').bind(company.id, a.id, a.name || a.email, title, data).run()
+        room--
+        rows.push({ row: i + 1, title, ok: true, note, id: Number(r.meta.last_row_id), status: 'draft', statusLabel: 'Draft' })
+      } else {
+        const id = await createJob(c, base, 'from a spreadsheet in the employer portal')
+        rows.push({ row: i + 1, title, ok: true, id, status: 'pending', statusLabel: 'With our team for review' })
+      }
+    }
+    const sent = rows.filter((x) => x.status === 'pending').length
+    if (sent) await notify(env, { perm: 'jobs.manage' }, { kind: 'approval', title: `${company.name} sent ${sent} ${sent === 1 ? 'vacancy' : 'vacancies'} for review`, body: `From a spreadsheet · ${a.name || a.email}`, link: '#/jobs' })
+    return json({ ok: true, rows, created: rows.filter((x) => x.id).length, failed: rows.filter((x) => !x.ok).length })
+  }
+  // Drafts: vacancies still being written. Our team doesn't see them.
+  if (sub === '/drafts' && req.method === 'POST') {
+    const b = await body()
+    const data = JSON.stringify(Object.fromEntries(CLIENT_JOB_KEYS.map((k) => [k, clean(b[k], k === 'description' ? 8000 : 4000, true)])))
+    const title = clean(b.title, 120) || null
+    const id = Number(b.id) || 0
+    const now = nowIso()
+    if (id) {
+      const r = await env.DB.prepare('UPDATE client_job_drafts SET data = ?, title = ?, updated_at = ? WHERE id = ? AND company_id = ?').bind(data, title, now, id, company.id).run()
+      if (r.meta.changes) return json({ ok: true, id, at: now })
+    }
+    const n = (await env.DB.prepare('SELECT COUNT(*) AS n FROM client_job_drafts WHERE company_id = ?').bind(company.id).first<{ n: number }>())?.n ?? 0
+    if (n >= 50) return fail('You have 50 drafts. Delete some you no longer need first.')
+    const r = await env.DB.prepare('INSERT INTO client_job_drafts (company_id, account_id, author, title, data) VALUES (?, ?, ?, ?, ?)').bind(company.id, a.id, a.name || a.email, title, data).run()
+    return json({ ok: true, id: Number(r.meta.last_row_id), at: now })
+  }
+  const dr = sub.match(/^\/drafts\/(\d+)$/)
+  if (dr && req.method === 'DELETE') {
+    await env.DB.prepare('DELETE FROM client_job_drafts WHERE id = ? AND company_id = ?').bind(Number(dr[1]), company.id).run()
+    return respond(c)
   }
   const job = sub.match(/^\/jobs\/(\d+)(\/close)?$/)
   if (job) {
@@ -434,10 +538,8 @@ ${a.name || a.email}, ${company.name}
     if (!job[2] && req.method === 'PUT') {
       if (!['pending', 'draft'].includes(j.status) || !j.created_by?.endsWith('(client)')) return fail('This vacancy is already published. Ask our team for any change.')
       const v = jobInput(await body())
-      if (!v.title) return fail('Enter the job title.')
-      await env.DB.prepare(`UPDATE jobs SET title = ?, field = ?, location = ?, work_mode = ?, employment_type = ?, salary = ?, openings = ?, summary = ?, description = ?, responsibilities = ?,
-          qualifications = ?, skills = ?, benefits = ?, closing_date = ?, status = 'pending', updated_at = ? WHERE id = ?`)
-        .bind(v.title, v.field, v.location, v.work_mode, v.employment_type, v.salary, v.openings, v.summary, v.description, v.responsibilities, v.qualifications, v.skills, v.benefits, v.closing_date, nowIso(), j.id).run()
+      if (typeof v === 'string') return fail(v)
+      await env.DB.prepare(`UPDATE jobs SET ${COLS.map((k) => `${k} = ?`).join(', ')}, status = 'pending', updated_at = ? WHERE id = ?`).bind(...COLS.map((k) => v[k]), nowIso(), j.id).run()
       if (j.status === 'draft') await notify(env, { perm: 'jobs.manage' }, { kind: 'approval', title: `${company.name} sent their vacancy back for review: ${v.title}`, body: `Changed by ${a.name || a.email}`, link: `#/jobs/${j.id}` })
       await logActivity(env, c.who, 'updated', 'job', j.id, `${company.name} changed their vacancy before review: ${v.title}`, { source: 'website', category: 'recruitment' })
       return respond(c)
@@ -450,6 +552,41 @@ ${a.name || a.email}, ${company.name}
       return respond(c)
     }
     return fail('Not found', 404)
+  }
+
+  // ---------- company settings: logo, about, hiring inbox, signature ----------
+  if (sub === '/logo' && get) {
+    const row = await env.DB.prepare('SELECT logo FROM companies WHERE id = ?').bind(company.id).first<{ logo: string | null }>()
+    return servePicture(row?.logo ?? null)
+  }
+  if (sub === '/company' && req.method === 'POST') {
+    const b = await body()
+    const cs = companySettings(company)
+    if ('logo' in b) {
+      const d = imageData(b.logo, 260_000)
+      if (d === false) return fail('Choose a JPG, PNG or WebP logo.')
+      await env.DB.prepare('UPDATE companies SET logo = ?, logo_at = ? WHERE id = ?').bind(d, d ? nowIso() : null, company.id).run()
+    }
+    if ('about' in b) cs.about = clean(b.about, 1000, true)
+    if ('website' in b) {
+      const w = clean(b.website, 200)
+      if (w && !/^(https?:\/\/)?[\w.-]+\.[a-z]{2,}(\/\S*)?$/i.test(w)) return fail('Enter a valid website, such as company.com.')
+      cs.website = w
+    }
+    if ('inbox' in b) {
+      const m = clean(b.inbox, 254).toLowerCase()
+      if (m && !isEmail(m)) return fail('Enter a valid email address for your hiring inbox, or leave it empty.')
+      cs.inbox = m
+    }
+    if (b.inboxEvents && typeof b.inboxEvents === 'object') {
+      const ev = b.inboxEvents as Record<string, unknown>
+      cs.inboxEvents = Object.fromEntries(MAIL_EVENTS.map((k) => [k, typeof ev[k] === 'boolean' ? ev[k] : (cs.inboxEvents?.[k] ?? INBOX_DEFAULTS[k])]))
+    }
+    if ('signature' in b) cs.signature = clean(b.signature, 500, true)
+    await env.DB.prepare('UPDATE companies SET portal_settings = ? WHERE id = ?').bind(JSON.stringify(cs), company.id).run()
+    company.portal_settings = JSON.stringify(cs)
+    await logActivity(env, c.who, 'updated', 'company', company.id, `${a.name || a.email} changed ${company.name}'s hiring portal settings`, { source: 'website' })
+    return respond(c)
   }
 
   // ---------- team ----------

@@ -206,7 +206,14 @@ export async function extractRoute(req: Request, env: Env, me: User) {
   if (!can(me, 'jobs.manage')) return denied('import vacancies')
   if (req.method !== 'POST') return fail('Not found', 404)
   if (await overLimit(env, `extract:${me.id}`, 30, 3600)) return fail('That’s a lot of imports in one hour. Please wait a little.', 429)
-  const b = (await req.json().catch(() => ({}))) as Record<string, unknown>
+  return extractJob(env, (await req.json().catch(() => ({}))) as Record<string, unknown>)
+}
+
+/**
+ * Reads a job advert (text, or a PDF as base64) into vacancy fields. Used by the team's vacancy
+ * builder and by the employer portal's "Post a vacancy", so both read adverts the same way.
+ */
+export async function extractJob(env: Env, b: Record<string, unknown>) {
   const text = clean(b.text, 40000, true)
   const pdf = typeof b.pdf === 'string' ? b.pdf.replace(/^data:[^,]*,/, '') : ''
   if (!text && !pdf) return fail('Paste the job advert, or choose a file.')

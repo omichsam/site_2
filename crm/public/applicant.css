@@ -1,6 +1,6 @@
 :root { --indigo: #271E60; --peri: #7149CC; --periText: #5B37B0; --orange: #DF6E28; --ink: #1C1830; --soft: #5A5478; --line: #E7E3F0; --bg: #F6F4FA; --ok: #1f7a46; --okBg: #E6F4EC; --bad: #b3261e; --badBg: #FDECEA; --warn: #8a5300; --warnBg: #FFF4DC; }
 * { box-sizing: border-box; }
-body { margin: 0; font: 15px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--ink); background: var(--bg); }
+body { margin: 0; color: var(--ink); background: var(--bg); } /* font: ui-base.css */
 .wrap { max-width: 720px; margin: 0 auto; padding: 28px 18px 60px; display: grid; gap: 16px; }
 h1 { margin: 0; font-size: 24px; color: var(--indigo); letter-spacing: -.01em; }
 h2 { margin: 0 0 10px; font-size: 16px; color: var(--indigo); }
@@ -36,7 +36,7 @@ button:disabled { opacity: .55; cursor: default; }
 .slots button[aria-pressed="true"] { background: var(--indigo); color: #fff; }
 .day { font-weight: 700; margin-top: 6px; }
 .letter { white-space: pre-wrap; font-family: Georgia, "Times New Roman", serif; background: #FBFAFD; border: 1px solid var(--line); border-radius: 12px; padding: 16px; max-height: 360px; overflow: auto; }
-textarea, select, input[type="file"] { font: inherit; width: 100%; padding: 9px 11px; border: 1px solid #D6D0E6; border-radius: 10px; background: #fff; }
+textarea, select, input[type="file"] { width: 100%; } /* look: ui-base.css */
 label { display: grid; gap: 5px; font-size: 13.5px; font-weight: 600; color: var(--soft); }
 .btns { display: flex; flex-wrap: wrap; gap: 8px; }
 .msg { padding: 10px 14px; border-radius: 12px; background: var(--okBg); color: var(--ok); font-weight: 600; }
@@ -49,11 +49,4 @@ label { display: grid; gap: 5px; font-size: 13.5px; font-weight: 600; color: var
 .brand { display: inline-flex; align-items: center; gap: 8px; }
 .brand-mark { display: block; height: 28px; width: auto; }
 
-/* Drop-downs: one chevron in place of each browser's own arrow. */
-select:not([multiple]):not([size]) {
-  appearance: none; -webkit-appearance: none; cursor: pointer; text-overflow: ellipsis;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none'%3E%3Cpath d='M3 4.5l3 3 3-3' stroke='%23271E60' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 12px center; background-size: 12px 12px;
-  padding-right: 34px;
-}
-select option { color: #1C1830; }
-input[type="checkbox"], input[type="radio"] { accent-color: #271E60; }
+/* Drop-downs, checkboxes and fields: ui-base.css */

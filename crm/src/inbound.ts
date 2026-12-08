@@ -6,6 +6,7 @@ import PostalMime from 'postal-mime'
 import { getByToken, logEvent, recordInbound, replyToContact } from './enquiries'
 import { getConnection } from './mailconn'
 import { saveInboundFiles } from './mailbox'
+import { tellEmployer } from './employer-mail'
 import { settings, teamAddresses } from './settings'
 import { type Env, list } from './util'
 
@@ -63,6 +64,8 @@ export async function handleEmail(message: ForwardableEmailMessage, env: Env) {
   }
   const cc = (parsed.cc ?? []).flatMap((a) => (a.address ? [a.address.toLowerCase()] : (a.group ?? []).map((g) => g.address?.toLowerCase() ?? ''))).filter(Boolean)
   const messageId = await recordInbound(env, enquiry, from, subject, body, cc)
+  // A candidate's reply about a client's vacancy also goes to the employer's own email, if they asked for it.
+  if (enquiry.form === 'cv' && enquiry.job_id) await tellEmployer(env, enquiry.id, 'reply', { body })
   // Attachments they sent: kept with the email in the conversation.
   if (parsed.attachments?.length && messageId) {
     try {

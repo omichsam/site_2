@@ -10,25 +10,27 @@
 // New employers sign up here too: they send their company details, then wait for the team to
 // link their account to a company (until then they see only the sign-up steps).
 import {
-  afterSignIn, ago, api, appShell, authShell, busy, closePanel, day, demoBanner, empty, flash, h, ICON, initials, kpi, pageHead, panel, passwordCard,
-  profileSwitch, signInPage, signOut, starPicker, stars, svg, when,
+  afterSignIn, ago, api, appShell, applyDisplay, ask, authShell, avatar, busy, choice, closePanel, comingSoon, day, demoBanner, displayCard, empty, flash, h, ICON, initials,
+  kpi, pageHead, panel, photoPicker, profileSwitch, saveDisplay, securityCards, setCard, setRow, settingsLayout, signInPage, signOut, starPicker, stars, svg, toggle, when,
 } from './portal-kit.js'
+import { openQuickPost, openSheetImport, postJob } from './job-posting.js'
 
 const app = document.getElementById('app')
 let data = null
 let editing = false
-const PAGES = ['dashboard', 'jobs', 'candidates', 'interviews', 'reports', 'team', 'plan', 'account']
+const PAGES = ['dashboard', 'jobs', 'candidates', 'interviews', 'reports', 'team', 'plan', 'settings']
 const SIZES = [25, 50, 100]
 /** The candidates workspace: what's shown, and the last answer from the server. */
 const view = {
-  job: '', stage: '', q: '', sort: 'recent', layout: localStorage.getItem('avg-board') || 'list', offset: 0, size: Number(localStorage.getItem('avg-size')) || 25,
+  job: '', jobStatus: 'all', stage: '', q: '', sort: 'recent', layout: localStorage.getItem('avg-board') || 'list', offset: 0, size: Number(localStorage.getItem('avg-size')) || 25,
   sel: new Set(), list: null, listKey: '', board: null, more: {},
 }
 
 /** #page, #page/arg, #page?query, e.g. #jobs/new, #jobs/12, #candidates/AVG-1234, #candidates?job=3&stage=new */
 const route = () => {
   const [path, query = ''] = location.hash.slice(1).split('?')
-  const [page, ...rest] = path.split('/')
+  const [p0, ...rest] = path.split('/')
+  const page = p0 === 'account' ? 'settings' : p0
   return { page: PAGES.includes(page) ? page : 'dashboard', arg: decodeURIComponent(rest.join('/')), query: new URLSearchParams(query) }
 }
 const go = (hash) => { if (location.hash !== `#${hash}`) location.hash = hash; else render() }
@@ -50,11 +52,20 @@ async function start() {
     const me = await api('/me')
     if (me.kind !== 'client') { const e = new Error('Please sign in.'); e.signedOut = true; throw e }
     data = await api('/client')
+    if (!data.pending) startPrefs()
     data.pending ? drawPending() : render()
   } catch (e) {
     if (e.signedOut) app.replaceChildren(signInPage('client', afterSignIn('client', start)))
     else app.replaceChildren(h('section', { class: 'card' }, h('h1', { text: 'Something went wrong' }), h('p', { text: e.message })))
   }
+}
+
+/** The person's saved display choices (Settings → Display) win over this device's last ones. */
+function startPrefs() {
+  const d = data.me.display || {}
+  applyDisplay({ density: d.density, side: d.side, confirm: d.confirm })
+  if (!localStorage.getItem('avg-board') && d.layout) view.layout = d.layout
+  if (!localStorage.getItem('avg-size') && d.size) view.size = d.size
 }
 
 /** Saves the server's answer and draws again (lists are fetched again, as figures may have moved). */
@@ -88,15 +99,15 @@ function render() {
     { key: 'reports', label: 'Reports', icon: 'spark', section: 'Insights', locked: !can('reports') },
     { key: 'team', label: 'Team', icon: 'user', section: 'Company', locked: !can('team') },
     { key: 'plan', label: 'Plan & subscription', short: 'Plan', icon: 'shield', section: 'Company' },
-    { key: 'account', label: 'Account', icon: 'user', section: 'Company' },
+    { key: 'settings', label: 'Settings', icon: 'gear', section: 'Company' },
   ]
-  const main = page === 'jobs' ? (arg === 'new' ? jobEditor(null) : arg && /^\d+$/.test(arg) ? jobEditor(data.jobs.find((j) => String(j.id) === arg)) : jobs())
+  const main = page === 'jobs' ? jobs()
     : page === 'candidates' ? candidates() : page === 'interviews' ? interviews() : page === 'reports' ? reports() : page === 'team' ? team()
-    : page === 'plan' ? planPage() : page === 'account' ? account() : dashboard()
+    : page === 'plan' ? planPage() : page === 'settings' ? settingsPage(arg) : dashboard()
   const here = nav.find((n) => n.key === navKey)
   app.replaceChildren(appShell({
     title: data.company.name, sub: `Hiring with ${data.agency}`, nav, current: navKey,
-    user: { name: data.me.name, email: data.me.email, line: data.me.role === 'manager' ? 'Hiring manager' : 'Viewer' },
+    user: { name: data.me.name, email: data.me.email, photo: data.me.photo, line: data.me.title || (data.me.role === 'manager' ? 'Hiring manager' : 'Viewer') }, logo: data.company.logo,
     top: {
       crumb: [{ label: 'Hiring portal', href: '#dashboard' }, { label: here?.label ?? 'Overview' }],
       badge: planBadge(),
@@ -108,6 +119,7 @@ function render() {
       `You’re on ${data.plan.free} for now. `, h('a', { href: mailUs('renewing our plan'), text: 'Renew with us' })) : ''], main,
   }))
   document.title = `${here?.label ?? 'Portal'} · ${data.company.name}`
+  if (page === 'jobs' && arg) openJobRoute(arg)
   if (page === 'candidates' && arg) openCandidate(arg)
   else closePanel()
   if (page === 'candidates') loadCandidates()
@@ -228,7 +240,10 @@ function jobs() {
   const list = data.jobs.filter(match)
   return h('div', { class: 'stack-lg' },
     pageHead('Vacancies', `${data.jobs.filter((j) => j.status === 'open').length} live · new vacancies are checked by ${data.agency} before they go live.`,
+      mgr('postJobs') ? h('a', { class: 'btn quiet', href: '#jobs/import' }, svg(ICON.download, 18), 'Import') : null,
       mgr('postJobs') ? h('a', { class: 'btn primary', href: '#jobs/new' }, svg(ICON.plus, 18), 'Post a vacancy') : null),
+    manager() && !can('postJobs') ? locked('Posting vacancies') : null,
+    draftsCard(),
     h('div', { class: 'chips', role: 'tablist' }, ...filters.map(([k, l]) => h('button', { type: 'button', role: 'tab', class: `chip${view.jobStatus === k ? ' on' : ''}`, 'aria-selected': String(view.jobStatus === k), onclick: () => { view.jobStatus = k; render() } },
       l, h('span', { class: 'n', text: String(k === 'all' ? data.jobs.length : data.jobs.filter((j) => { const o = view.jobStatus; view.jobStatus = k; const m = match(j); view.jobStatus = o; return m }).length) })))),
     list.length ? h('div', { class: 'job-cards' }, ...list.map(jobCard))
@@ -253,8 +268,9 @@ function jobCard(j) {
         ['open', 'paused', 'closed'].includes(j.status) ? h('a', { class: 'btn quiet small', href: `#candidates?job=${j.id}` }, `Candidates (${n0(j.visible)})`) : null,
         j.slug && j.status === 'open' ? h('a', { class: 'btn quiet small', href: `/jobs#role/${j.slug}`, target: '_blank', rel: 'noopener' }, 'View advert') : null,
         mgr('postJobs') && j.editable ? h('a', { class: 'btn quiet small', href: `#jobs/${j.id}`, text: 'Edit' }) : null,
+        mgr('postJobs') ? h('button', { class: 'btn quiet small', type: 'button', text: 'Copy', title: 'Post a new vacancy starting from this one', onclick: () => copyJob(j) }) : null,
         mgr('postJobs') && j.status === 'open' ? h('button', { class: 'btn quiet small danger', type: 'button', text: 'Close', onclick: async (e) => {
-          if (!confirm(`Close “${j.title}”? It comes off the website and no one else can apply.`)) return
+          if (!(await ask({ title: `Close “${j.title}”?`, text: 'It comes off the website and no one else can apply. Ask us if you need it reopened.', ok: 'Close vacancy', danger: true }))) return
           take(await busy(e.target, () => api(`/client/jobs/${j.id}/close`, { method: 'POST' })), 'Vacancy closed.')
         } }) : null)))
 }
@@ -262,50 +278,80 @@ function jobCard(j) {
 const WORK_MODES = ['On site', 'Hybrid', 'Remote']
 const TYPES = ['Permanent', 'Fixed-term contract', 'Temporary', 'Part-time', 'Internship', 'Consultancy']
 
-function jobEditor(j) {
-  if (j === undefined || (j && !j.editable) || !mgr('postJobs')) {
-    if (manager() && !can('postJobs')) return h('div', { class: 'stack-lg' }, pageHead('Post a vacancy', ''), locked('Posting vacancies'))
-    return h('div', { class: 'stack-lg' }, pageHead('Vacancy', ''), empty('employer', 'This vacancy can’t be changed here', `Once published, ask ${data.agency} for any change.`, h('a', { class: 'btn quiet', href: '#jobs', text: 'Back to vacancies' })))
+// Posting, changing, copying and importing vacancies use the same dialogs as our team's own site
+// (job-posting.js), so a change there reaches both. This is what the employer portal plugs into it.
+const CLIENT_COLUMNS = ['title', 'field', 'department', 'location', 'employmentType', 'workMode', 'openings', 'closingDate', 'salary', 'summary', 'description',
+  'responsibilities', 'qualifications', 'education', 'experience', 'skills', 'competencies', 'certifications', 'benefits', 'reportingLine']
+const uniq = (list) => [...new Set(list.filter(Boolean))].sort()
+const reload = async (msg) => take(await api('/client'), msg)
+function jobPosting() {
+  return {
+    call: (path, body, method = 'POST') => api(path, { method, body }),
+    paths: { create: '/client/jobs', extract: '/client/jobs/extract', import: '/client/jobs/import', update: (id) => `/client/jobs/${id}` },
+    lists: () => ({
+      employmentTypes: data.employmentTypes?.length ? data.employmentTypes : TYPES, workModes: data.workModes?.length ? data.workModes : WORK_MODES,
+      departments: uniq(data.jobs.map((j) => j.department)), locations: uniq(data.jobs.map((j) => j.location)), fields: data.fields || [], aiAssist: data.aiAssist,
+    }),
+    btn: { primary: 'btn primary', quiet: 'btn quiet', small: 'small', link: 'btn quiet' },
+    icon: (n) => svg(ICON[{ rocket: 'spark', briefcase: 'employer' }[n] || n] || ICON.file, 20),
+    toast: (t, bad) => flash(t, bad),
+    canPublish: false, sendLabel: 'Send for review', updateLabel: 'Save and send for review',
+    notes: {
+      review: `${data.agency} checks every vacancy before it goes live, and may contact you about it.`,
+      ai: data.aiAssist ? 'Word, PDF and pasted text can all be read.' : 'Word files and pasted text work best. For a PDF, copy its text and paste it here.',
+    },
+    draft: (p, id) => api('/client/drafts', { method: 'POST', body: { ...p, id } }),
+    columns: CLIENT_COLUMNS, importMax: 50,
+    import: {
+      publishFirst: true, ready: 'Review',
+      publish: `Send the complete ones to ${data.agency} for review (the others are kept as drafts)`,
+      on: 'Complete means it has a summary and the “About the role” text, and the closing date hasn’t passed.',
+      off: 'All rows are kept as drafts here. Open each one and send it when it’s ready.',
+    },
+    jobLink: () => '#jobs',
+    after: (kind, out) => {
+      history.replaceState(null, '', '#jobs')
+      if (kind === 'created') take(out, `Thank you. The vacancy is with ${data.agency} for review.`)
+      else if (kind === 'updated') take(out, 'Saved. It’s with our team for review.')
+      else if (kind === 'draft') reload('Draft saved. Only your company can see it.')
+      else reload(`Imported ${out.created} ${out.created === 1 ? 'vacancy' : 'vacancies'}.`)
+    },
   }
-  const v = j || {}
-  const f = (name, label, attrs = {}, hint = '') => h('label', { class: attrs.wide ? 'span2' : null }, h('span', { class: 'lbl' }, label, hint ? h('small', { text: hint }) : null),
-    attrs.rows ? h('textarea', { name, rows: attrs.rows, maxlength: attrs.max || 4000, placeholder: attrs.placeholder, required: attrs.required, value: attrs.value ?? v[attrs.key || name] ?? '' })
-      : attrs.options ? h('select', { name }, h('option', { value: '', text: 'Choose…' }), ...attrs.options.map((o) => h('option', { value: o, text: o, selected: (v[attrs.key || name] || '') === o })))
-      : h('input', { name, type: attrs.type || 'text', maxlength: attrs.max || 120, min: attrs.min, max: attrs.maxv, list: attrs.list, placeholder: attrs.placeholder, required: attrs.required, value: attrs.value ?? v[attrs.key || name] ?? '' }))
-  const fields = h('datalist', { id: 'field-list' }, ...(data.fields || []).map((x) => h('option', { value: x })))
-  const send = h('button', { class: 'btn primary', type: 'submit' }, j ? 'Save and send for review' : 'Send for review')
-  const form = h('form', { class: 'editor' },
-    h('section', { class: 'card' }, h('h2', { text: 'The basics' }),
-      h('div', { class: 'grid2' },
-        f('title', 'Job title', { required: true, wide: true, placeholder: 'e.g. Customer Success Lead' }),
-        f('field', 'Field', { list: 'field-list', max: 80, placeholder: 'e.g. Finance' }), fields,
-        f('location', 'Location', { placeholder: 'e.g. Nairobi' }),
-        f('work_mode', 'Work mode', { options: WORK_MODES, key: 'workMode' }),
-        f('employment_type', 'Type of employment', { options: TYPES, key: 'type' }),
-        f('salary', 'Salary', { placeholder: 'e.g. KES 120,000 – 150,000 a month' }, 'optional, shown on the advert'),
-        f('openings', 'Positions', { type: 'number', min: 1, maxv: 999, value: v.openings ?? 1 }),
-        f('closing_date', 'Closing date', { type: 'date', key: 'closing' }, 'optional'))),
-    h('section', { class: 'card' }, h('h2', { text: 'About the role' }),
-      f('summary', 'Summary', { rows: 2, max: 400, placeholder: 'One or two sentences for the job list.' }),
-      f('description', 'Description', { rows: 7, max: 8000, placeholder: 'What the job is, the team, why it matters.' })),
-    h('section', { class: 'card' }, h('h2', { text: 'Details' }), h('p', { class: 'fine', text: 'One item per line.' }),
-      h('div', { class: 'grid2' },
-        f('responsibilities', 'Responsibilities', { rows: 6 }), f('qualifications', 'Qualifications', { rows: 6 }),
-        f('skills', 'Skills', { rows: 5, max: 2000 }), f('benefits', 'Benefits', { rows: 5, max: 2000 }))),
-    h('div', { class: 'editor-foot' },
-      h('p', { class: 'fine' }, svg(ICON.shield, 16), ` ${data.agency} checks every vacancy before it goes live, and may contact you about it.`),
-      h('span', { class: 'btns' }, h('a', { class: 'btn quiet', href: '#jobs', text: 'Cancel' }), send)))
-  form.addEventListener('submit', async (e) => {
-    e.preventDefault()
-    if (!form.reportValidity()) return
-    const body = Object.fromEntries(new FormData(form).entries())
-    const r = await busy(send, () => api(j ? `/client/jobs/${j.id}` : '/client/jobs', { method: j ? 'PUT' : 'POST', body }))
-    if (r) { history.replaceState(null, '', '#jobs'); take(r, j ? 'Saved. It’s with our team for review.' : `Thank you. “${body.title}” is with ${data.agency} for review.`) }
-  })
-  return h('div', { class: 'stack-lg' },
-    h('a', { class: 'back-link', href: '#jobs' }, svg(ICON.back, 16), 'Vacancies'),
-    pageHead(j ? `Edit: ${j.title}` : 'Post a vacancy', 'Tell candidates about the role. The more detail, the better the applications.'),
-    form)
+}
+/** A vacancy in the dialogs' terms (for changing or copying it). */
+const asPost = (j) => ({ title: j.title, field: j.field, department: j.department, location: j.location, workMode: j.workMode, employmentType: j.type, salary: j.salary,
+  openings: j.openings, closingDate: j.closing, reportingLine: j.reportingLine, summary: j.summary, description: j.description, responsibilities: j.responsibilities,
+  qualifications: j.qualifications, education: j.education, experience: j.experience, skills: j.skills, competencies: j.competencies, certifications: j.certifications, benefits: j.benefits })
+const copyJob = (j) => openQuickPost(jobPosting(), { ...asPost(j), closingDate: '' }, { title: `Copy of ${j.title}`, note: 'A copy of an earlier vacancy. Change what’s different, then send it.' })
+const openDraft = (d) => openQuickPost(jobPosting(), d.data, { draftId: d.id, title: d.title ? `Draft: ${d.title}` : 'Draft vacancy' })
+
+/** #jobs/new opens "Post a job"; #jobs/import the spreadsheet import; #jobs/12 changes a vacancy still in review. */
+function openJobRoute(arg) {
+  history.replaceState(null, '', '#jobs')
+  if (!mgr('postJobs')) { if (manager()) flash(`Posting vacancies isn’t included in your ${planName()} plan.`, true); return }
+  if (arg === 'new') return postJob(jobPosting())
+  if (arg === 'import') return openSheetImport(jobPosting())
+  const d = arg.match(/^draft\/(\d+)$/)
+  if (d) { const x = (data.drafts || []).find((y) => String(y.id) === d[1]); return x ? openDraft(x) : flash('That draft no longer exists.', true) }
+  const j = data.jobs.find((x) => String(x.id) === arg)
+  if (!j) return flash('That vacancy wasn’t found.', true)
+  if (!j.editable) return flash(`“${j.title}” is published. Ask ${data.agency} for any change.`, true)
+  openQuickPost(jobPosting(), asPost(j), { id: j.id, note: j.status === 'draft' ? `${data.agency} sent this back with questions. Change it, then send it again.` : '' })
+}
+
+function draftsCard() {
+  const list = data.drafts || []
+  if (!list.length || !mgr('postJobs')) return null
+  return h('section', { class: 'card drafts-card' },
+    h('div', { class: 'card-head' }, h('h2', { text: `Drafts (${list.length})` }), h('span', { class: 'fine', text: 'Not sent yet. Only your company sees these.' })),
+    h('ul', { class: 'draft-list' }, ...list.map((d) => h('li', {},
+      h('div', {}, h('b', { text: d.title || 'Untitled vacancy' }), h('span', { class: 'fine', text: ` · ${d.author} · ${ago(d.at)}` })),
+      h('span', { class: 'btns' },
+        h('a', { class: 'btn quiet small', href: `#jobs/draft/${d.id}`, text: 'Continue' }),
+        h('button', { class: 'btn quiet small danger', type: 'button', text: 'Delete', onclick: async (e) => {
+          if (!(await ask({ title: `Delete the draft “${d.title || 'Untitled vacancy'}”?`, text: 'It can’t be brought back.', ok: 'Delete draft', danger: true }))) return
+          if (await busy(e.target, () => api(`/client/drafts/${d.id}`, { method: 'DELETE' }))) reload('Draft deleted.')
+        } }))))))
 }
 
 // ---------------- candidates ----------------
@@ -435,7 +481,10 @@ function stageSelect(c, cls = '') {
 }
 
 async function moveTo(c, stage) {
-  if (stage === 'declined' && !confirm(`Mark ${c.name} as not suitable?`)) { drawCandidates(); return }
+  const sure = stage === 'declined'
+    ? await ask({ title: `Mark ${c.name} as not suitable?`, text: 'They leave your active pipeline. You can move them back later.', ok: 'Not suitable', danger: true })
+    : await ask({ title: `Move ${c.name} to ${stageLabel(stage)}?`, ok: 'Move', icon: 'board', risky: false })
+  if (!sure) { drawCandidates(); if (route().arg) openCandidate(route().arg); return }
   const r = await busy(null, () => api(`/client/candidate/${c.ref}/stage`, { method: 'POST', body: { stage } }))
   if (r) { const keep = data.demo; data = r; data.demo = keep; flash(`${c.name} moved to ${stageLabel(stage)}.`); refreshList() }
   else drawCandidates()
@@ -484,7 +533,7 @@ function drawBulk() {
     if (!to.value) { to.focus(); return }
     const refs = [...view.sel]
     if (refs.length > 50) { flash('Move at most 50 candidates at a time.', true); return }
-    if (to.value === 'declined' && !confirm(`Mark ${plural(refs.length, 'candidate')} as not suitable?`)) return
+    if (!(await ask({ title: `Move ${plural(refs.length, 'candidate')} to ${stageLabel(to.value)}?`, text: to.value === 'declined' ? 'They leave your active pipeline. You can move them back later.' : 'Everyone selected moves at once.', ok: 'Move them', danger: to.value === 'declined' }))) return
     const r = await busy(apply, () => api('/client/candidates/bulk', { method: 'POST', body: { refs, stage: to.value } }))
     if (r) { view.sel.clear(); const keep = data.demo; data = r; data.demo = keep; flash(`${plural(r.moved, 'candidate')} moved to ${stageLabel(to.value)}.`); refreshList() }
   })
@@ -616,15 +665,18 @@ function interviews() {
 
 function team() {
   const row = (t) => h('li', { class: 'member' },
-    h('span', { class: 'avatar', text: initials(t.name || t.email) }),
+    avatar(t.name || t.email, t.photo),
     h('span', { class: 't' }, h('b', {}, t.name || t.email, t.me ? h('span', { class: 'fine', text: ' (you)' }) : null),
-      h('small', { text: [t.email, t.status === 'disabled' ? 'paused' : t.lastSeen ? `last active ${ago(t.lastSeen)}` : 'hasn’t signed in yet'].join(' · ') })),
+      h('small', { text: [t.title, t.email, t.status === 'disabled' ? 'paused' : t.lastSeen ? `last active ${ago(t.lastSeen)}` : 'hasn’t signed in yet'].filter(Boolean).join(' · ') })),
     manager() && !t.me ? h('span', { class: 'm-acts' },
-      h('select', { 'aria-label': `${t.name || t.email}'s role`, onchange: async (e) => take(await busy(null, () => api(`/client/team/${t.id}`, { method: 'PATCH', body: { role: e.target.value, status: t.status } })), 'Role changed.') },
+      h('select', { 'aria-label': `${t.name || t.email}'s role`, onchange: async (e) => {
+        if (!(await ask({ title: `Make ${t.name || t.email} a ${e.target.value}?`, text: e.target.value === 'viewer' ? 'Viewers can look at everything but change nothing.' : 'Managers can move candidates, post vacancies and change settings.', ok: 'Change role', icon: 'user' }))) { e.target.value = t.role; return }
+        take(await busy(null, () => api(`/client/team/${t.id}`, { method: 'PATCH', body: { role: e.target.value, status: t.status } })), 'Role changed.')
+      } },
         h('option', { value: 'manager', selected: t.role === 'manager', text: 'Manager' }), h('option', { value: 'viewer', selected: t.role === 'viewer', text: 'Viewer' })),
-      h('button', { class: 'btn quiet small', type: 'button', text: t.status === 'disabled' ? 'Restore' : 'Pause', onclick: async (e) => take(await busy(e.target, () => api(`/client/team/${t.id}`, { method: 'PATCH', body: { role: t.role, status: t.status === 'disabled' ? 'active' : 'disabled' } }))) }),
+      h('button', { class: 'btn quiet small', type: 'button', text: t.status === 'disabled' ? 'Restore' : 'Pause', onclick: async (e) => (t.status === 'disabled' || await ask({ title: `Pause ${t.name || t.email}?`, text: 'They’re signed out and can’t sign in until you restore them. Their place in your plan is freed.', ok: 'Pause', danger: true })) && take(await busy(e.target, () => api(`/client/team/${t.id}`, { method: 'PATCH', body: { role: t.role, status: t.status === 'disabled' ? 'active' : 'disabled' } }))) }),
       h('button', { class: 'btn quiet small danger', type: 'button', text: 'Remove', onclick: async (e) => {
-        if (!confirm(`Remove ${t.name || t.email} from your hiring portal?`)) return
+        if (!(await ask({ title: `Remove ${t.name || t.email}?`, text: 'They lose access to your hiring portal straight away. You can invite them again later.', ok: 'Remove', danger: true }))) return
         take(await busy(e.target, () => api(`/client/team/${t.id}`, { method: 'DELETE' })), 'Removed.')
       } }))
       : h('span', { class: `pill ${t.role === 'manager' ? '' : 'muted'}`, text: t.role === 'manager' ? 'Manager' : 'Viewer' }))
@@ -654,22 +706,6 @@ function team() {
 }
 
 // ---------------- account and plan ----------------
-
-function account() {
-  return h('div', { class: 'stack-lg' },
-    pageHead('Account', ''),
-    h('div', { class: 'dash-grid' },
-      h('section', { class: 'card' }, h('h2', { text: 'You' }),
-        h('div', { class: 'me-card' }, h('span', { class: 'avatar lg', text: initials(data.me.name || data.me.email) }),
-          h('span', {}, h('b', { text: data.me.name || data.me.email }), h('small', { class: 'fine', text: `${data.me.email} · ${data.company.name} · ${data.me.role === 'manager' ? 'Manager' : 'Viewer'}` }))),
-        h('div', { class: 'btns' }, profileSwitch('btn quiet small'), h('button', { class: 'btn quiet small', type: 'button', text: 'Sign out', onclick: signOut }))),
-      h('section', { class: 'card' }, h('h2', { text: 'What you see' }), h('p', { text: accessNote() }),
-        h('p', { class: 'fine' }, data.company.access === 'full'
-          ? 'Contact details and CVs are personal data: use them only for this recruitment, and don’t share them outside your hiring team.'
-          : `Contact details stay with ${data.agency} unless we share a CV with you. Ask us if you’d like to see every applicant.`),
-        h('p', { class: 'fine' }, 'Questions: ', h('a', { href: `mailto:${data.contactEmail}`, text: data.contactEmail })))),
-    passwordCard(data.password, data.me.email, '/client/password', (r) => take(r, 'Saved.')))
-}
 
 const FEATURE_NAMES = {
   postJobs: ['Post vacancies', 'Write a vacancy here; we check it and publish it.'], pipeline: ['Hiring pipeline', 'Move candidates between stages, one at a time or many at once.'],
@@ -742,6 +778,144 @@ function reports() {
 function exportCsv() {
   if (data.demo) { flash('Exports aren’t available in the demo.', true); return }
   location.href = `/api/p/client/export${qs({ job: view.job, stage: route().page === 'candidates' ? view.stage : '', q: route().page === 'candidates' ? view.q : '' })}`
+}
+
+// ---------------- settings ----------------
+
+const EVENT_NAMES = {
+  application: ['New applications', 'Each time someone applies for one of your vacancies (if you see every applicant).'],
+  shared: ['Candidates we share', `When ${'{agency}'} shortlists a candidate for you.`],
+  reply: ['Candidates’ replies', 'When a candidate answers an email about the job; the reply is included if your plan has messaging.'],
+  booking: ['Interview bookings', 'When a candidate picks one of the interview times you offered.'],
+}
+const eventName = (k) => [EVENT_NAMES[k][0], EVENT_NAMES[k][1].replace('{agency}', data.agency)]
+
+/** Saves the person's own settings and keeps the answer. */
+async function saveMe(path, body, btn = null, msg = 'Saved.') {
+  const r = await busy(btn, () => api(path, { method: 'POST', body }))
+  if (r) { Object.assign(data.me, { photo: r.photo, title: r.title, phone: r.phone, display: r.display, mail: r.mail, name: r.name ?? data.me.name }); if (msg) flash(msg) }
+  return r || false
+}
+
+function settingsPage(arg) {
+  const tabs = [
+    { key: 'profile', label: 'Profile', icon: 'user', body: profileTab },
+    { key: 'company', label: 'Company', icon: 'building', body: companyTab },
+    { key: 'email', label: 'Email & alerts', icon: 'mail', body: emailTab },
+    { key: 'display', label: 'Display', icon: 'sliders', body: () => h('div', { class: 'stack' }, displayCard(data.me.display,
+      setRow('Candidates view', 'How the candidates page opens.', choice(data.me.display.layout, [['list', 'List'], ['board', 'Board']], 'Candidates view', async (v) => { const r = await saveDisplay({ layout: v }); if (r) { view.layout = v; localStorage.setItem('avg-board', v); view.listKey = '' } return r })),
+      setRow('Rows per page', 'In the candidates list.', choice(data.me.display.size, SIZES.map((n) => [n, String(n)]), 'Rows per page', async (v) => { const r = await saveDisplay({ size: v }); if (r) { view.size = v; localStorage.setItem('avg-size', v); view.listKey = '' } return r })))) },
+    { key: 'security', label: 'Sign-in & security', icon: 'lock', body: () => h('div', { class: 'stack' }, ...securityCards(data.password, data.me.email, '/client/password', (r) => take(r, 'Saved.'))) },
+    { key: 'more', label: 'Coming soon', icon: 'plug', soon: true, body: soonTab },
+  ]
+  return settingsLayout({ tabs, current: arg || 'profile', sub: `Your own settings, and ${data.company.name}’s. Changes save as you make them.` })
+}
+
+function profileTab() {
+  const me = data.me
+  const f = (name, label, attrs = {}) => h('label', {}, h('span', { class: 'lbl', text: label }), h('input', { name, maxlength: attrs.max || 120, value: attrs.value ?? '', type: attrs.type || 'text', required: attrs.required, autocomplete: attrs.auto }))
+  const save = h('button', { class: 'btn primary', type: 'submit', text: 'Save profile' })
+  const form = h('form', { class: 'set-form' },
+    h('div', { class: 'grid2' }, f('name', 'Full name', { value: me.name || '', required: true, auto: 'name' }), f('title', 'Job title', { value: me.title, max: 80, auto: 'organization-title' }),
+      f('phone', 'Phone', { value: me.phone, type: 'tel', max: 40, auto: 'tel' }), h('label', {}, h('span', { class: 'lbl', text: 'Email (sign-in)' }), h('input', { value: me.email, disabled: true }))),
+    h('div', { class: 'set-foot' }, save))
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault()
+    if (!form.reportValidity()) return
+    if (await saveMe('/me/profile', Object.fromEntries(new FormData(form).entries()), save, 'Profile saved.')) render()
+  })
+  return h('div', { class: 'stack' },
+    setCard('Your photo', 'Shown to your colleagues in the portal, and next to your notes.',
+      photoPicker({ src: me.photo, name: me.name || me.email, onSave: async (d) => { const r = await saveMe('/me/photo', { data: d }, null, ''); if (r) render(); return r } })),
+    setCard('About you', 'Your name and job title appear on messages you send to candidates.', form),
+    setCard('Your access', '', setRow('Role', me.role === 'manager' ? 'You can change candidates, vacancies and settings.' : 'You can look at everything, without changing anything.', h('span', { class: 'pill', text: me.role === 'manager' ? 'Hiring manager' : 'Viewer' })),
+      setRow('What you see', accessNote(), h('a', { class: 'btn quiet small', href: '#plan', text: 'Plan & subscription' })),
+      setRow('Profiles', 'Also looking for work? Use the same sign-in.', profileSwitch('btn quiet small'))))
+}
+
+function companyTab() {
+  const cs = data.company.settings
+  const edit = manager()
+  const f = (name, label, attrs = {}) => h('label', { class: attrs.wide ? 'span2' : null }, h('span', { class: 'lbl' }, label, attrs.hint ? h('small', { text: attrs.hint }) : null),
+    attrs.rows ? h('textarea', { name, rows: attrs.rows, maxlength: attrs.max, value: cs[name] || '', disabled: !edit, placeholder: attrs.ph })
+      : h('input', { name, type: attrs.type || 'text', maxlength: attrs.max, value: cs[name] || '', disabled: !edit, placeholder: attrs.ph }))
+  const save = h('button', { class: 'btn primary', type: 'submit', text: 'Save company details' })
+  const form = h('form', { class: 'set-form' },
+    h('div', { class: 'grid2' }, h('label', {}, h('span', { class: 'lbl', text: 'Company name' }), h('input', { value: data.company.name, disabled: true })),
+      f('website', 'Website', { max: 200, ph: 'company.com' })),
+    f('about', 'About the company', { rows: 3, max: 1000, ph: 'A few lines candidates and our team can read about you.' }),
+    f('signature', 'Email signature', { rows: 3, max: 500, hint: ' {name} becomes the sender’s name', ph: '{name}\nHiring team, Your Company Ltd\n+254 …' }),
+    edit ? h('div', { class: 'set-foot' }, save) : h('p', { class: 'fine', text: 'Only a hiring manager can change these.' }))
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault()
+    const body = Object.fromEntries(new FormData(form).entries())
+    take(await busy(save, () => api('/client/company', { method: 'POST', body })), 'Company details saved.')
+  })
+  return h('div', { class: 'stack' },
+    setCard('Logo', `Shown at the top of your portal${edit ? '' : '. Only a hiring manager can change it'}.`,
+      photoPicker({ src: data.company.logo, name: data.company.name, logo: true, readOnly: !edit, onSave: async (d) => { const r = await busy(null, () => api('/client/company', { method: 'POST', body: { logo: d } })); if (r) { const keep = data.demo; data = r; data.demo = keep; render() } return r } })),
+    setCard('Company details', 'Your name is set by our team; ask us to change it.', form),
+    setCard('Hiring inbox', 'A shared address, such as hr@yourcompany.com, that hears about your candidates as well as each person’s own email.',
+      hiringInbox(edit)))
+}
+
+function hiringInbox(edit) {
+  const cs = data.company.settings
+  const input = h('input', { type: 'email', maxlength: 254, value: cs.inbox, placeholder: 'hr@yourcompany.com', disabled: !edit, 'aria-label': 'Hiring inbox address' })
+  const save = h('button', { class: 'btn quiet small', type: 'button', text: 'Save address', disabled: !edit })
+  save.addEventListener('click', async () => {
+    if (input.value && !input.checkValidity()) { input.reportValidity(); return }
+    if (!input.value && cs.inbox && !(await ask({ title: 'Stop using the hiring inbox?', text: `${cs.inbox} will no longer get emails about your candidates.`, ok: 'Stop', danger: true }))) return
+    take(await busy(save, () => api('/client/company', { method: 'POST', body: { inbox: input.value.trim() } })), input.value ? 'Hiring inbox saved.' : 'Hiring inbox removed.')
+  })
+  return h('div', {},
+    setRow('Address', 'Leave it empty if you don’t have one.', input, save),
+    ...Object.keys(EVENT_NAMES).map((k) => setRow(...eventName(k), toggle(cs.inboxEvents[k], eventName(k)[0], async (on) => {
+      if (!cs.inbox) { flash('Add the hiring inbox address first.', true); return false }
+      const r = await busy(null, () => api('/client/company', { method: 'POST', body: { inboxEvents: { [k]: on } } }))
+      if (r) { const keep = data.demo; data = r; data.demo = keep; flash('Saved.') }
+      return r || false
+    }, !edit || !cs.inbox))))
+}
+
+function emailTab() {
+  const m = data.me.mail
+  const to = h('input', { type: 'email', maxlength: 254, value: m.to, placeholder: data.me.email, 'aria-label': 'Send my emails to' })
+  const saveTo = h('button', { class: 'btn quiet small', type: 'button', text: 'Save' })
+  saveTo.addEventListener('click', async () => {
+    if (to.value && !to.checkValidity()) { to.reportValidity(); return }
+    if (to.value.trim() && to.value.trim() !== m.to && !(await ask({ title: `Send your emails to ${to.value.trim()}?`, text: 'Alerts about candidates and copies of your messages will go there instead of your sign-in address. You still sign in with your sign-in address.', ok: 'Use this address', icon: 'mail', risky: false }))) return
+    if (await saveMe('/me/prefs', { mail: { to: to.value.trim() } }, saveTo)) render()
+  })
+  const test = h('button', { class: 'btn quiet small', type: 'button' }, svg(ICON.mail, 15), 'Send a test')
+  test.addEventListener('click', async () => { const r = await busy(test, () => api('/me/test-mail', { method: 'POST' })); if (r) flash(`Test email sent to ${r.to}. Check your inbox (and spam folder).`) })
+  const setEvent = (k) => async (on) => !!(await saveMe('/me/prefs', { mail: { to: m.to, copyMe: m.copyMe, notify: { [k]: on } } }))
+  return h('div', { class: 'stack' },
+    setCard('Your email', 'Use your own mailbox: alerts about your candidates and copies of your messages arrive where you choose.',
+      setRow('Send my emails to', `Empty: your sign-in address, ${data.me.email}.`, to, saveTo),
+      setRow('Check it works', 'We send one email to the address above.', test)),
+    setCard('What to email me about', 'Each person chooses for themselves. Nothing here changes what candidates receive.',
+      ...Object.keys(EVENT_NAMES).map((k) => setRow(...eventName(k), toggle(m.notify[k], eventName(k)[0], setEvent(k))))),
+    setCard('Messages to candidates', `You write in the portal; candidates get it from ${data.agency}’s address with your name and signature, and their replies come back to the portal (and to you, if “Candidates’ replies” is on).`,
+      setRow('Send me a copy', 'A copy of each message you send, to your email.', toggle(m.copyMe, 'Send me a copy', async (on) => !!(await saveMe('/me/prefs', { mail: { to: m.to, copyMe: on, notify: m.notify } })))),
+      setRow('Signature', 'Set by a hiring manager under Company.', h('a', { class: 'btn quiet small', href: '#settings/company', text: 'Edit signature' }))),
+    setCard('More ways', '', comingSoon([
+      ['mail', 'Send from your own mailbox', 'Connect Gmail or Outlook so messages go from your own address.'],
+      ['clock', 'Daily summary', 'One email a day with everything new, instead of one email each time.'],
+    ])))
+}
+
+function soonTab() {
+  return setCard('On the way', 'We’re building these next. Tell us which matter most to you.', comingSoon([
+    ['calendar', 'Calendar sync', 'Interviews appear in your Google or Outlook calendar automatically.'],
+    ['video', 'Video interviews', 'Meeting links created for you when you offer interview times.'],
+    ['phone', 'WhatsApp and SMS alerts', 'Hear about new candidates on your phone.'],
+    ['file', 'Offer letters', 'Prepare, send and track offer letters from the portal.'],
+    ['spark', 'Scorecards', 'Rate every candidate against the same criteria, as a team.'],
+    ['employer', 'Careers page for your website', 'Show your live vacancies on your own site.'],
+    ['download', 'Scheduled reports', 'Hiring reports emailed to you every week or month.'],
+    ['plug', 'API and integrations', 'Connect your HR system to your vacancies and candidates.'],
+  ]), h('div', { class: 'set-foot' }, h('a', { class: 'btn quiet small', href: mailUs('features we would like'), text: 'Tell us what you need' })))
 }
 
 function messageBox(c) {

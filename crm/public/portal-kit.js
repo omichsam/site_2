@@ -124,6 +124,15 @@ export const ICON = {
   download: line('M12 4v11M7.5 10.5L12 15l4.5-4.5M5 19.5h14'),
   arrow: line('M5 12h14M13 6l6 6-6 6'),
   spark: line('M12 3.5v4M12 16.5v4M3.5 12h4M16.5 12h4M6 6l2.6 2.6M15.4 15.4L18 18M6 18l2.6-2.6M15.4 8.6L18 6'),
+  alert: line('M12 4L2.8 19.5h18.4zM12 10v4.5') + '<circle cx="12" cy="17" r="1" fill="currentColor"/>',
+  help: '<circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.8"/>' + line('M9.7 9.5a2.4 2.4 0 0 1 4.6.9c0 1.6-2.3 2-2.3 3.6') + '<circle cx="12" cy="16.8" r="1" fill="currentColor"/>',
+  trash: line('M4.5 7h15M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13M10 11v5.5M14 11v5.5'),
+  camera: line('M4 8h3l1.5-2.5h7L17 8h3a1 1 0 0 1 1 1v9.5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z') + '<circle cx="12" cy="13.3" r="3.6" fill="none" stroke="currentColor" stroke-width="1.8"/>',
+  gear: '<circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.8"/>' + line('M12 3.5v2.2M12 18.3v2.2M3.5 12h2.2M18.3 12h2.2M6 6l1.6 1.6M16.4 16.4L18 18M6 18l1.6-1.6M16.4 7.6L18 6'),
+  sliders: line('M4 7h9M17 7h3M4 17h3M11 17h9') + '<circle cx="15" cy="7" r="2" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="9" cy="17" r="2" fill="none" stroke="currentColor" stroke-width="1.8"/>',
+  plug: line('M9 3.5v5M15 3.5v5M6.5 8.5h11V12a5.5 5.5 0 0 1-11 0zM12 17.5v3'),
+  sidebar: '<rect x="3.5" y="4.5" width="17" height="15" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/>' + line('M9.5 4.5v15'),
+  building: line('M4.5 20.5V5.5a1 1 0 0 1 1-1h8a1 1 0 0 1 1 1v15M14.5 9.5h4a1 1 0 0 1 1 1v10M3 20.5h18M8 8h3M8 11.5h3M8 15h3'),
 }
 
 /** What each side of the sign-in page says. */
@@ -228,9 +237,10 @@ export function profileSwitch(className = 'quiet small') {
     if (me.other?.paused) return
     const btn = h('button', { class: className, type: 'button' }, svg(k === 'applicant' ? ICON.seeker : ICON.employer, 16), has ? `Switch to ${AUDIENCE[k].label.toLowerCase()}` : k === 'client' ? 'Also hiring? Add an employer profile' : 'Add a job seeker profile')
     btn.addEventListener('click', async () => {
-      if (!has && !confirm(k === 'client'
-        ? `Add an employer profile to ${me.email}? You'll tell us about your company, and we confirm new employers by hand.`
-        : `Add a job seeker profile to ${me.email}? You can then apply for jobs with the same sign-in.`)) return
+      if (has ? !(await ask({ title: `Switch to your ${AUDIENCE[k].label.toLowerCase()} profile?`, text: 'You stay signed in; this page closes and the other one opens.', ok: 'Switch', icon: 'user', risky: false }))
+        : !(await ask({ title: k === 'client' ? 'Add an employer profile?' : 'Add a job seeker profile?', ok: 'Add profile', icon: 'user', text: k === 'client'
+          ? `It uses the same sign-in, ${me.email}. You'll tell us about your company, and we confirm new employers by hand.`
+          : `It uses the same sign-in, ${me.email}. You can then apply for jobs too.` }))) return
       const r = await busy(btn, () => api('/switch', { method: 'POST', body: { kind: k, create: !has } }))
       if (r) location.assign(AUDIENCE[k].page)
     })
@@ -431,7 +441,7 @@ export function passwordCard(info, email, path, onSaved) {
     h('div', { class: 'grid2' }, h('label', {}, set ? 'New password' : 'Password', peekable(pw)), h('label', {}, 'Type it again', again)),
     h('div', { class: 'btns' }, save,
       set ? h('button', { class: 'quiet', type: 'button', text: 'Remove password', onclick: async (e) => {
-        if (!confirm('Remove your password? You can still sign in with an emailed link, Google or LinkedIn.')) return
+        if (!(await ask({ title: 'Remove your password?', text: 'You can still sign in with an emailed link, Google or LinkedIn.', ok: 'Remove password', danger: true }))) return
         const r = await busy(e.target, () => api(path, { method: 'DELETE' }))
         if (r) { onSaved(r); flash('Your password is removed.') }
       } }) : null))
@@ -452,8 +462,167 @@ export function passwordCard(info, email, path, onSaved) {
 }
 
 export async function signOut() {
+  if (!(await ask({ title: 'Sign out?', text: 'You’ll need to sign in again to come back. Anything you haven’t saved on this page is lost.', ok: 'Sign out', icon: 'logout' }))) return
   await api('/signout', { method: 'POST' }).catch(() => {})
   location.reload()
+}
+
+// ---------------- shared by both portals: confirmations, display, photos and settings ----------------
+
+/** The person's display choices (Settings → Display), applied to the whole page. Kept on this device too, so the page never flashes. */
+let display = { density: 'comfortable', side: 'full', confirm: 'all' }
+export const displayPrefs = () => display
+export function applyDisplay(d = {}) {
+  display = { ...display, ...d }
+  document.body.classList.toggle('compact', display.density === 'compact')
+  try { localStorage.setItem('avg-display', JSON.stringify(display)) } catch {}
+}
+try { applyDisplay(JSON.parse(localStorage.getItem('avg-display') || '{}')) } catch {}
+
+/**
+ * Asks before doing something. One dialog for both portals, so every confirmation looks and works
+ * the same. Things that can't be undone, delete or sign out (risky, the default) are always
+ * asked; routine changes (risky: false) only when the person chose "Always ask" in Settings → Display.
+ * Resolves true to go ahead. On risky ones the safe button has the focus, so Enter can't do harm.
+ */
+export function ask({ title, text = '', ok = 'Continue', cancel = 'Cancel', danger = false, risky = true, icon = '' } = {}) {
+  if (!risky && display.confirm === 'risky') return Promise.resolve(true)
+  return new Promise((resolve) => {
+    const prev = document.activeElement
+    let wrap
+    const done = (v) => {
+      wrap.classList.remove('in'); setTimeout(() => wrap.remove(), 160)
+      document.removeEventListener('keydown', key, true); prev?.focus?.(); resolve(v)
+    }
+    const no = h('button', { class: 'btn quiet', type: 'button', text: cancel, onclick: () => done(false) })
+    const yes = h('button', { class: `btn ${danger ? 'danger-fill' : 'primary'}`, type: 'button', text: ok, onclick: () => done(true) })
+    const box = h('div', { class: 'ask', role: 'alertdialog', 'aria-modal': 'true', 'aria-labelledby': 'ask-t', 'aria-describedby': text ? 'ask-d' : null },
+      h('span', { class: `ask-ic${danger ? ' bad' : ''}` }, svg(ICON[icon] || (danger ? ICON.alert : ICON.help), 22)),
+      h('div', { class: 'ask-t' }, h('h2', { id: 'ask-t', text: title }), text ? h('p', { id: 'ask-d', text }) : null),
+      h('div', { class: 'ask-btns' }, no, yes))
+    const key = (e) => {
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); done(false) }
+      if (e.key === 'Tab') { e.preventDefault(); (document.activeElement === yes ? no : yes).focus() }
+    }
+    wrap = h('div', { class: 'ask-wrap', onclick: (e) => { if (e.target === wrap) done(false) } }, box)
+    document.body.append(wrap)
+    requestAnimationFrame(() => wrap.classList.add('in'))
+    ;(danger || risky ? no : yes).focus()
+    document.addEventListener('keydown', key, true)
+  })
+}
+
+/** A person's picture, or their initials when they have none. */
+export const avatar = (name, photo, cls = '') => photo
+  ? h('img', { class: `avatar photo ${cls}`, src: photo, alt: '', loading: 'lazy' })
+  : h('span', { class: `avatar ${cls}`, text: initials(name) })
+
+/** Shrinks a picture in the browser before it's sent: photos are cropped square; logos keep their shape. */
+async function shrink(file, max, square) {
+  const img = await createImageBitmap(file)
+  const side = Math.min(img.width, img.height)
+  const [sw, sh] = square ? [side, side] : [img.width, img.height]
+  const scale = Math.min(1, max / Math.max(sw, sh))
+  const c = Object.assign(document.createElement('canvas'), { width: Math.round(sw * scale), height: Math.round(sh * scale) })
+  const g = c.getContext('2d')
+  if (square) g.fillStyle = '#fff', g.fillRect(0, 0, c.width, c.height)
+  g.drawImage(img, square ? (img.width - side) / 2 : 0, square ? (img.height - side) / 2 : 0, sw, sh, 0, 0, c.width, c.height)
+  return square ? c.toDataURL('image/jpeg', 0.86) : c.toDataURL('image/png')
+}
+
+/** Upload, change or remove a picture (a person's photo, or a company logo). onSave(dataUrl | null) returns the server's answer. */
+export function photoPicker({ src, name, logo = false, onSave, readOnly = false }) {
+  const preview = h('span', { class: `pic-preview${logo ? ' logo' : ''}` })
+  const paint = (url) => preview.replaceChildren(url ? h('img', { src: url, alt: '' }) : logo ? svg(ICON.building, 30) : h('span', { text: initials(name) }))
+  paint(src)
+  const file = h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp', hidden: true })
+  const pick = h('button', { class: 'btn quiet small', type: 'button', onclick: () => file.click() }, svg(ICON.camera, 16), src ? 'Change' : 'Upload')
+  const drop = h('button', { class: 'btn quiet small danger', type: 'button', hidden: !src }, svg(ICON.trash, 15), 'Remove')
+  file.addEventListener('change', async () => {
+    const f = file.files[0]
+    file.value = ''
+    if (!f) return
+    if (!/^image\/(png|jpeg|webp)$/.test(f.type)) { flash('Choose a JPG, PNG or WebP picture.', true); return }
+    if (f.size > 10 * 1048576) { flash('That picture is over 10 MB. Choose a smaller one.', true); return }
+    let data
+    try { data = await shrink(f, logo ? 320 : 256, !logo) } catch { flash('That picture could not be read. Try another.', true); return }
+    const r = await busy(pick, () => onSave(data))
+    if (r) { paint(data); drop.hidden = false; pick.lastChild.textContent = 'Change'; flash(logo ? 'Logo saved.' : 'Photo saved.') }
+  })
+  drop.addEventListener('click', async () => {
+    if (!(await ask({ title: logo ? 'Remove the logo?' : 'Remove your photo?', text: logo ? 'Your company’s initials show instead.' : 'Your initials show instead.', ok: 'Remove', danger: true }))) return
+    const r = await busy(drop, () => onSave(null))
+    if (r) { paint(null); drop.hidden = true; pick.lastChild.textContent = 'Upload'; flash(logo ? 'Logo removed.' : 'Photo removed.') }
+  })
+  return h('div', { class: 'pic' }, preview,
+    readOnly ? null : h('div', { class: 'pic-acts' }, h('div', { class: 'btns' }, pick, drop), h('small', { class: 'fine', text: logo ? 'PNG with a transparent background looks best. Shown in your portal and emails.' : 'A clear photo of your face. JPG, PNG or WebP.' })), file)
+}
+
+/**
+ * The settings area: tabs down the side (across the top on phones), one section at a time.
+ * tabs: [{ key, label, icon, body: () => Node }]; links are #<base>/<key>.
+ */
+export function settingsLayout({ tabs, current, base = 'settings', title = 'Settings', sub = '' }) {
+  const tab = tabs.find((t) => t.key === current) || tabs[0]
+  return h('div', { class: 'stack-lg settings-page' },
+    pageHead(title, sub),
+    h('div', { class: 'set-wrap' },
+      h('nav', { class: 'set-nav', 'aria-label': 'Settings sections' }, ...tabs.map((t) => h('a', { href: `#${base}/${t.key}`, class: t === tab ? 'on' : null, 'aria-current': t === tab ? 'page' : null },
+        svg(ICON[t.icon] || ICON.gear, 17), h('span', { text: t.label }), t.soon ? h('span', { class: 'soon-dot', title: 'Coming soon' }) : null))),
+      h('div', { class: 'set-body' }, tab.body())))
+}
+/** A card of settings: a title, a line about it, then rows. */
+export const setCard = (title, desc, ...rows) => h('section', { class: 'card set-card' }, h('div', { class: 'set-h' }, h('h2', { text: title }), desc ? h('p', { class: 'fine', text: desc }) : null), ...rows.filter(Boolean))
+/** One setting: what it is on the left, the control on the right. */
+export const setRow = (label, hint, ...control) => h('div', { class: 'set-row' }, h('div', { class: 'set-l' }, h('b', { text: label }), hint ? h('small', { text: hint }) : null), h('div', { class: 'set-c' }, ...control.filter(Boolean)))
+/** An on/off switch. */
+export function toggle(on, label, onChange, disabled = false) {
+  const b = h('button', { type: 'button', role: 'switch', class: 'switch', 'aria-checked': String(!!on), 'aria-label': label, disabled })
+  b.addEventListener('click', async () => {
+    const next = b.getAttribute('aria-checked') !== 'true'
+    b.setAttribute('aria-checked', String(next))
+    if ((await onChange(next)) === false) b.setAttribute('aria-checked', String(!next))
+  })
+  return b
+}
+/** A choice of a few options, as a segmented control. */
+export function choice(value, options, label, onChange) {
+  const box = h('div', { class: 'seg-ctl', role: 'radiogroup', 'aria-label': label })
+  const paint = (v) => [...box.children].forEach((b) => { const on = b.dataset.v === String(v); b.classList.toggle('on', on); b.setAttribute('aria-checked', String(on)) })
+  box.append(...options.map(([v, l]) => h('button', { type: 'button', role: 'radio', 'data-v': String(v), text: l, onclick: async () => { const old = value; paint(v); value = v; if ((await onChange(v)) === false) { paint(old); value = old } } })))
+  paint(value)
+  return box
+}
+/** Features on the way: shown so people know they're coming. */
+export const comingSoon = (items) => h('ul', { class: 'soon-grid' }, ...items.map(([icon, t, d]) => h('li', {},
+  h('span', { class: 'soon-ic' }, svg(ICON[icon] || ICON.spark, 18)), h('span', {}, h('b', {}, t, h('span', { class: 'pill soon xs', text: 'Coming soon' })), h('small', { text: d })))))
+
+/** Saves display choices for this person (all their devices), and applies them now. */
+export async function saveDisplay(d) {
+  const r = await busy(null, () => api('/me/prefs', { method: 'POST', body: { display: d } }))
+  if (r) { applyDisplay(r.display); flash('Saved.') }
+  return r ? r : false
+}
+
+/** The Display settings, the same in both portals; extra rows are the portal's own. */
+export function displayCard(d, ...extra) {
+  return setCard('Display', 'How the portal looks and behaves for you, on every device you sign in on.',
+    setRow('Density', 'Compact fits more on the screen, with smaller spacing and text.', choice(d.density, [['comfortable', 'Comfortable'], ['compact', 'Compact']], 'Density', (v) => saveDisplay({ density: v }))),
+    setRow('Side menu', 'On computers: full, or icons only for more room.', choice(d.side, [['full', 'Full'], ['mini', 'Icons only']], 'Side menu', async (v) => { const r = await saveDisplay({ side: v }); document.querySelector('.shell')?.classList.toggle('mini', v === 'mini'); return r })),
+    setRow('Ask before acting', 'We always ask before anything that deletes, can’t be undone or signs you out. Choose whether to be asked for everyday changes too.',
+      choice(d.confirm, [['all', 'Always ask'], ['risky', 'Only for risky actions']], 'Ask before acting', (v) => saveDisplay({ confirm: v }))),
+    ...extra)
+}
+
+/** Security: password, and signing out. */
+export function securityCards(info, email, path, onSaved) {
+  return [
+    passwordCard(info, email, path, onSaved),
+    setCard('Signing out', 'Signing out on this device ends this session only.',
+      setRow('This device', 'You’ll be asked to confirm.', h('button', { class: 'btn quiet small', type: 'button', onclick: signOut }, svg(ICON.logout, 16), 'Sign out')),
+      setRow('Every device', 'Sign out wherever you’re signed in, for example after using a shared computer.', h('span', { class: 'pill soon', text: 'Coming soon' })),
+      setRow('Two-step sign-in', 'A code from your phone as well as your password.', h('span', { class: 'pill soon', text: 'Coming soon' }))),
+  ]
 }
 
 /** The bar at the top: who is signed in, and Sign out. */
@@ -483,26 +652,51 @@ export function tabs(list, current, onPick) {
  * bar on phones. `top` adds a bar above the page on computers: { crumb, badge, search, actions }.
  * A nav item may link elsewhere than #key with `href`, and show a lock when `locked`.
  */
-export function appShell({ title, sub, nav, current, user, banner = '', main, top = null }) {
-  const root = h('div', { class: 'shell' })
+export function appShell({ title, sub, nav, current, user, banner = '', main, top = null, logo = null }) {
+  const root = h('div', { class: `shell${display.side === 'mini' ? ' mini' : ''}` })
   const open = () => { root.classList.add('nav-open'); root.querySelector('.side-link.on, .side-link')?.focus() }
   const close = () => root.classList.remove('nav-open')
-  const link = (n, cls) => h('a', { href: n.href || `#${n.key}`, class: `${cls}${n.key === current ? ' on' : ''}${n.locked ? ' nav-locked' : ''}`, 'aria-current': n.key === current ? 'page' : null, onclick: close, title: n.locked ? `${n.label}: not in your plan` : null },
+  const link = (n, cls) => h('a', { href: n.href || `#${n.key}`, class: `${cls}${n.key === current ? ' on' : ''}${n.locked ? ' nav-locked' : ''}`, 'aria-current': n.key === current ? 'page' : null, onclick: close, title: n.locked ? `${n.label}: not in your plan` : n.label },
     svg(ICON[n.icon] || ICON.grid, 20), h('span', { class: 'nav-lbl', text: cls === 'm-tab' ? n.short || n.label : n.label }),
     n.badge ? h('span', { class: 'badge', text: String(n.badge) }) : n.locked && cls !== 'm-tab' ? h('span', { class: 'nav-lock' }, svg(ICON.lock, 14)) : null)
-  const mark = () => h('img', { class: 'brand-mark', src: '/brand/avenyra-mark.png', alt: '', width: 26, height: 28 })
+  const mark = () => h('img', { class: `brand-mark${logo ? ' own' : ''}`, src: logo || '/brand/avenyra-mark.png', alt: '', width: 26, height: 28 })
+  // Sections open and close (remembered on this device); the one you're in always stays open.
+  let closed = []
+  try { closed = JSON.parse(localStorage.getItem('avg-nav-closed') || '[]') } catch {}
   const items = []
-  let section = null
+  const groups = []
   for (const n of nav) {
-    if (n.section && n.section !== section) { section = n.section; items.push(h('p', { class: 'side-sec', text: n.section })) }
-    items.push(link(n, 'side-link'))
+    const g = n.section || ''
+    let grp = groups.find((x) => x.name === g)
+    if (!grp) { grp = { name: g, list: [] }; groups.push(grp) }
+    grp.list.push(n)
+  }
+  for (const g of groups) {
+    const links = g.list.map((n) => link(n, 'side-link'))
+    if (!g.name) { items.push(...links); continue }
+    const here = g.list.some((n) => n.key === current)
+    const isOpen = here || !closed.includes(g.name)
+    const body = h('div', { class: 'side-grp-b' }, ...links)
+    const head = h('button', { class: 'side-sec', type: 'button', 'aria-expanded': String(isOpen), title: g.name }, h('span', { text: g.name }), h('span', { class: 'caret', 'aria-hidden': 'true', text: '▾' }))
+    head.addEventListener('click', () => {
+      const open = head.getAttribute('aria-expanded') !== 'true'
+      head.setAttribute('aria-expanded', String(open)); grp.classList.toggle('closed', !open)
+      closed = open ? closed.filter((x) => x !== g.name) : [...new Set([...closed, g.name])]
+      try { localStorage.setItem('avg-nav-closed', JSON.stringify(closed)) } catch {}
+    })
+    const grp = h('div', { class: `side-grp${isOpen ? '' : ' closed'}` }, head, body)
+    items.push(grp)
   }
   const side = h('aside', { class: 'side', 'aria-label': 'Main menu' },
     h('div', { class: 'side-brand' }, mark(), h('span', {}, h('b', { text: title }), h('small', { text: sub })),
-      h('button', { class: 'icon-btn side-close', type: 'button', 'aria-label': 'Close menu', onclick: close }, svg(ICON.close, 20))),
+      h('button', { class: 'icon-btn side-close', type: 'button', 'aria-label': 'Close menu', onclick: close }, svg(ICON.close, 20)),
+      h('button', { class: 'icon-btn side-mini', type: 'button', title: 'Show or hide the menu labels', 'aria-label': 'Show or hide the menu labels', onclick: () => {
+        const mini = !root.classList.contains('mini'); root.classList.toggle('mini', mini); applyDisplay({ side: mini ? 'mini' : 'full' })
+        api('/me/prefs', { method: 'POST', body: { display: { side: mini ? 'mini' : 'full' } } }).catch(() => {})
+      } }, svg(ICON.sidebar, 18))),
     h('nav', { class: 'side-nav' }, ...items),
     h('div', { class: 'side-foot' }, profileSwitch('quiet small wide'),
-      h('div', { class: 'side-user' }, h('span', { class: 'avatar', text: initials(user.name || user.email) }),
+      h('div', { class: 'side-user' }, avatar(user.name || user.email, user.photo),
         h('span', { class: 'u' }, h('b', { text: user.name || user.email }), h('small', { text: user.line || user.email })),
         h('button', { class: 'icon-btn', type: 'button', title: 'Sign out', 'aria-label': 'Sign out', onclick: signOut }, svg(ICON.logout, 19)))))
   const primary = nav.filter((n) => n.primary).slice(0, 4)
@@ -510,7 +704,7 @@ export function appShell({ title, sub, nav, current, user, banner = '', main, to
   const mTop = h('header', { class: 'm-top' },
     h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Open menu', onclick: open }, svg(ICON.menu, 22)),
     h('span', { class: 'm-brand' }, mark(), h('b', { text: title })),
-    h('a', { class: 'avatar sm', href: '#account', 'aria-label': 'Your account', text: initials(user.name || user.email) }))
+    h('a', { class: 'm-me', href: '#settings', 'aria-label': 'Your settings' }, avatar(user.name || user.email, user.photo, 'sm')))
   let desk = null
   if (top) {
     let search = null
@@ -525,7 +719,7 @@ export function appShell({ title, sub, nav, current, user, banner = '', main, to
         i ? h('span', { class: 'sep', 'aria-hidden': 'true', text: '/' }) : null,
         i === all.length - 1 ? h('b', { text: c.label }) : h('a', { href: c.href, text: c.label })])),
       top.badge || null, search, h('span', { class: 'top-acts' }, ...(top.actions || []).filter(Boolean)),
-      h('a', { class: 'top-user', href: '#account', 'aria-label': 'Your account' }, h('span', { class: 'avatar sm', text: initials(user.name || user.email) }), h('span', { text: (user.name || user.email).split(/\s+/)[0] })))
+      h('a', { class: 'top-user', href: '#settings', 'aria-label': 'Your settings' }, avatar(user.name || user.email, user.photo, 'sm'), h('span', { text: (user.name || user.email).split(/\s+/)[0] })))
   }
   const bottom = h('nav', { class: 'm-tabs', 'aria-label': 'Main' }, ...primary.map((n) => link(n, 'm-tab')),
     h('button', { class: `m-tab${moreOn ? ' on' : ''}`, type: 'button', onclick: open }, svg(ICON.more, 20), h('span', { class: 'nav-lbl', text: 'More' })))

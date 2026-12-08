@@ -15,6 +15,7 @@ import { application, fillVars, longDate, OFFER_SELECT, type OfferRow, recruiter
 import { sendMail } from './mail'
 import { deleteMailData } from './mailbox'
 import { notify } from './notify'
+import { tellEmployer } from './employer-mail'
 import { can, denied } from './permissions'
 import { type Settings, settings, type Stage } from './settings'
 import { type Env, clean, clientIp, fail, json, nowIso, overLimit, randomHex } from './util'
@@ -123,6 +124,7 @@ export async function applicantRoute(req: Request, env: Env, url: URL, ctx: Exec
       if (!taken.meta.changes) return fail('Someone has just taken that time. Please choose another.', 409)
       const taskId = await bookInterview(env, s, slot, e, ctx)
       await env.DB.prepare('UPDATE interview_slots SET task_id = ? WHERE id = ?').bind(taskId, slot.id).run()
+      ctx.waitUntil(tellEmployer(env, e.id, 'booking', { when: `${slot.starts_on} at ${slot.starts_at}` }))
       return json({ ok: true, ...(await applicantView(env, s, (await getEnquiry(env, e.ref)) ?? e)) })
     }
     case 'cancel-booking': {

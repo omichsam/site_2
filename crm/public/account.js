@@ -3,16 +3,18 @@
 //  - Find jobs (search, filter by field, save for later, apply with the saved profile and CV),
 //    My applications, Saved jobs, Profile & CV, Job alerts, Privacy.
 import {
-  afterSignIn, ago, api, appShell, busy, demoBanner, empty, flash, h, ICON, kpi, pageHead, passwordCard, signInPage, size, svg, when,
+  afterSignIn, ago, api, appShell, applyDisplay, ask, busy, comingSoon, demoBanner, displayCard, empty, flash, h, ICON, kpi, pageHead, photoPicker, profileSwitch,
+  securityCards, setCard, setRow, settingsLayout, signInPage, size, svg, toggle, when,
 } from './portal-kit.js'
 
 const app = document.getElementById('app')
 let data = null
 let jobs = []
-const PAGES = ['dashboard', 'vacancies', 'applications', 'saved', 'profile', 'alerts', 'privacy']
+const PAGES = ['dashboard', 'vacancies', 'applications', 'saved', 'profile', 'alerts', 'privacy', 'settings']
 // #apply=<slug> (from the website's Apply button) opens Find jobs with that job's form ready.
 const applyTarget = () => { const m = location.hash.match(/^#apply=([\w-]+)$/); return m ? m[1] : '' }
-const hashTab = () => { const t = location.hash.slice(1); return applyTarget() ? 'vacancies' : PAGES.includes(t) ? t : 'dashboard' }
+const hashTab = () => { const t = location.hash.slice(1).split('/')[0]; return applyTarget() ? 'vacancies' : PAGES.includes(t) ? t : 'dashboard' }
+const hashArg = () => decodeURIComponent(location.hash.slice(1).split('/').slice(1).join('/'))
 let tab = hashTab()
 const openApply = new Set()
 let scrollTo = ''
@@ -31,6 +33,7 @@ async function start() {
     if (me.kind !== 'applicant') { const e = new Error('Please sign in.'); e.signedOut = true; throw e }
     const [d, j] = await Promise.all([api('/applicant'), fetch('/api/jobs').then((r) => r.json()).catch(() => ({ jobs: [] }))])
     data = d; jobs = j.jobs || []
+    if (data.me?.display) applyDisplay(data.me.display)
     const want = applyTarget()
     if (want && jobs.some((x) => x.slug === want) && !data.applied.includes(want)) { openApply.add(want); scrollTo = want }
     draw()
@@ -45,7 +48,7 @@ async function start() {
 }
 
 /** Goes to a page (and keeps its place in the address). */
-const go = (k) => { tab = k; history.replaceState(null, '', `#${k}`); draw(); window.scrollTo(0, 0) }
+const go = (k) => { tab = k.split('/')[0]; history.replaceState(null, '', `#${k}`); draw(); window.scrollTo(0, 0) }
 const saved = () => data.saved || []
 const isSaved = (slug) => saved().includes(slug)
 const active = () => data.applications.filter((a) => !a.step.final)
@@ -57,18 +60,19 @@ function draw() {
     { key: 'vacancies', label: 'Find jobs', icon: 'search', primary: true },
     { key: 'applications', label: 'My applications', short: 'Applied', icon: 'file', badge: todo || null, primary: true },
     { key: 'saved', label: 'Saved jobs', icon: 'bookmark', badge: saved().filter((s) => jobs.some((j) => j.slug === s)).length || null },
-    { key: 'profile', label: 'Profile & CV', short: 'Profile', icon: 'user', primary: true },
-    { key: 'alerts', label: 'Job alerts', icon: 'bell' },
-    { key: 'privacy', label: 'Privacy & account', icon: 'shield' },
+    { key: 'profile', label: 'Profile & CV', short: 'Profile', icon: 'user', primary: true, section: 'Account' },
+    { key: 'alerts', label: 'Job alerts', icon: 'bell', section: 'Account' },
+    { key: 'privacy', label: 'Privacy & account', icon: 'shield', section: 'Account' },
+    { key: 'settings', label: 'Settings', icon: 'gear', section: 'Account' },
   ]
   const titled = (title, sub, body) => h('div', { class: 'stack-lg' }, pageHead(title, sub), body)
   const main = tab === 'vacancies' ? vacancies() : tab === 'applications' ? applications() : tab === 'saved' ? savedJobs()
     : tab === 'profile' ? titled('Profile & CV', 'Used to fill in your applications. Our recruiters see it with them.', profile())
     : tab === 'alerts' ? titled('Job alerts', 'Hear about new vacancies first.', alerts())
-    : tab === 'privacy' ? titled('Privacy & account', 'Your data, and your account.', privacy()) : dashboard()
+    : tab === 'privacy' ? titled('Privacy & account', 'Your data, and your account.', privacy()) : tab === 'settings' ? settings() : dashboard()
   app.replaceChildren(appShell({
     title: `${data.company} careers`, sub: 'Your job seeker account', nav, current: tab,
-    user: { name: data.profile.name, email: data.email, line: data.email },
+    user: { name: data.profile.name, email: data.email, line: data.email, photo: data.me?.photo },
     banner: demoBanner(data.demo), main,
   }))
   document.title = `${nav.find((n) => n.key === tab)?.label ?? 'Account'} · ${data.company} careers`
@@ -304,10 +308,10 @@ function profile() {
         : h('p', { class: 'muted', text: `Keep your CV here and it is sent with each application. PDF or Word, up to ${data.cvMaxMb} MB.` }),
       h('div', { class: 'btns' }, file, up,
         p.cv ? h('a', { class: 'btn quiet', href: '/api/p/applicant/cv', text: 'Download' }) : null,
-        p.cv ? h('button', { class: 'quiet', type: 'button', text: 'Remove', onclick: async (e) => { if (!confirm('Remove the CV from your account? Applications you already sent keep their CV.')) return; const r = await busy(e.target, () => api('/applicant/cv', { method: 'DELETE' })); if (r) { data = r; draw(); flash('The CV is removed from your account.') } } }) : null),
+        p.cv ? h('button', { class: 'quiet', type: 'button', text: 'Remove', onclick: async (e) => { if (!(await ask({ title: 'Remove your CV?', text: 'It’s deleted from your account. Applications you already sent keep their CV.', ok: 'Remove CV', danger: true }))) return; const r = await busy(e.target, () => api('/applicant/cv', { method: 'DELETE' })); if (r) { data = r; draw(); flash('The CV is removed from your account.') } } }) : null),
       h('p', { class: 'fine', text: 'Applications you have already sent keep the CV they were sent with.' })),
     h('section', { class: 'card' }, h('h2', { text: 'Your profile' }), h('p', { class: 'fine', text: 'Used to fill in your applications. Our recruitment team sees it with your applications.' }), form),
-    passwordCard(data.password, data.email, '/applicant/password', (r) => { data = r; draw() }))
+    h('section', { class: 'card' }, h('h2', { text: 'Photo, password and display' }), h('p', { class: 'fine', text: 'These are in Settings.' }), h('div', { class: 'btns' }, h('a', { class: 'btn quiet small', href: '#settings/photo', text: 'Open settings' }))))
 }
 
 
@@ -333,20 +337,50 @@ function alerts() {
     h('div', { class: 'btns' }, save))
 }
 
+// ---------------- settings (the same building blocks as the employer portal) ----------------
+
+function settings() {
+  const me = data.me || { display: {} }
+  const keep = (r) => { if (r) Object.assign(data.me, r); return r || false }
+  const tabs = [
+    { key: 'photo', label: 'Photo', icon: 'camera', body: () => setCard('Your photo', 'Shown in your account. Employers don’t see it yet.',
+      photoPicker({ src: me.photo, name: data.profile.name || data.email, onSave: async (d) => { const r = keep(await busy(null, () => api('/me/photo', { method: 'POST', body: { data: d } }))); if (r) draw(); return r } })) },
+    { key: 'email', label: 'Email & alerts', icon: 'mail', body: () => h('div', { class: 'stack' },
+      setCard('Emails we send you', `To ${data.email}.`,
+        setRow('Application updates', 'Interview invitations, requests for documents and decisions. Always on, so you never miss a step.', toggle(true, 'Application updates', () => false, true)),
+        setRow('Job alerts', data.alerts.on ? 'On: new vacancies that match, at most once a day.' : 'Off.', toggle(data.alerts.on, 'Job alerts', async (on) => {
+          const r = await busy(null, () => api('/applicant/alerts', { method: 'PUT', body: { ...data.alerts, on } }))
+          if (r) { data = r; flash(on ? 'Job alerts are on.' : 'Job alerts are off.') }
+          return r || false
+        }), h('a', { class: 'btn quiet small', href: '#alerts', text: 'Choose fields' }))),
+      setCard('More ways', '', comingSoon([['mail', 'A different email address', 'Get your updates at another address than the one you sign in with.'], ['phone', 'SMS and WhatsApp', 'Interview reminders on your phone.']]))) },
+    { key: 'display', label: 'Display', icon: 'sliders', body: () => displayCard(me.display) },
+    { key: 'security', label: 'Sign-in & security', icon: 'lock', body: () => h('div', { class: 'stack' }, ...securityCards(data.password, data.email, '/applicant/password', (r) => { data = r; draw() }),
+      setCard('Profiles', 'Also hiring? Use the same sign-in for an employer profile.', setRow('Employer profile', '', profileSwitch('btn quiet small')))) },
+    { key: 'more', label: 'Coming soon', icon: 'plug', soon: true, body: () => setCard('On the way', 'We’re building these next.', comingSoon([
+      ['user', 'Import from LinkedIn', 'Fill in your profile from your LinkedIn page.'],
+      ['file', 'CV builder', 'Make a clear, professional CV here.'],
+      ['camera', 'Photo on applications', 'Choose to show your photo to employers.'],
+      ['calendar', 'Add interviews to your calendar', 'One tap to put an interview in your phone’s calendar.'],
+    ])) },
+  ]
+  return settingsLayout({ tabs, current: hashArg() || 'photo', sub: 'Your photo, emails, display and sign-in.' })
+}
+
 // ---------------- privacy ----------------
 
 function privacy() {
   const pv = data.privacy
   const pool = h('button', { type: 'button', text: pv.pool ? 'Stop keeping my details' : 'Keep my details for future vacancies' })
-  pool.addEventListener('click', async () => { const r = await busy(pool, () => api('/applicant/privacy', { method: 'POST', body: { pool: !pv.pool } })); if (r) { data = r; draw(); flash('Saved.') } })
+  pool.addEventListener('click', async () => { if (pv.pool && !(await ask({ title: 'Stop keeping your details?', text: 'We won’t contact you about future vacancies.', ok: 'Stop', danger: true }))) return; const r = await busy(pool, () => api('/applicant/privacy', { method: 'POST', body: { pool: !pv.pool } })); if (r) { data = r; draw(); flash('Saved.') } })
   const erase = h('button', { class: 'danger', type: 'button', text: 'Ask for my data to be deleted', disabled: pv.eraseRequested ? true : null })
   erase.addEventListener('click', async () => {
-    if (!confirm('Ask us to delete your personal data, applications and CVs? Applications in progress stop. Our team confirms by email.')) return
+    if (!(await ask({ title: 'Ask us to delete your data?', text: 'Your personal data, applications and CVs are deleted. Applications in progress stop. Our team confirms by email.', ok: 'Ask for deletion', danger: true }))) return
     const r = await busy(erase, () => api('/applicant/privacy', { method: 'POST', body: { erase: true } })); if (r) { data = r; draw(); flash('Your request is sent. We will confirm by email once your data is deleted.') }
   })
   const close = h('button', { class: 'danger', type: 'button', text: 'Close my account' })
   close.addEventListener('click', async () => {
-    if (!confirm('Close your account? Your saved CV and job alerts are deleted. Applications you sent stay with our team.')) return
+    if (!(await ask({ title: 'Close your account?', text: 'Your sign-in, saved CV and job alerts are deleted. Applications you sent stay with our team. This can’t be undone.', ok: 'Close my account', danger: true }))) return
     const r = await busy(close, () => api('/applicant', { method: 'DELETE' })); if (r) location.reload()
   })
   return h('div', { class: 'stack' },
@@ -362,5 +396,5 @@ function privacy() {
       h('div', { class: 'btns' }, close)))
 }
 
-window.addEventListener('hashchange', () => { const t = hashTab(); if (data && (t !== tab || applyTarget())) { tab = t; const w = applyTarget(); if (w && !data.applied.includes(w)) openApply.add(w); draw() } })
+window.addEventListener('hashchange', () => { const t = hashTab(); if (data && (t !== tab || t === 'settings' || applyTarget())) { tab = t; const w = applyTarget(); if (w && !data.applied.includes(w)) openApply.add(w); draw() } })
 start()

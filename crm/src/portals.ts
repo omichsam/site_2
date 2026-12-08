@@ -26,6 +26,7 @@ import { type User, hashPassword, passwordProblem, sha256, verifyPassword } from
 import { deleteBlob, fileLimit, openBlob, putBlob } from './blobs'
 import { getEnquiry, logEvent, stageOf, type EnquiryRow } from './enquiries'
 import { publicStep, wantedDocs } from './ats'
+import { MAIL_EVENTS, PERSON_DEFAULTS, tellEmployer, type MailPrefs } from './employer-mail'
 import { CLIENT_STAGES, companyPlan, demoCandidate, demoEmployer, demoEmployerList, employerData, employerRoute } from './employer'
 import { sendMail } from './mail'
 import { notify } from './notify'
@@ -39,6 +40,7 @@ export interface Account {
   status: string; prefs: string | null; alerts_sent_at: string | null; invited_by: string | null; created_at: string; last_seen_at: string | null
   password_hash: string | null; password_salt: string | null; password_iterations: number | null; password_set_at: string | null
   signup: string | null; signup_at: string | null; username: string | null; demo: number; client_role: string
+  photo: string | null; photo_at: string | null
 }
 type Submit = (env: Env, ctx: ExecutionContext, data: FormData, opts: { savedCv?: { key: string; name: string; size: number; type: string } | null; source?: string }) =>
   Promise<{ ref: string; contactId: number | null } | { error: string; status: number }>
@@ -356,12 +358,14 @@ export async function portalRoute(req: Request, env: Env, url: URL, ctx: Executi
     if (!a) return json({ ok: true, kind: null })
     const dual = !a.demo && (await settings(env)).portalAccess.dualProfiles
     const o = dual ? await otherProfile(env, a) : null
-    return json({ ok: true, kind: a.kind, email: a.email, name: a.name, dual, other: o ? { kind: o.kind, pending: o.kind === 'client' && !o.company_id, paused: o.status !== 'active' } : null })
+    return json({ ok: true, kind: a.kind, email: a.email, name: a.name, dual, other: o ? { kind: o.kind, pending: o.kind === 'client' && !o.company_id, paused: o.status !== 'active' } : null, ...meSettings(a) })
   }
   if (!a) return fail('Please sign in.', 401, { 'set-cookie': clearCookie() })
   // Demo accounts look at things but never change anything.
   if (a.demo) return demoRoute(req, env, path, a)
   if (path === '/api/p/switch' && req.method === 'POST') return switchProfile(req, env, a, await body())
+  const mine = await settingsRoute(req, env, path, a, body)
+  if (mine) return mine
   if (a.kind === 'applicant' && path.startsWith('/api/p/applicant')) return applicantRoute(req, env, path, a, ctx, submit, body)
   if (a.kind === 'client' && path.startsWith('/api/p/client')) return clientRoute(req, env, path, a, body)
   return fail('Not found', 404)
@@ -501,6 +505,7 @@ async function applicantData(env: Env, s: Settings, a: Account) {
     password: passwordInfo(a),
     privacy: { pool: !!cand?.pool_consent, keepUntil: cand?.keep_until ?? null, eraseRequested: !!cand?.erase_requested_at, poolMonths: s.recruitment.poolMonths },
     cvMaxMb: Math.floor(fileLimit(env, s.intake.cvMaxMb * 1024 * 1024) / 1048576),
+    me: meSettings(a),
   }
 }
 
@@ -962,12 +967,8 @@ export async function clientsStaffRoute(req: Request, env: Env, path: string, me
         .bind(share ? e.client_shared_at ?? nowIso() : null, share ? me.name : null, withCv ? 1 : 0, nowIso(), e.id).run()
       await logEvent(env, e.id, share ? `Shared with ${job.name} in the client portal${withCv ? ', with the CV' : ', without the CV'}` : `No longer shared with ${job.name}`, me.name)
       await logActivity(env, me.name, 'updated', 'submission', e.ref, `${e.ref}: ${share ? `shared with client ${job.name}${withCv ? ' (with CV)' : ''}` : `unshared from client ${job.name}`}`)
-      if (first) {
-        const title = (await env.DB.prepare('SELECT title FROM jobs WHERE id = ?').bind(e.job_id).first<{ title: string }>())?.title ?? 'your vacancy'
-        const users = (await env.DB.prepare(`SELECT email, name FROM portal_accounts WHERE kind = 'client' AND company_id = ? AND status = 'active'`).bind(job.client_company_id).all<{ email: string; name: string | null }>()).results
-        for (const u of users) await emailClient(env, u.email, `New candidate for ${title}`,
-          `Dear ${(u.name ?? '').split(/\s+/)[0] || 'colleague'},\n\nWe have shared a candidate for ${title} with you. You can see their profile${withCv ? ' and CV' : ''} and tell us what you think in the client portal:\n\n${crm(env)}/client\n\n${s.senderName}`)
-      }
+      // The employer hears about it by email, at the addresses they chose (hiring portal → Settings → Email).
+      if (first) await tellEmployer(env, e.id, 'shared', { cv: withCv })
       return json({ ok: true })
     }
   }
@@ -1049,4 +1050,103 @@ export async function demoStaffRoute(req: Request, env: Env, path: string, me: U
   ])
   await logActivity(env, me.name, 'updated', 'settings', null, `Demo ${label} account ${a.status === 'active' ? 'given a new password' : 'switched on'}`, { category: 'security' })
   return json({ ok: true, accounts: await list(), password, username: a.username, page: `${crm(env)}/${m[1] === 'client' ? 'client' : 'account'}` })
+}
+
+// ---------------- settings shared by both portals: photo, profile, display and email ----------------
+
+type Display = { density?: 'comfortable' | 'compact'; side?: 'full' | 'mini'; layout?: 'list' | 'board'; size?: number; confirm?: 'all' | 'risky' }
+type Prefs = Record<string, unknown> & { display?: Display; mail?: MailPrefs; profile?: { phone?: string } }
+const photoUrl = (a: Pick<Account, 'id' | 'photo_at'>) => (a.photo_at ? `/api/p/photo/${a.id}?v=${Date.parse(a.photo_at)}` : null)
+
+/** What the pages need to know about the person's own settings. */
+export function meSettings(a: Account) {
+  const p = parse<Prefs>(a.prefs, {})
+  return {
+    photo: photoUrl(a), title: a.job_title ?? '', phone: p.profile?.phone ?? '',
+    display: { density: 'comfortable', side: 'full', layout: 'list', size: 25, confirm: 'all', ...(p.display ?? {}) },
+    mail: { to: p.mail?.to ?? '', copyMe: !!p.mail?.copyMe, notify: Object.fromEntries(MAIL_EVENTS.map((k) => [k, p.mail?.notify?.[k] ?? PERSON_DEFAULTS[k]])) },
+  }
+}
+
+/** A small picture sent by the page as a data URL (the page shrinks it first). */
+export function imageData(v: unknown, max = 220_000): string | null | false {
+  if (v === null || v === '') return null
+  const d = String(v ?? '')
+  return d.length <= max && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+=*$/.test(d) ? d : false
+}
+/** Serves a stored data-URL picture as an image. */
+export function servePicture(d: string | null) {
+  const m = d?.match(/^data:(image\/(?:jpeg|png|webp));base64,(.+)$/)
+  if (!m) return fail('Not found', 404)
+  const bin = Uint8Array.from(atob(m[2]), (c) => c.charCodeAt(0))
+  return new Response(bin, { headers: { 'content-type': m[1], 'cache-control': 'private, max-age=31536000, immutable', 'x-content-type-options': 'nosniff' } })
+}
+
+async function settingsRoute(req: Request, env: Env, path: string, a: Account, body: () => Promise<Record<string, unknown>>): Promise<Response | null> {
+  const ph = path.match(/^\/api\/p\/photo\/(\d+)$/)
+  if (ph && req.method === 'GET') {
+    const id = Number(ph[1])
+    const row = await env.DB.prepare('SELECT photo, company_id FROM portal_accounts WHERE id = ?').bind(id).first<{ photo: string | null; company_id: number | null }>()
+    // Your own photo, or a colleague's at the same company.
+    if (!row || (id !== a.id && !(a.kind === 'client' && a.company_id && row.company_id === a.company_id))) return fail('Not found', 404)
+    return servePicture(row.photo)
+  }
+  if (!path.startsWith('/api/p/me/') || req.method !== 'POST') return null
+  const me = `${a.name || a.email} (${a.kind === 'client' ? 'employer' : 'applicant'} portal)`
+  const done = async () => {
+    const fresh = await env.DB.prepare('SELECT * FROM portal_accounts WHERE id = ?').bind(a.id).first<Account>()
+    return json({ ok: true, ...meSettings(fresh ?? a), name: fresh?.name ?? a.name })
+  }
+  if (path === '/api/p/me/photo') {
+    const b = await body()
+    const d = imageData(b.data)
+    if (d === false) return fail('Choose a JPG, PNG or WebP picture.')
+    if (await overLimit(env, `pphoto:${a.id}`, 30, 3600)) return fail('Too many changes. Please try again later.', 429)
+    await env.DB.prepare('UPDATE portal_accounts SET photo = ?, photo_at = ? WHERE id = ?').bind(d, d ? nowIso() : null, a.id).run()
+    return done()
+  }
+  if (path === '/api/p/me/profile') {
+    const b = await body()
+    const p = parse<Prefs>(a.prefs, {})
+    const name = clean(b.name, 120)
+    if (a.kind === 'client' && name.length < 2) return fail('Enter your name.')
+    p.profile = { ...(p.profile ?? {}), phone: clean(b.phone, 40) }
+    if (a.kind === 'client') await env.DB.prepare('UPDATE portal_accounts SET name = ?, job_title = ?, prefs = ? WHERE id = ?').bind(name, clean(b.title, 80) || null, JSON.stringify(p), a.id).run()
+    else await env.DB.prepare('UPDATE portal_accounts SET prefs = ? WHERE id = ?').bind(JSON.stringify(p), a.id).run()
+    return done()
+  }
+  if (path === '/api/p/me/prefs') {
+    const b = await body()
+    const p = parse<Prefs>(a.prefs, {})
+    if (b.display && typeof b.display === 'object') {
+      const d = b.display as Record<string, unknown>
+      p.display = {
+        ...(p.display ?? {}),
+        ...(d.density === 'compact' || d.density === 'comfortable' ? { density: d.density } : {}),
+        ...(d.side === 'mini' || d.side === 'full' ? { side: d.side } : {}),
+        ...(d.layout === 'list' || d.layout === 'board' ? { layout: d.layout } : {}),
+        ...([25, 50, 100].includes(Number(d.size)) ? { size: Number(d.size) } : {}),
+        ...(d.confirm === 'all' || d.confirm === 'risky' ? { confirm: d.confirm } : {}),
+      }
+    }
+    if (b.mail && typeof b.mail === 'object') {
+      const m = b.mail as Record<string, unknown>
+      const to = clean(m.to, 254).toLowerCase()
+      if (to && !isEmail(to)) return fail('Enter a valid email address, or leave it empty to use your sign-in address.')
+      const notify = (m.notify && typeof m.notify === 'object' ? m.notify : {}) as Record<string, unknown>
+      p.mail = { to, copyMe: m.copyMe === true, notify: Object.fromEntries(MAIL_EVENTS.map((k) => [k, typeof notify[k] === 'boolean' ? notify[k] : (p.mail?.notify?.[k] ?? PERSON_DEFAULTS[k])])) }
+    }
+    await env.DB.prepare('UPDATE portal_accounts SET prefs = ? WHERE id = ?').bind(JSON.stringify(p), a.id).run()
+    return done()
+  }
+  if (path === '/api/p/me/test-mail') {
+    if (await overLimit(env, `ptestmail:${a.id}`, 5, 3600)) return fail('You have sent several test emails. Please try again later.', 429)
+    const p = parse<Prefs>(a.prefs, {})
+    const to = p.mail?.to && isEmail(p.mail.to) ? p.mail.to : a.email
+    const s = await settings(env)
+    const r = await sendMail(env, { to, subject: `Test email from the ${s.senderName} portal`, text: `This is a test. Emails from your ${s.senderName} portal will arrive at this address.\n\nSent at your request (${me}).` })
+    if (r.status === 'failed') return fail(`The email could not be sent: ${r.error ?? 'unknown error'}`, 502)
+    return json({ ok: true, to })
+  }
+  return fail('Not found', 404)
 }
