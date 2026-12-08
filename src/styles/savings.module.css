@@ -75,7 +75,7 @@
   }
   .field option:hover, .field option:focus-visible { background: rgba(113, 73, 204, .08); outline: none; }
   .field option:checked { background: rgba(223, 110, 40, .1); color: var(--indigo); font-weight: 600; }
-  .field option::checkmark { content: "¹3"; color: var(--orange); order: 1; margin-left: auto; }
+  .field option::checkmark { content: "\2713"; color: var(--orange); order: 1; margin-left: auto; }
   .field optgroup { padding-top: 4px; }
   .field optgroup legend {
     padding: 6px 10px 4px;

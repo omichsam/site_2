@@ -48,3 +48,12 @@ label { display: grid; gap: 5px; font-size: 13.5px; font-weight: 600; color: var
 .brand-row { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; flex-wrap: wrap; margin: 0; }
 .brand { display: inline-flex; align-items: center; gap: 8px; }
 .brand-mark { display: block; height: 28px; width: auto; }
+
+/* Drop-downs: one chevron in place of each browser's own arrow. */
+select:not([multiple]):not([size]) {
+  appearance: none; -webkit-appearance: none; cursor: pointer; text-overflow: ellipsis;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none'%3E%3Cpath d='M3 4.5l3 3 3-3' stroke='%23271E60' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 12px center; background-size: 12px 12px;
+  padding-right: 34px;
+}
+select option { color: #1C1830; }
+input[type="checkbox"], input[type="radio"] { accent-color: #271E60; }

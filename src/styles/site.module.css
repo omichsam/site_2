@@ -2126,3 +2126,36 @@
   .page .poolBenefits { gap: 10px; }
   .poolFormCard { padding: 20px 16px; }
 }
+
+/* Drop-downs in the enquiry and CV forms: the same look as the savings calculator. */
+.formField select, .page [id="contact"] select {
+  appearance: none; -webkit-appearance: none;
+  padding-right: 36px;
+  text-overflow: ellipsis; white-space: nowrap;
+  cursor: pointer;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none'%3E%3Cpath d='M3 4.5l3 3 3-3' stroke='%23271E60' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 13px center;
+}
+.formField select:hover, .page [id="contact"] select:hover { border-color: rgba(39, 30, 96, .36); }
+.formField select:invalid, .page [id="contact"] select:invalid { color: var(--inkSoft); }
+.formField option, .page [id="contact"] option { color: var(--ink); }
+@supports (appearance: base-select) {
+  .formField select, .formField select::picker(select), .page [id="contact"] select, .page [id="contact"] select::picker(select) { appearance: base-select; }
+  .formField select, .page [id="contact"] select { background-image: none; display: flex; align-items: center; gap: 8px; padding-right: 12px; }
+  .formField select::picker-icon, .page [id="contact"] select::picker-icon {
+    content: ""; width: 12px; height: 12px; margin-left: auto;
+    background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none'%3E%3Cpath d='M3 4.5l3 3 3-3' stroke='%23271E60' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
+    transition: transform .2s ease;
+  }
+  .formField select:open::picker-icon, .page [id="contact"] select:open::picker-icon { transform: rotate(180deg); }
+  .formField select::picker(select), .page [id="contact"] select::picker(select) {
+    margin-top: 6px; padding: 6px; max-height: 320px;
+    border: 1px solid rgba(39, 30, 96, .12); border-radius: 12px; background: #fff;
+    box-shadow: 0 18px 40px -16px rgba(29, 22, 80, .35);
+  }
+  .formField option, .page [id="contact"] option { padding: 8px 10px; border-radius: 8px; font-size: 14.5px; cursor: pointer; }
+  .formField option:hover, .formField option:focus-visible, .page [id="contact"] option:hover, .page [id="contact"] option:focus-visible { background: rgba(113, 73, 204, .08); outline: none; }
+  .formField option:checked, .page [id="contact"] option:checked { background: rgba(223, 110, 40, .1); color: var(--indigo); font-weight: 600; }
+  .formField option::checkmark, .page [id="contact"] option::checkmark { content: "\2713"; color: var(--orange); order: 1; margin-left: auto; }
+}

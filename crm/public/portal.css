@@ -545,3 +545,7 @@ a.chip:hover { border-color: var(--peri); color: var(--periText); }
 .bar .v { font-size: 12.5px; font-weight: 700; color: var(--indigo); }
 .bar small { font-size: 11.5px; color: var(--soft); white-space: nowrap; }
 @media (max-width: 560px) { .bars { gap: 4px; } .bar small { font-size: 10px; } }
+/* Drop-downs keep the chevron whatever padding a page gives them. */
+select:not([multiple]):not([size]) { padding-right: 34px !important; background-position: right 12px center !important; background-repeat: no-repeat !important; }
+.stage-sel.mini:not([multiple]) { padding-right: 24px !important; background-position: right 7px center !important; }
+select:hover { border-color: #BDB3DA; }
