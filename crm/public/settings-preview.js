@@ -57,9 +57,9 @@ export function previewSections(ctx) {
   const live = (data.jobs || []).filter((j) => j.status === 'open')
   const jobs = live.length ? live : [{ id: 0, title: 'Customer Success Lead', location: 'Nairobi', workMode: 'Hybrid', type: 'Permanent', salary: 'KES 120,000 – 150,000', closing: null }]
   const tabs = (section, items, current) => subTabs(items, current, (k) => ctx.href(section, k))
-  // A section with tabs: the menu lists them (settingsLayout items), and on phones they show as a strip.
+  // A section with tabs (subTabs), shown above its content.
   const section = (key, label, icon, flag, hint, sub) => ({
-    key, label, icon, [flag]: true, hint, firstOpen: true, items: sub.map((x) => [x.key, x.label, x.count]),
+    key, label, icon, [flag]: true, hint, ownTabs: true, items: sub.map((x) => [x.key, x.label, x.count]),
     body: (t) => tabs(key, sub, t),
   })
   return {

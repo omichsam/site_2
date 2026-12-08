@@ -793,7 +793,18 @@ async function saveMe(path, body, btn = null, msg = 'Saved.') {
   return r || false
 }
 
+/** Settings the pages expect, filled in where an account doesn't have them yet (older or demo accounts). */
+function settingsDefaults() {
+  data.me.display = { density: 'comfortable', side: 'full', layout: 'list', size: 25, confirm: 'all', ...(data.me.display || {}) }
+  data.me.mail = { to: '', copyMe: false, ...(data.me.mail || {}), notify: { ...(data.me.mail?.notify || {}) } }
+  const cs = data.company.settings || {}
+  data.company.settings = { about: '', website: '', inbox: '', signature: '', ...cs, inboxEvents: { ...(cs.inboxEvents || {}) },
+    reports: { daily: false, weekly: false, monthly: false, recipients: [], csv: false, ...(cs.reports || {}) } }
+  data.password ||= { set: false, at: null, username: null }
+}
+
 function settingsPage(arg) {
+  settingsDefaults()
   // Sections marked dev are still being built (settings-preview.js): they can be looked around, not saved yet.
   const pre = previewSections({ data, href: (section, tab) => `#settings/${section}${tab ? `/${tab}` : ''}` })
   const you = 'Your account', co = 'Company', tools = 'Hiring tools', more = 'More'

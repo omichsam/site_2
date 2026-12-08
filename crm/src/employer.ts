@@ -710,10 +710,10 @@ export function demoEmployer(s: Settings, a: Account) {
   }
   const counts = byStage(all)
   return {
-    company: { name: 'Sample Company Ltd', access: 'full' },
+    company: { name: 'Sample Company Ltd', access: 'full', logo: null, settings: companySettings({ portal_settings: null }) },
     plan: { key: 'enterprise', name: 'Enterprise', until: null, expired: false, free: 'Starter', features: Object.fromEntries(Object.keys(PLAN_FEATURES).map((k) => [k, true])), seats: 25, price: '', custom: false },
     plans: s.employerPlans.map((p) => ({ key: p.key, name: p.name, price: p.price || '', seats: p.seats, features: p.features })),
-    agency: s.senderName, contactEmail: s.senderEmail, me: { name: a.name, email: a.email, role: 'manager' },
+    agency: s.senderName, contactEmail: s.senderEmail, me: { name: a.name, email: a.email, role: 'manager', ...meSettings(a) },
     stages: CLIENT_STAGES.map(([key, label]) => ({ key, label })),
     jobs: [job(1, 'Customer Success Lead', 'open'), job(2, 'Finance Officer', 'open'), job(3, 'Warehouse Supervisor', 'pending')],
     counts: { byStage: counts, total: all.length, week: all.filter((x) => x.applied >= ago(7)).length, unreviewed: all.filter((x) => x.stage === 'shortlisted' && !x.notes).length },

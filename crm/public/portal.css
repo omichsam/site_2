@@ -833,33 +833,11 @@ body.compact .set-row { padding: 10px 0; }
 .set-nav a.on svg { color: var(--orange); }
 .set-nav .soon-dot { width: 7px; height: 7px; margin-left: auto; border-radius: 50%; background: #E9B949; }
 .set-nav .dev-dot { width: 7px; height: 7px; margin-left: auto; border-radius: 50%; background: #7C9CF5; }
-/* A section that opens in the menu to show its parts */
-.set-sec { display: grid; gap: 2px; border-radius: 11px; }
-.set-sec.open { background: #FAF9FD; padding-bottom: 4px; }
-.set-chev { flex: none; width: 7px; height: 7px; margin: 0 4px 3px 8px; border-right: 1.8px solid #B4AECB; border-bottom: 1.8px solid #B4AECB; transform: rotate(45deg); transition: transform .2s; }
-.set-dot-gap { margin-left: auto; }
-.set-nav a .soon-dot + .set-chev, .set-nav a .dev-dot + .set-chev { margin-left: 8px; }
-.set-nav > a > span:nth-child(2), .set-sec > a > span:nth-child(2) { flex: 1; }
-.set-subnav a { justify-content: space-between; }
-.set-subnav .set-sub-n { flex: none; }
-.set-title { margin: 0; font-size: 18px; color: var(--ink); }
-.set-sec.open > a .set-chev { transform: rotate(-135deg); margin-bottom: -3px; border-color: var(--orange); }
-.set-sec.open.folded > a .set-chev { transform: rotate(45deg); margin-bottom: 3px; }
-.set-sec.folded .set-subnav { display: none; }
-.set-subnav { display: grid; gap: 1px; margin: 0 0 0 19px; padding: 2px 0 2px 12px; border-left: 2px solid #E6E1F2; animation: set-open .22s ease; }
-.set-subnav a { padding: 6px 10px; font-size: 13px; font-weight: 500; }
-.set-subnav a.on { background: #fff; color: var(--indigo); font-weight: 700; box-shadow: inset 3px 0 0 var(--orange); }
-.set-hint { margin: 2px 10px 6px; font-size: 11.5px; line-height: 1.4; color: #8F88AA; }
-@keyframes set-open { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
-.set-flash { animation: set-flash 1.6s ease; }
-@keyframes set-flash { 0%, 40% { box-shadow: 0 0 0 3px rgba(232, 116, 42, .35); } 100% { box-shadow: none; } }
-.set-card { scroll-margin-top: 80px; }
 .set-group { padding: 12px 10px 4px; font-size: 10.5px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: #9A93B5; }
 .set-group:first-child { padding-top: 4px; }
 /* Tabs inside a section */
 .set-subwrap { display: grid; gap: 14px; min-width: 0; }
-/* On computers the section's tabs are in the menu; on phones, in a strip above the content. */
-.set-sub { display: none; gap: 4px; padding: 4px; border-radius: 12px; background: #fff; border: 1px solid var(--hair); overflow-x: auto; scrollbar-width: none; }
+.set-sub { display: flex; gap: 4px; padding: 4px; border-radius: 12px; background: #fff; border: 1px solid var(--hair); overflow-x: auto; scrollbar-width: none; }
 .set-sub a { flex: none; display: inline-flex; align-items: center; gap: 6px; padding: 7px 14px; border-radius: 9px; font-size: 13px; font-weight: 600; color: var(--inkSoft); text-decoration: none; }
 .set-sub a:hover { background: #F6F4FA; color: var(--ink); }
 .set-sub a.on { background: var(--indigo); color: #fff; }
@@ -963,10 +941,7 @@ body.compact .set-row { padding: 10px 0; }
   .set-wrap { grid-template-columns: minmax(0, 1fr); }
   .set-nav { position: static; display: flex; overflow-x: auto; scrollbar-width: none; }
   .set-nav a { flex: none; }
-  .set-nav .set-group, .set-subnav, .set-chev { display: none; }
-  .set-sec, .set-sec.open { display: contents; }
-  .set-sub { display: flex !important; }
-  .set-title { display: none; }
+  .set-nav .set-group { display: none; }
   .set-split, .int-grid, .cw-list.cards { grid-template-columns: minmax(0, 1fr); }
   .ai-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .set-item { flex-wrap: wrap; }
@@ -986,3 +961,6 @@ body.compact .set-row { padding: 10px 0; }
 .draft-list { list-style: none; margin: 0; padding: 0; display: grid; }
 .draft-list li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 0; border-top: 1px solid var(--hair, #ECEAF2); }
 .draft-list li:first-child { border-top: 0; }
+
+/* One tab of a settings section at a time */
+.set-body [data-sub][hidden] { display: none !important; }
