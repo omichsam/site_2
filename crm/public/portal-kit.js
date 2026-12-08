@@ -563,14 +563,43 @@ export function photoPicker({ src, name, logo = false, onSave, readOnly = false 
  * tabs: [{ key, label, icon, body: () => Node }]; links are #<base>/<key>.
  */
 export function settingsLayout({ tabs, current, base = 'settings', title = 'Settings', sub = '' }) {
-  const tab = tabs.find((t) => t.key === current) || tabs[0]
+  // current is "tab" or "tab/sub": a section, and a tab inside it (subTabs below).
+  const [key, inner = ''] = String(current || '').split('/')
+  const tab = tabs.find((t) => t.key === key) || tabs[0]
+  const nav = []
+  let group = null
+  for (const t of tabs) {
+    // Sections in groups (t.group), each group under a small heading.
+    if (t.group && t.group !== group) { group = t.group; nav.push(h('div', { class: 'set-group', text: t.group })) }
+    nav.push(h('a', { href: `#${base}/${t.key}`, class: t === tab ? 'on' : null, 'aria-current': t === tab ? 'page' : null },
+      svg(ICON[t.icon] || ICON.gear, 17), h('span', { text: t.label }),
+      t.soon ? h('span', { class: 'soon-dot', title: 'Coming soon' }) : t.dev ? h('span', { class: 'dev-dot', title: 'Under implementation' }) : null))
+  }
+  const menu = h('nav', { class: 'set-nav', 'aria-label': 'Settings sections' }, ...nav)
+  // On phones the menu is one scrolling row: bring the open section into view.
+  requestAnimationFrame(() => { const a = menu.querySelector('a.on'); if (a && menu.scrollWidth > menu.clientWidth) menu.scrollLeft = a.offsetLeft - 12 })
   return h('div', { class: 'stack-lg settings-page' },
     pageHead(title, sub),
-    h('div', { class: 'set-wrap' },
-      h('nav', { class: 'set-nav', 'aria-label': 'Settings sections' }, ...tabs.map((t) => h('a', { href: `#${base}/${t.key}`, class: t === tab ? 'on' : null, 'aria-current': t === tab ? 'page' : null },
-        svg(ICON[t.icon] || ICON.gear, 17), h('span', { text: t.label }), t.soon ? h('span', { class: 'soon-dot', title: 'Coming soon' }) : null))),
-      h('div', { class: 'set-body' }, tab.body())))
+    h('div', { class: 'set-wrap' }, menu, h('div', { class: 'set-body' }, tab.body(inner))))
 }
+/**
+ * Tabs inside a settings section: #<base>/<section>/<tab>. items: [{ key, label, body, count? }].
+ * Returns the tab strip and the chosen tab's content.
+ */
+export function subTabs(items, current, href) {
+  const on = items.find((t) => t.key === current) || items[0]
+  return h('div', { class: 'set-subwrap' },
+    h('nav', { class: 'set-sub', 'aria-label': 'Section tabs' }, ...items.map((t) => h('a', { href: href(t.key), class: t === on ? 'on' : null, 'aria-current': t === on ? 'page' : null },
+      t.label, t.count != null ? h('span', { class: 'set-sub-n', text: String(t.count) }) : null))),
+    h('div', { class: 'set-body' }, on.body()))
+}
+/** A note at the top of a section that is still being built: it can be looked at, not saved yet. */
+export const devNote = (text) => h('div', { class: 'dev-note', role: 'note' },
+  h('span', { class: 'dev-ic' }, svg(ICON.spark, 16)),
+  h('div', {}, h('b', {}, 'Under implementation ', h('span', { class: 'pill dev xs', text: 'Preview' })), h('small', { text: text || 'You can look around and try the options. Saving turns on when this is ready.' })))
+/** A save button for a section that is still being built: shown, but not working yet. */
+export const devSave = (label = 'Save') => h('div', { class: 'set-foot' },
+  h('span', { class: 'fine', text: 'Saving turns on when this is ready.' }), h('button', { class: 'btn primary', type: 'button', disabled: true, text: label }))
 /** A card of settings: a title, a line about it, then rows. */
 export const setCard = (title, desc, ...rows) => h('section', { class: 'card set-card' }, h('div', { class: 'set-h' }, h('h2', { text: title }), desc ? h('p', { class: 'fine', text: desc }) : null), ...rows.filter(Boolean))
 /** One setting: what it is on the left, the control on the right. */

@@ -10,11 +10,12 @@
 // New employers sign up here too: they send their company details, then wait for the team to
 // link their account to a company (until then they see only the sign-up steps).
 import {
-  afterSignIn, ago, api, appShell, applyDisplay, ask, authShell, avatar, busy, choice, closePanel, comingSoon, day, demoBanner, displayCard, empty, flash, h, ICON, initials,
+  afterSignIn, ago, api, appShell, applyDisplay, ask, authShell, avatar, busy, choice, closePanel, day, demoBanner, displayCard, empty, flash, h, ICON, initials,
   kpi, pageHead, panel, photoPicker, profileSwitch, saveDisplay, securityCards, setCard, setRow, settingsLayout, signInPage, signOut, starPicker, stars, svg, toggle, when,
 } from './portal-kit.js'
 import { openQuickPost, openSheetImport, postJob } from './job-posting.js'
 import { calendarLinks, calendarSync, openPlanner, reportSchedule } from './scheduling.js'
+import { previewSections } from './settings-preview.js'
 
 const app = document.getElementById('app')
 let data = null
@@ -793,18 +794,27 @@ async function saveMe(path, body, btn = null, msg = 'Saved.') {
 }
 
 function settingsPage(arg) {
+  // Sections marked dev are still being built (settings-preview.js): they can be looked around, not saved yet.
+  const pre = previewSections({ data, href: (section, tab) => `#settings/${section}${tab ? `/${tab}` : ''}` })
+  const you = 'Your account', co = 'Company', tools = 'Hiring tools', more = 'More'
   const tabs = [
-    { key: 'profile', label: 'Profile', icon: 'user', body: profileTab },
-    { key: 'company', label: 'Company', icon: 'building', body: companyTab },
-    { key: 'email', label: 'Email & calendar', icon: 'mail', body: emailTab },
-    { key: 'reports', label: 'Reports', icon: 'download', body: reportsTab },
-    { key: 'display', label: 'Display', icon: 'sliders', body: () => h('div', { class: 'stack' }, displayCard(data.me.display,
+    { group: you, key: 'profile', label: 'Profile', icon: 'user', body: profileTab },
+    { group: you, key: 'email', label: 'Email & calendar', icon: 'mail', body: emailTab },
+    { group: you, ...pre.notifications },
+    { group: you, key: 'display', label: 'Display', icon: 'sliders', body: () => h('div', { class: 'stack' }, displayCard(data.me.display,
       setRow('Candidates view', 'How the candidates page opens.', choice(data.me.display.layout, [['list', 'List'], ['board', 'Board']], 'Candidates view', async (v) => { const r = await saveDisplay({ layout: v }); if (r) { view.layout = v; localStorage.setItem('avg-board', v); view.listKey = '' } return r })),
       setRow('Rows per page', 'In the candidates list.', choice(data.me.display.size, SIZES.map((n) => [n, String(n)]), 'Rows per page', async (v) => { const r = await saveDisplay({ size: v }); if (r) { view.size = v; localStorage.setItem('avg-size', v); view.listKey = '' } return r })))) },
-    { key: 'security', label: 'Sign-in & security', icon: 'lock', body: () => h('div', { class: 'stack' }, ...securityCards(data.password, data.me.email, '/client/password', (r) => take(r, 'Saved.'))) },
-    { key: 'more', label: 'Coming soon', icon: 'plug', soon: true, body: soonTab },
+    { group: you, key: 'security', label: 'Sign-in & security', icon: 'lock', body: () => h('div', { class: 'stack' }, ...securityCards(data.password, data.me.email, '/client/password', (r) => take(r, 'Saved.'))) },
+    { group: co, key: 'company', label: 'Company', icon: 'building', body: companyTab },
+    { group: co, key: 'reports', label: 'Reports', icon: 'download', body: reportsTab },
+    { group: co, ...pre.careers },
+    { group: tools, ...pre.scorecards },
+    { group: tools, ...pre.offers },
+    { group: tools, ...pre.ai },
+    { group: more, ...pre.integrations },
+    { group: more, ...pre.soon },
   ]
-  return settingsLayout({ tabs, current: arg || 'profile', sub: `Your own settings, and ${data.company.name}’s. Changes save as you make them.` })
+  return settingsLayout({ tabs, current: arg || 'profile', sub: `Your own settings, and ${data.company.name}’s. Changes save as you make them. Sections with a blue dot are previews, still being built.` })
 }
 
 function profileTab() {
@@ -898,10 +908,9 @@ function emailTab() {
     setCard('Calendar sync', 'Your company’s interviews in Google Calendar, Outlook or Apple Calendar, kept up to date by themselves.',
       calendarSync({ call: (path, body, method) => api(path, method === 'GET' ? {} : { method, body: body || {} }), path: '/me/calendar', btn: { primary: 'btn primary small', quiet: 'btn quiet small', small: '' },
         toast: (t, bad) => flash(t, bad), confirm: (t) => ask({ title: t, ok: 'Yes, continue', risky: false }) })),
-    setCard('More ways', '', comingSoon([
-      ['mail', 'Send from your own mailbox', 'Connect Gmail or Outlook so messages go from your own address.'],
-      ['clock', 'Daily summary', 'One email a day with everything new, instead of one email each time.'],
-    ])))
+    setCard('More ways', 'Previews of what’s coming.',
+      setRow('Daily summary', 'One email a day with everything new.', h('a', { class: 'btn quiet small', href: '#settings/notifications/summary', text: 'Preview' })),
+      setRow('Send from your own mailbox', 'Connect Gmail or Outlook.', h('a', { class: 'btn quiet small', href: '#settings/integrations/mail', text: 'Preview' }))))
 }
 
 function reportsTab() {
@@ -913,16 +922,6 @@ function reportsTab() {
       contents: 'Anyone: your team, your hiring inbox, or a director who doesn’t use the portal.', readOnlyNote: 'A hiring manager at your company can change this.',
       save: async (d) => { const res = await api('/client/company', { method: 'POST', body: { reports: d } }); if (res?.ok) take(res) },
     })))
-}
-
-function soonTab() {
-  return setCard('On the way', 'We’re building these next. Tell us which matter most to you.', comingSoon([
-    ['phone', 'WhatsApp and SMS alerts', 'Hear about new candidates on your phone.'],
-    ['file', 'Offer letters', 'Prepare, send and track offer letters from the portal.'],
-    ['spark', 'Scorecards', 'Rate every candidate against the same criteria, as a team.'],
-    ['employer', 'Careers page for your website', 'Show your live vacancies on your own site.'],
-    ['plug', 'API and integrations', 'Connect your HR system to your vacancies and candidates.'],
-  ]), h('div', { class: 'set-foot' }, h('a', { class: 'btn quiet small', href: mailUs('features we would like'), text: 'Tell us what you need' })))
 }
 
 function messageBox(c) {
