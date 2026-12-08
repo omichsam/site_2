@@ -1,3 +1,5 @@
+import { calendarFeed } from './scheduling'
+import { sendEmployerReports } from './employer'
 import { accountRoute, publicAccountRoute } from './accounts'
 import { activityRoute, logActivity, pruneActivity, setActor, settingsDiff, withContext } from './activity'
 import { fireWebhooks, integrationsRoute, publicApi, pruneDeliveries } from './api'
@@ -57,6 +59,8 @@ async function handle(req: Request, env: Env, ctx: ExecutionContext, url: URL) {
       // Applicant accounts and the client portal (public/account.html, public/client.html).
       if (url.pathname.startsWith('/api/p/')) return portalRoute(req, env, url, ctx, submitApplication)
       if (url.pathname === '/api/jobs.rss' && req.method === 'GET') return jobsFeed(env)
+      // Calendar sync: a private, read-only feed of interviews for Google, Outlook or Apple Calendar.
+      if (url.pathname.startsWith('/api/cal/') && req.method === 'GET') return calendarFeed(env, url.pathname.slice(9))
       // Open tracking for emails sent from the portal (Settings → Workflow → Email): public, no sign-in.
       if (url.pathname.startsWith('/api/t/') && req.method === 'GET') return trackOpen(env, url.pathname.slice(7))
       if (url.pathname === '/api/site/content' && req.method === 'GET') return publicContent(env)
@@ -96,6 +100,7 @@ async function daily(env: Env) {
     await jobAlerts(env).catch((err) => console.error('job alerts', err))
     await prunePortal(env).catch((err) => console.error('portal sessions', err))
     await sendScheduledReports(env)
+    await sendEmployerReports(env).catch((err) => console.error('employer reports', err))
 }
 
 // ---------- Public: the website's forms ----------

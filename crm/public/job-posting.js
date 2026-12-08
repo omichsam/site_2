@@ -21,7 +21,7 @@ import { bufToBase64, csvToRows, docxToText, readAsBuffer, readAsText, sheetDate
 
 // ---------- small helpers (own copies, so the module works in either app) ----------
 
-function h(tag, attrs = {}, ...kids) {
+export function h(tag, attrs = {}, ...kids) {
   const el = document.createElement(tag)
   for (const [k, v] of Object.entries(attrs || {})) {
     if (v == null || v === false) continue
@@ -35,7 +35,7 @@ function h(tag, attrs = {}, ...kids) {
   if (tag === 'select' && attrs.value != null) el.value = attrs.value
   return el
 }
-const fill = (el, ...kids) => el.replaceChildren(...kids.flat().filter((c) => c != null && c !== false))
+export const fill = (el, ...kids) => el.replaceChildren(...kids.flat().filter((c) => c != null && c !== false))
 const opts = (list, value, empty) => [empty != null ? h('option', { value: '', text: empty }) : null,
   ...[...new Set([...(list || []), ...(value ? [value] : [])])].map((x) => h('option', { value: x, text: x, selected: x === value ? true : null }))]
 const field = (label, el, hint) => h('label', { class: 'jp-field' }, h('span', { class: 'jp-lbl' }, label), el, hint ? h('span', { class: 'jp-fine', text: hint }) : null)

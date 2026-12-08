@@ -1,3 +1,4 @@
+import { calendarLinks, calendarSync, openPlanner, reportSchedule } from './scheduling.js'
 import { fromPrefill, nearest, openDocImport as sharedDocImport, openQuickPost as sharedQuickPost, openSheetImport as sharedSheetImport, postJob as postJobChooser } from './job-posting.js'
 // Avenyra Portal: the website's forms in one place. Plain JavaScript, no build
 // step. Everything shown is set with textContent, so nothing a visitor types
@@ -85,6 +86,7 @@ const ICONS = {
   quote: 'M6 17h3l2-4V7H5v6h3zM14 17h3l2-4V7h-6v6h3z',
   menu: 'M4 6h16M4 12h16M4 18h16',
   x: 'M6 6l12 12M18 6 6 18',
+  calendar: 'M4 6h16v14H4zM4 10h16M8 3v4M16 3v4',
   eye: 'M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z',
 }
 function icon(name) {
@@ -917,6 +919,8 @@ async function renderAccount() {
       h('div', {},
         switchRow('Email me when something is assigned to me', 'When the assignment rules give you a new submission.', prefs.emailAssigned, (v) => savePrefs({ emailAssigned: v })),
         switchRow('Daily digest', 'The 08:00 summary of what needs a reply, if you are on the alert list.', prefs.emailDigest, (v) => savePrefs({ emailDigest: v }))))],
+      ['calendar', 'Calendar', () => sect('Calendar sync', 'Interviews you lead, sit on the panel for, or that are on vacancies you recruit for, in Google Calendar, Outlook or Apple Calendar.',
+        calendarSync({ call: (path, body, method) => call(path, method === 'GET' ? {} : { method, body: JSON.stringify(body || {}) }), path: '/api/me/calendar', btn: { primary: 'btn btn-primary btn-small', quiet: 'btn btn-quiet', small: 'btn-small' }, toast, confirm: async (t) => confirm(t) }))],
       ['security', 'Password', () => sect('Password', `At least ${pwMin()} characters${state.pwRules?.mix ? ', with letters and a number or symbol' : ''}. Changing it signs out your other devices.`, pass)],
       ['devices', 'Devices', () => sect('Devices', `Where you are signed in now. Each sign-in lasts up to ${state.settings?.settings?.security?.sessionHours || 12} hours.`, devices), sessions.length],
       ['access', 'Your access', () => sect('Your access', `Your role is ${u.roleName}. An admin can change what you can do.`, access,
@@ -4036,10 +4040,84 @@ function settingsTabs(value, touch) {
   const bar = h('div', { class: 'tabs-bar', role: 'tablist' })
   const draw = () => {
     fill(bar, ...SETTINGS_TABS_SITE.filter(([k]) => k in value).map(([k, t]) => h('button', { type: 'button', role: 'tab', 'aria-selected': String(tab === k), onclick: () => { tab = k; state.siteTab = k; draw() } }, t)))
-    fill(body, h('p', { class: 'fine hint-under', text: SETTINGS_HELP[tab] || '' }), editor(value[tab], (v) => { value[tab] = v; touch() }, { key: tab, path: [tab], docKey: 'settings' }))
+    fill(body, h('p', { class: 'fine hint-under', text: SETTINGS_HELP[tab] || '' }),
+      tab === 'social' ? socialEditor(value, touch) : editor(value[tab], (v) => { value[tab] = v; touch() }, { key: tab, path: [tab], docKey: 'settings' }))
   }
   draw()
   return h('div', { class: 'stack' }, bar, body)
+}
+
+// ---------- Site settings → Social links: the profiles, and the bar floating on the website ----------
+
+const SOCIAL = {
+  linkedin: ['LinkedIn', 'https://www.linkedin.com/company/…', /linkedin\.com\//i, 'M6.5 9.5v8M6.5 6.5v.01M10.5 17.5v-4.5a2.5 2.5 0 0 1 5 0v4.5M10.5 9.5v8'],
+  facebook: ['Facebook', 'https://www.facebook.com/…', /(facebook|fb)\.com\//i, 'M14.5 7.5H13a2 2 0 0 0-2 2V20M8.5 12.5h6'],
+  instagram: ['Instagram', 'https://www.instagram.com/…', /instagram\.com\//i, 'M7.5 4h9A3.5 3.5 0 0 1 20 7.5v9a3.5 3.5 0 0 1-3.5 3.5h-9A3.5 3.5 0 0 1 4 16.5v-9A3.5 3.5 0 0 1 7.5 4ZM12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7ZM16.8 7.2v.01'],
+  x: ['X (Twitter)', 'https://x.com/…', /(x|twitter)\.com\//i, 'M5 5l14 14M19 5 5 19'],
+  youtube: ['YouTube', 'https://www.youtube.com/@…', /(youtube\.com|youtu\.be)\//i, 'M4 8.5c0-1.7 1.2-3 2.8-3.1C8.5 5.2 10.2 5 12 5s3.5.2 5.2.4C18.8 5.5 20 6.8 20 8.5v7c0 1.7-1.2 3-2.8 3.1-1.7.2-3.4.4-5.2.4s-3.5-.2-5.2-.4C5.2 18.5 4 17.2 4 15.5v-7ZM10.5 9.5v5l4-2.5-4-2.5Z'],
+  tiktok: ['TikTok', 'https://www.tiktok.com/@…', /tiktok\.com\//i, 'M14 4v10.5a3.5 3.5 0 1 1-3.5-3.5M14 4c.4 2.3 2 4 4.5 4.3'],
+}
+const SOCIAL_BAR = { enabled: true, side: 'right', pages: 'home', phones: false, label: 'Follow us', order: Object.keys(SOCIAL) }
+const socialMark = (d, size = 18) => {
+  const ns = 'http://www.w3.org/2000/svg'
+  const svg = document.createElementNS(ns, 'svg')
+  for (const [k, v] of Object.entries({ viewBox: '0 0 24 24', width: size, height: size, fill: 'none', stroke: 'currentColor', 'stroke-width': '1.8', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' })) svg.setAttribute(k, v)
+  const p = document.createElementNS(ns, 'path'); p.setAttribute('d', d); svg.append(p)
+  return svg
+}
+
+/** Profile links with a check on each address, their order, and how the floating bar shows, with a preview. */
+function socialEditor(value, touch) {
+  value.social = { ...Object.fromEntries(Object.keys(SOCIAL).map((k) => [k, ''])), ...(value.social || {}) }
+  const bar = value.socialBar = { ...SOCIAL_BAR, ...(value.socialBar || {}) }
+  bar.order = [...new Set([...(bar.order || []).filter((k) => SOCIAL[k]), ...Object.keys(SOCIAL)])]
+  const box = h('div', { class: 'stack soc-ed' })
+  const preview = h('div', { class: 'soc-prev' })
+  const check = (k, url) => !url ? ['', 'Not shown'] : !/^https:\/\//i.test(url) ? ['bad', 'Should start with https://'] : !SOCIAL[k][2].test(url) ? ['warn', `Doesn’t look like a ${SOCIAL[k][0]} address`] : ['ok', 'Looks right']
+  const set = (change) => { Object.assign(bar, change); touch(); drawPreview() }
+  const move = (k, by) => { const i = bar.order.indexOf(k), j = i + by; if (j < 0 || j >= bar.order.length) return; [bar.order[i], bar.order[j]] = [bar.order[j], bar.order[i]]; touch(); draw() }
+  function drawPreview() {
+    const live = bar.order.filter((k) => /^https:\/\//i.test(value.social[k] || ''))
+    fill(preview,
+      h('div', { class: `soc-frame${bar.side === 'left' ? ' left' : ''}` },
+        h('div', { class: 'soc-page' }, h('span', { class: 'l1' }), h('span', { class: 'l2' }), h('span', { class: 'l3' }), h('span', { class: 'l2' })),
+        bar.enabled && live.length ? h('div', { class: 'soc-rail', title: bar.label }, ...live.map((k) => h('span', { class: 'soc-dot', title: SOCIAL[k][0] }, socialMark(SOCIAL[k][3], 15))), h('span', { class: 'soc-fold', text: '–' })) : null),
+      h('p', { class: 'fine', text: !bar.enabled ? 'The floating bar is off. The links still show in the footer.' : !live.length ? 'Add at least one profile to show the bar.'
+        : `${live.length} ${live.length === 1 ? 'link' : 'links'} on the ${bar.side} ${bar.pages === 'all' ? 'of every page' : 'of the home page'}${bar.phones ? ', phones included' : ', computers and tablets'}. Visitors can fold it away.` }))
+  }
+  function draw() {
+    fill(box,
+      h('section', { class: 'panel pad stack-sm' }, h('h3', { text: 'Profiles' }),
+        h('p', { class: 'fine', text: 'Paste the address of each page. Empty ones aren’t shown. Use the arrows to set the order, here and in the footer.' }),
+        h('ul', { class: 'soc-list' }, ...bar.order.map((k, i) => {
+          const [tone, note] = check(k, value.social[k])
+          const status = h('span', { class: `soc-st ${tone}`, text: note })
+          const input = h('input', { type: 'url', value: value.social[k] || '', placeholder: SOCIAL[k][1], 'aria-label': `${SOCIAL[k][0]} address`, oninput: (e) => {
+            value.social[k] = e.target.value.trim(); touch(); const [t2, n2] = check(k, value.social[k]); status.className = `soc-st ${t2}`; status.textContent = n2; open.hidden = !/^https:\/\//i.test(value.social[k]); drawPreview()
+          } })
+          const open = h('a', { class: 'btn btn-quiet btn-small', href: value.social[k] || '#', target: '_blank', rel: 'noopener noreferrer', hidden: /^https:\/\//i.test(value.social[k] || '') ? null : true, onclick: (e) => { e.currentTarget.href = value.social[k] } }, 'Open')
+          return h('li', {},
+            h('span', { class: 'soc-ic' }, socialMark(SOCIAL[k][3])),
+            h('div', { class: 'soc-main' }, h('b', { text: SOCIAL[k][0] }), input, status),
+            h('span', { class: 'soc-act' }, open,
+              h('button', { class: 'icon-btn sm', type: 'button', disabled: i === 0 ? true : null, 'aria-label': `Move ${SOCIAL[k][0]} up`, onclick: () => move(k, -1), text: '↑' }),
+              h('button', { class: 'icon-btn sm', type: 'button', disabled: i === bar.order.length - 1 ? true : null, 'aria-label': `Move ${SOCIAL[k][0]} down`, onclick: () => move(k, 1), text: '↓' })))
+        }))),
+      h('section', { class: 'panel pad stack-sm' }, h('h3', { text: 'Floating on the website' }),
+        h('div', { class: 'soc-cols' },
+          h('div', { class: 'stack-sm' },
+            switchRow('Show the floating bar', 'The links float at the side of the page, so visitors can follow you from anywhere on it.', bar.enabled, (v) => set({ enabled: v })),
+            h('div', { class: 'grid-form two' },
+              fieldBox('Side', h('select', { onchange: (e) => set({ side: e.target.value }) }, ...options([['right', 'Right'], ['left', 'Left']], bar.side))),
+              fieldBox('Pages', h('select', { onchange: (e) => set({ pages: e.target.value }) }, ...options([['home', 'Home page only'], ['all', 'Every page']], bar.pages)))),
+            switchRow('Show on phones too', 'Smaller and lower down. Off keeps small screens clear.', bar.phones, (v) => set({ phones: v })),
+            fieldBox('Label', h('input', { value: bar.label, maxlength: 40, oninput: (e) => set({ label: e.target.value }) }), 'Read out by screen readers, and shown when hovering.')),
+          preview)),
+      h('p', { class: 'fine', text: 'Changes go live when you publish the site settings.' }))
+    drawPreview()
+  }
+  draw()
+  return box
 }
 
 async function showHistory(key) {
@@ -4887,7 +4965,7 @@ function candidatePreview(d, form, device = 'desktop') {
   const meta = [d.department, d.location, d.work_mode, d.employment_type, d.salary].filter(Boolean)
   return h('div', { class: `cand-preview ${device}` },
     h('div', { class: 'cp-ad' },
-      d.field ? h('span', { class: 'jp-field', text: d.field }) : null,
+      d.field ? h('span', { class: 'jpv-field', text: d.field }) : null,
       h('h3', { text: d.title || 'Job title' }),
       meta.length ? h('div', { class: 'jp-meta' }, ...meta.map((t) => h('span', { text: t }))) : null,
       d.closing_date ? h('p', { class: 'fine', text: `Apply by ${shortDate(d.closing_date)}` }) : null,
@@ -5035,7 +5113,7 @@ async function renderJobEditor(id) {
     const missing = [!draft.title.trim() && 'a job title', !draft.summary && 'a short summary', !draft.description && 'the “About the role” text'].filter(Boolean)
     fill(sideEl,
       h('div', { class: 'job-preview' }, h('span', { class: 'fine', text: 'Job card on the Careers page' }),
-        h('div', { class: 'jp-card' }, h('span', { class: 'jp-field', text: draft.field || 'Career field' }), h('b', { text: draft.title || 'Job title' }),
+        h('div', { class: 'jp-card' }, h('span', { class: 'jpv-field', text: draft.field || 'Career field' }), h('b', { text: draft.title || 'Job title' }),
           h('p', { text: draft.summary || 'The short summary appears here.' }),
           h('div', { class: 'jp-meta' }, ...[draft.location, draft.work_mode, draft.employment_type, draft.closing_date ? `Closes ${shortDate(draft.closing_date)}` : ''].filter(Boolean).map((t) => h('span', { text: t }))),
           h('span', { class: 'jp-btn', text: 'Apply' }))),
@@ -6434,7 +6512,7 @@ function interviewsHead(f, d) {
     .map(([k, t]) => h('button', { type: 'button', 'aria-pressed': String(f.when === k), onclick: () => { f.when = k; renderInterviews() } }, t)))
   return h('div', { class: 'stack-sm' },
     pageHead('Interviews and assessments', 'Every interview with its panel, format and scorecards. Each interviewer gives feedback on their own.',
-      canRecruit() ? h('button', { class: 'btn btn-quiet', type: 'button', onclick: () => openSlotsModal(() => renderInterviews()) }, icon('chat'), 'Offer interview times') : null,
+      canRecruit() ? h('button', { class: 'btn btn-quiet', type: 'button', onclick: () => openSlotsModal(() => renderInterviews()) }, icon('calendar'), 'Schedule interviews') : null,
       canRecruit() ? h('button', { class: 'btn btn-quiet', type: 'button', onclick: () => showSlots() }, 'Times offered') : null,
       canRecruit() ? h('button', { class: 'btn btn-primary', type: 'button', onclick: () => openInterviewModal({ onDone: () => renderInterviews() }) }, '+ Schedule interview') : null),
     h('div', { class: 'toolbar' }, seg,
@@ -6618,6 +6696,8 @@ async function renderInterview(id) {
             ['Lead', t.assignee], ['Panel', t.panel.join(', ')], ['Status', t.attendance === 'cancelled' ? 'Cancelled' : t.attendance === 'no_show' ? 'Did not attend' : t.attendance === 'attended' || t.done_at ? 'Took place' : 'Scheduled']]
             .filter(([, v]) => v).flatMap(([k, v]) => [h('dt', { text: k }), h('dd', { text: v })])),
           t.meeting_link ? h('a', { class: 'btn btn-quiet btn-small', href: t.meeting_link, target: '_blank', rel: 'noopener noreferrer' }, 'Join the meeting') : null,
+          t.due_on && t.due_time && t.attendance !== 'cancelled' ? h('p', { class: 'fine' }, 'Add to your calendar: ', calendarLinks({ uid: `task-${t.id}`, title: `${roundName(t.round, t.kind)}: ${t.candidate || t.title}`, date: t.due_on, time: t.due_time, minutes: 45,
+            location: t.format === 'virtual' ? (t.meeting_link || 'Video call') : t.location || '', details: [t.job, t.ref ? `Application ${t.ref}` : '', t.meeting_link || ''].filter(Boolean).join('\n') })) : null,
           d.canEdit && t.attendance !== 'cancelled' ? h('div', { class: 'btn-row' },
             t.attendance !== 'attended' ? h('button', { class: 'btn btn-quiet btn-small', type: 'button', onclick: () => attend('attended') }, 'Took place') : null,
             t.attendance !== 'no_show' ? h('button', { class: 'btn btn-quiet btn-small', type: 'button', onclick: () => attend('no_show') }, 'Did not attend') : null,
@@ -7343,22 +7423,14 @@ function splitTables(rows) {
   return out.filter((t) => t.length > 1)
 }
 
-/** Settings → reports sent by email (daily, weekly, monthly). */
+/** Settings → reports sent by email (daily, weekly, monthly): the same box as the employer portal's (scheduling.js). */
 function scheduleBox() {
-  const s = state.settings?.settings?.reports || { daily: false, weekly: false, monthly: false, recipients: [] }
-  const editable = can('settings.manage')
-  const draft = { ...s, recipients: [...(s.recipients || [])] }
-  const msg = h('span', { class: 'fine' })
-  const box = anPanel('Reports by email', 'Sent at about 08:00 (Nairobi time)', h('div', { class: 'pad stack' },
-    h('div', { class: 'check-row' },
-      ...[['daily', 'Every day (yesterday’s numbers)'], ['weekly', 'Every Monday (the past week)'], ['monthly', 'On the 1st (the past month)']].map(([k, t]) => h('label', { class: 'check' },
-        h('input', { type: 'checkbox', disabled: editable ? null : true, checked: draft[k] ? true : null, onchange: (e) => { draft[k] = e.target.checked } }), t))),
-    fieldBox('Send to', h('textarea', { rows: 2, disabled: editable ? null : true, placeholder: 'One email address per line', oninput: (e) => { draft.recipients = e.target.value.split(/[\s,;]+/).map((x) => x.trim()).filter(Boolean) } }, draft.recipients.join('\n')),
-      'Each report has the headline numbers for enquiries, recruitment and the website, and a link to the full analytics.'),
-    editable ? h('div', { class: 'btn-row' }, h('button', { class: 'btn btn-primary btn-small', type: 'button', onclick: async () => {
-      try { await call('/api/settings', { method: 'PUT', body: JSON.stringify({ reports: draft }) }); await loadSettings(); msg.textContent = 'Saved.'; toast('Report emails saved') } catch (x) { toast(x.message, true) }
-    } }, 'Save'), msg) : h('p', { class: 'fine', text: 'Only people who can change portal settings can change this.' })))
-  return box
+  return anPanel('Reports by email', 'Sent at about 08:00 (Nairobi time)', h('div', { class: 'pad' }, reportSchedule({
+    value: state.settings?.settings?.reports, editable: can('settings.manage'), btn: { primary: 'btn btn-primary', quiet: 'btn btn-quiet', small: 'btn-small' }, toast,
+    contents: 'Each report has the headline numbers for enquiries, recruitment and the website, and a link to the full analytics.',
+    readOnlyNote: 'Only people who can change portal settings can change this.',
+    save: async (d) => { await call('/api/settings', { method: 'PUT', body: JSON.stringify({ reports: { daily: d.daily, weekly: d.weekly, monthly: d.monthly, recipients: d.recipients } }) }); await loadSettings() },
+  })))
 }
 
 /** A real Excel workbook (.xlsx): one sheet per part, numbers stay numbers. */
@@ -7603,71 +7675,25 @@ async function showDataRequests() {
     d.due.length ? h('ul', { class: 'plain-list' }, ...d.due.slice(0, 50).map((r) => h('li', {}, h('a', { href: `#/candidates/${r.id}`, text: r.name }), h('span', { class: 'fine', text: ` · ${dayName(r.due)}${r.pool ? ' · talent pool, reminder sent' : ''}` })))) : h('p', { class: 'fine', text: 'None.' })), true)
 }
 
-/** Offer interview times: the candidates choose one on their applicant page. */
-async function openSlotsModal(onDone) {
+/** Interviews for many candidates at once: the shared scheduler (scheduling.js), also used by the employer portal. */
+async function openSlotsModal(onDone, preset = {}) {
   let base
   try { base = await call('/api/recruit/screening?show=active') } catch (x) { toast(x.message, true); return }
   const jobs = base.jobs.filter((j) => j.status === 'open' || j.status === 'paused' || j.status === 'closed')
-  const team = (state.team || []).map((u) => u.name)
-  const v = { job: jobs[0]?.id || '', round: rec().rounds?.[0]?.key || '', format: 'physical', location: '', link: '', minutes: 45, lead: me(), panel: new Set(), times: [], refs: new Set() }
-  const timesBox = h('div', { class: 'slot-times' })
-  const peopleBox = h('div', { class: 'check-grid' })
-  const date = h('input', { type: 'date', min: isoDate(0) })
-  const from = h('input', { type: 'time', value: '09:00' })
-  const count = h('input', { type: 'number', min: 1, max: 12, value: 4, style: 'width:70px' })
-  const gap = h('input', { type: 'number', min: 0, max: 120, value: 15, style: 'width:70px' })
-  const drawTimes = () => fill(timesBox, v.times.length ? h('div', { class: 'chips-row' }, ...v.times.map((t, i) => h('span', { class: 'chip' }, `${shortDate(t.date)} ${t.time} `, h('button', { class: 'link-btn', type: 'button', 'aria-label': 'Remove', onclick: () => { v.times.splice(i, 1); drawTimes() } }, '✕')))) : h('p', { class: 'fine', text: 'No times yet.' }))
-  const addTimes = () => {
-    if (!date.value || !from.value) { toast('Choose the day and the first time.', true); return }
-    let [hh, mm] = from.value.split(':').map(Number)
-    for (let i = 0; i < Math.min(12, Number(count.value) || 1); i++) {
-      const t = `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`
-      if (!v.times.some((x) => x.date === date.value && x.time === t)) v.times.push({ date: date.value, time: t })
-      mm += v.minutes + (Number(gap.value) || 0); hh += Math.floor(mm / 60); mm %= 60
-      if (hh >= 24) break
-    }
-    v.times.sort((a, b) => `${a.date}${a.time}`.localeCompare(`${b.date}${b.time}`)); drawTimes()
-  }
-  const loadPeople = async () => {
-    v.refs.clear()
-    if (!v.job) { fill(peopleBox, h('p', { class: 'fine', text: 'Choose a vacancy.' })); return }
-    try {
-      const d = await call(`/api/recruit/screening?job=${v.job}&show=active&reveal=1`)
-      const list = d.items.filter((x) => !['won', 'lost', 'closed'].includes(stageList().find((s) => s.key === x.stage)?.status))
-      fill(peopleBox, ...(list.length ? list.map((x) => h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: x.screen_decision === 'shortlist' ? true : null, onchange: (e) => { if (e.target.checked) v.refs.add(x.ref); else v.refs.delete(x.ref) } }),
-        h('span', {}, x.name, h('small', { class: 'fine block', text: `${stageName(x.stage)}${x.screen_decision === 'shortlist' ? ' · shortlisted' : ''}` })))) : [h('p', { class: 'fine', text: 'No candidates in progress for this vacancy.' })]))
-      list.filter((x) => x.screen_decision === 'shortlist').forEach((x) => v.refs.add(x.ref))
-    } catch (x) { fill(peopleBox, h('p', { class: 'fine', text: x.message })) }
-  }
-  const linkBox = fieldBox('Meeting link', h('input', { placeholder: 'https://…', oninput: (e) => { v.link = e.target.value } }))
-  const placeBox = fieldBox('Place', h('input', { placeholder: 'e.g. Avenyra office, Westlands, 3rd floor', oninput: (e) => { v.location = e.target.value } }))
-  const showWhere = () => { linkBox.hidden = v.format !== 'virtual'; placeBox.hidden = v.format !== 'physical' }
-  const sendMail = h('input', { type: 'checkbox', checked: can('inbox.reply') ? true : null, disabled: can('inbox.reply') ? null : true })
-  const mailText = h('textarea', { rows: 8 }, rec().slotEmail || '')
-  const close = openModal('Offer interview times', h('div', { class: 'stack' },
-    h('p', { class: 'fine', text: 'Add the times the panel is free. Invited candidates choose one on their applicant page; each time can be taken once. A booked time becomes an interview on the calendar, and the panel is told.' }),
-    h('div', { class: 'grid-form two' },
-      fieldBox('Vacancy', h('select', { onchange: (e) => { v.job = e.target.value; loadPeople() } }, ...options(jobs.map((j) => [j.id, `${j.title}${j.ref ? ` (${j.ref})` : ''}`]), v.job))),
-      fieldBox('Round', h('select', { onchange: (e) => { v.round = e.target.value } }, ...options((rec().rounds || []).map((r) => [r.key, r.label]), v.round))),
-      fieldBox('Format', h('select', { onchange: (e) => { v.format = e.target.value; showWhere() } }, ...options([['physical', 'In person'], ['virtual', 'Video call'], ['phone', 'Phone call']], v.format))),
-      fieldBox('Length (minutes)', h('input', { type: 'number', min: 10, max: 480, value: v.minutes, oninput: (e) => { v.minutes = Number(e.target.value) || 45 } })),
-      placeBox, linkBox,
-      fieldBox('Leads the interviews', h('select', { onchange: (e) => { v.lead = e.target.value } }, ...options(team.map((n) => [n, n]), v.lead)))),
-    h('details', {}, h('summary', { text: 'Panel members' }), h('div', { class: 'check-grid' }, ...team.map((n) => h('label', { class: 'check' }, h('input', { type: 'checkbox', onchange: (e) => { if (e.target.checked) v.panel.add(n); else v.panel.delete(n) } }), n)))),
-    h('h4', { text: 'Times' }),
-    h('div', { class: 'btn-row slot-add' }, date, 'from', from, count, 'times,', gap, 'min apart', h('button', { class: 'btn btn-quiet btn-small', type: 'button', onclick: addTimes }, 'Add')),
-    timesBox,
-    h('h4', { text: 'Invite' }), peopleBox,
-    h('label', { class: 'check' }, sendMail, 'Email the invitation (with their link to choose a time)'), mailText,
-    h('div', { class: 'btn-row' }, h('button', { class: 'btn btn-primary', type: 'button', onclick: async (e) => {
-      if (!v.times.length) { toast('Add at least one time.', true); return }
-      e.currentTarget.disabled = true
-      try {
-        const r = await call('/api/recruit/slots', { method: 'POST', body: JSON.stringify({ job_id: v.job, round: v.round, format: v.format, location: v.location, link: v.link, minutes: v.minutes, lead: v.lead, panel: [...v.panel], times: v.times, refs: [...v.refs], email: !!sendMail.checked, text: mailText.value }) })
-        close(); toast(`${v.times.length} times offered${r.invited ? ` · ${r.invited} invited` : ''}${r.emailed ? ` · ${r.emailed} emailed` : ''}${r.failed?.length ? ` · ${r.failed[0]}` : ''}`, !!r.failed?.length); onDone?.()
-      } catch (x) { e.currentTarget.disabled = false; toast(x.message, true) }
-    } }, 'Offer these times'))), true)
-  showWhere(); drawTimes(); loadPeople()
+  if (!jobs.length) { toast('There are no vacancies with candidates to interview.', true); return }
+  openPlanner({
+    call: (path, body) => call(path, { method: 'POST', body: JSON.stringify(body) }),
+    paths: { plan: '/api/recruit/slots/plan' },
+    btn: { primary: 'btn btn-primary', quiet: 'btn btn-quiet', small: 'btn-small' }, icon, toast,
+    jobs: jobs.map((j) => ({ id: j.id, title: `${j.title}${j.ref ? ` (${j.ref})` : ''}` })),
+    loadPeople: async (job) => {
+      const d = await call(`/api/recruit/screening?job=${job}&show=active&reveal=1`)
+      return d.items.filter((x) => !['won', 'lost', 'closed'].includes(stageList().find((st) => st.key === x.stage)?.status))
+        .map((x) => ({ ref: x.ref, name: x.name, note: `${stageName(x.stage)}${x.screen_decision === 'shortlist' ? ' · shortlisted' : ''}`, pre: x.screen_decision === 'shortlist' }))
+    },
+    team: (state.team || []).map((u) => u.name), me: me(), rounds: rec().rounds || [], canEmail: can('inbox.reply'), max: 120,
+    after: () => onDone?.(),
+  }, preset)
 }
 
 /** The times offered, who booked which, and who hasn't chosen yet. */

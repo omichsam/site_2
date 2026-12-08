@@ -20,6 +20,7 @@ import { can, denied } from './permissions'
 import { type Settings, settings, type Stage } from './settings'
 import { type Env, clean, clientIp, fail, json, nowIso, overLimit, randomHex } from './util'
 import { deleteBlob, fileLimit, putBlob, readBlob } from './blobs'
+import { icsFile, meetingLink, placeOf } from './scheduling'
 import * as z from 'zod/v4'
 
 const NAIROBI = 3 * 3600 * 1000
@@ -282,7 +283,8 @@ async function bookInterview(env: Env, s: Settings, sl: SlotRow, e: EnquiryRow, 
   const where = sl.format === 'virtual' ? (sl.meeting_link ? `Video call: ${sl.meeting_link}` : 'Video call: we will send the link') : sl.format === 'phone' ? 'By phone: we will call you' : sl.location ? `Place: ${sl.location}` : ''
   const text = `Dear ${e.name.split(/\s+/)[0]},\n\nThank you for choosing a time. Your ${label.toLowerCase()} is booked for ${longDate(sl.starts_on)} at ${sl.starts_at} (about ${sl.minutes} minutes).\n\n${where}\n\nYou can see the details, or cancel up to 24 hours before, on your application page.\n\nKind regards,\n${s.senderName}`
   const fresh = (await getEnquiry(env, e.ref)) ?? e
-  await replyToContact(env, fresh, text, 'Portal').catch((err) => console.error('booking confirmation', err))
+  const cal = icsFile({ uid: `task-${taskId}`, date: sl.starts_on, time: sl.starts_at, minutes: sl.minutes, title: `${label}: ${s.senderName}`, location: placeOf(sl.format, sl.location, sl.meeting_link), url: sl.meeting_link })
+  await replyToContact(env, fresh, text, 'Portal', { attachments: [cal] }).catch((err) => console.error('booking confirmation', err))
   return taskId
 }
 
@@ -371,6 +373,32 @@ export async function atsRoute(req: Request, env: Env, path: string, url: URL, m
     if (!first) return fail('Those interview times were not found.', 404)
     return json({ ok: true, ...(await inviteToSlots(env, s, first, (Array.isArray(b.refs) ? b.refs : []).map((r) => clean(r, 20)), b.email !== false, clean(b.text, 8000, true), me)) })
   }
+  if (path === '/api/recruit/slots/plan' && method === 'POST') {
+    // Several candidates at once: fixed times (filled in automatically or by hand) or times they choose from.
+    if (!recruiter(me)) return denied('schedule interviews')
+    const b = await body()
+    const p = readPlan(b, 120)
+    if (typeof p === 'string') return fail(p)
+    if (p.email && !can(me, 'inbox.reply')) return denied('email candidates')
+    const jobId = Number(b.job_id) || null
+    if (jobId && !(await env.DB.prepare('SELECT 1 FROM jobs WHERE id = ?').bind(jobId).first())) return fail('Vacancy not found', 404)
+    const round = s.recruitment.rounds.find((r) => r.key === b.round)
+    const team = new Set((await env.DB.prepare('SELECT name FROM users WHERE active = 1').all<{ name: string }>()).results.map((u) => u.name))
+    const lead = clean(b.lead, 60) || me.name
+    if (!team.has(lead)) return fail('Choose who leads the interviews from the team.')
+    const panel = [...new Set((Array.isArray(b.panel) ? b.panel : []).map((x) => clean(x, 60)).filter((n) => n && team.has(n) && n !== lead))].slice(0, 10)
+    const people: EnquiryRow[] = []
+    for (const ref of p.refs) {
+      const e = await application(env, ref, me)
+      if (!e) return fail(`${ref}: not found`)
+      if (jobId && e.job_id !== jobId) return fail(`${ref} applied for another vacancy.`)
+      people.push(e)
+    }
+    const out = await planInterviews(env, s, ctx, { ...p, jobId, round: round?.key ?? null, kind: round?.key === 'assessment' ? 'assessment' : 'interview', lead, panel, people, by: me.name, createdBy: me.name, signer: me.name })
+    if (typeof out === 'string') return fail(out)
+    await logActivity(env, me.name, 'created', 'job', jobId, p.mode === 'fixed' ? `Scheduled ${out.booked} ${out.booked === 1 ? 'interview' : 'interviews'}` : `Offered ${out.slots} interview times to ${out.invited} candidates`, { category: 'recruitment' })
+    return json({ ok: true, ...out }, 201)
+  }
   const slotOne = path.match(/^\/api\/recruit\/slots\/(\d+)$/)
   if (slotOne && method === 'DELETE') {
     if (!recruiter(me)) return denied('change interview times')
@@ -422,7 +450,7 @@ export async function atsRoute(req: Request, env: Env, path: string, url: URL, m
 }
 
 /** A stage email with its fill-ins: {first_name}, {job}, {status_link}, {my_name}, {company}, {ref}. */
-async function stageText(env: Env, s: Settings, text: string, e: EnquiryRow, me: User) {
+async function stageText(env: Env, s: Settings, text: string, e: EnquiryRow, me: { name: string }) {
   const job = e.job_id ? await env.DB.prepare('SELECT title FROM jobs WHERE id = ?').bind(e.job_id).first<{ title: string }>() : null
   let token = (await env.DB.prepare('SELECT applicant_token FROM enquiries WHERE id = ?').bind(e.id).first<{ applicant_token: string | null }>())?.applicant_token
   if (!token && s.recruitment.applicantLink) { token = randomHex(16); await env.DB.prepare('UPDATE enquiries SET applicant_token = ? WHERE id = ?').bind(token, e.id).run() }
@@ -713,3 +741,125 @@ export async function jobsFeed(env: Env) {
 }
 
 export type { Stage }
+
+// ====================================================================
+// Scheduling several candidates at once (staff portal and employer portal)
+// ====================================================================
+
+export interface Plan {
+  mode: 'fixed' | 'choose'
+  format: 'physical' | 'virtual' | 'phone'
+  location: string | null
+  link: string | null
+  autoLink: boolean
+  minutes: number
+  times: { date: string; time: string; ref: string }[]
+  refs: string[]
+  email: boolean
+  text: string
+}
+
+/** The common part of a scheduling request, checked; or what's wrong with it. */
+export function readPlan(b: Record<string, unknown>, max: number): Plan | string {
+  const mode = b.mode === 'fixed' ? 'fixed' : 'choose'
+  const format = (['physical', 'virtual', 'phone'].includes(String(b.format)) ? String(b.format) : 'physical') as Plan['format']
+  const link = clean(b.link, 500)
+  if (link && !/^https?:\/\//i.test(link)) return 'The meeting link should start with https://'
+  const minutes = Math.min(480, Math.max(10, Math.round(Number(b.minutes) || 45)))
+  const refs = [...new Set((Array.isArray(b.refs) ? b.refs : []).map((r) => clean(r, 20)).filter(Boolean))]
+  if (!refs.length) return 'Choose at least one candidate.'
+  if (refs.length > 100) return 'Schedule at most 100 candidates at a time.'
+  const raw = (Array.isArray(b.times) ? b.times : []) as Record<string, unknown>[]
+  const times = raw.map((t) => ({ date: clean(t?.date, 10), time: clean(t?.time, 5), ref: clean(t?.ref, 20) }))
+  const use = mode === 'fixed' ? times.filter((t) => t.ref) : times
+  if (!use.length) return mode === 'fixed' ? 'Give at least one candidate a time.' : 'Add at least one time.'
+  if (use.length > max) return `Offer at most ${max} times at once.`
+  const seen = new Set<string>(), who = new Set<string>()
+  for (const t of use) {
+    if (!DATE.test(t.date) || !TIME.test(t.time)) return 'Each time needs a date and a time (HH:MM).'
+    if (`${t.date} ${t.time}` <= `${today()} ${nowHm()}`) return `${t.date} at ${t.time} has already passed.`
+    if (seen.has(`${t.date} ${t.time}`)) return `${t.date} at ${t.time} is listed twice.`
+    seen.add(`${t.date} ${t.time}`)
+    if (mode === 'fixed') {
+      if (!refs.includes(t.ref)) return `${t.ref} isn’t one of the chosen candidates.`
+      if (who.has(t.ref)) return `${t.ref} has two times. Give each candidate one.`
+      who.add(t.ref)
+    }
+  }
+  return { mode, format, location: clean(b.location, 200) || null, link: link || null, autoLink: b.autoLink === true && format === 'virtual' && !link, minutes, times: use, refs, email: b.email !== false, text: clean(b.text, 8000, true) }
+}
+
+/**
+ * Creates the interviews. fixed: each candidate gets their time, booked straight away (an interview on
+ * the calendar, the stage moved, an email with a calendar file). choose: the times are offered and the
+ * candidates are invited to pick one on their applicant page (first come, first served).
+ */
+export async function planInterviews(env: Env, s: Settings, ctx: ExecutionContext | undefined, p: Plan & {
+  jobId: number | null; round: string | null; kind: 'interview' | 'assessment'; lead: string; panel: string[]; people: EnquiryRow[]
+  by: string; createdBy: string; signer: string; companyId?: number
+}) {
+  const label = roundLabel(s, p.round, p.kind)
+  const batch = randomHex(8)
+  const out = { slots: 0, booked: 0, invited: 0, emailed: 0, failed: [] as string[] }
+  const linkFor = () => p.link || (p.autoLink ? meetingLink() : null)
+  const byRef = new Map(p.people.map((e) => [e.ref, e]))
+  if (p.mode === 'fixed') {
+    for (const t of p.times) {
+      const e = byRef.get(t.ref)
+      if (!e) { out.failed.push(`${t.ref}: not found`); continue }
+      const link = linkFor()
+      const res = await env.DB.prepare(`INSERT INTO tasks (title, kind, round, due_on, due_time, format, meeting_link, location, panel, assignee, enquiry_id, contact_id, job_id, created_by, notes)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(`${label}: ${e.name}`, p.kind, p.round, t.date, t.time, p.format, link, p.location, JSON.stringify(p.panel), p.lead,
+        e.id, e.contact_id, e.job_id, p.createdBy, `Scheduled by ${p.by} (${p.minutes} minutes)`).run()
+      const taskId = Number(res.meta.last_row_id)
+      await env.DB.prepare(`INSERT INTO interview_slots (batch, job_id, round, kind, format, location, meeting_link, lead, panel, starts_on, starts_at, minutes, enquiry_id, task_id, booked_at, created_by)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(batch, p.jobId ?? e.job_id, p.round, p.kind, p.format, p.location, link, p.lead, JSON.stringify(p.panel), t.date, t.time, p.minutes, e.id, taskId, nowIso(), p.createdBy).run()
+      await env.DB.prepare('INSERT INTO slot_invites (batch, enquiry_id, invited_by) VALUES (?, ?, ?) ON CONFLICT DO NOTHING').bind(batch, e.id, p.by).run()
+      out.slots++; out.booked++
+      await logEvent(env, e.id, `${label} scheduled for ${t.date} at ${t.time}`, p.by)
+      const to = p.kind === 'assessment' ? stageWith(s, 'assessment', 'in_progress') : stageWith(s, 'interview', 'in_progress')
+      const cur = s.recruitment.stages.find((x) => x.key === stageOf(s, e))
+      if (to && cur && to !== cur.key && !FINAL.includes(cur.status)) await updateEnquiry(env, e, { stage: to }, p.by, ctx)
+      if (p.companyId) await env.DB.prepare(`UPDATE enquiries SET client_stage = 'interview', client_stage_at = ? WHERE id = ? AND COALESCE(client_stage, 'new') IN ('new', 'shortlisted')`).bind(nowIso(), e.id).run()
+      if (p.email) {
+        const fresh = (await getEnquiry(env, e.ref)) ?? e
+        const token = await applicantToken(env, e.id)
+        const where = placeOf(p.format, p.location, link)
+        const text = `Dear ${e.name.split(/\s+/)[0]},\n\nYou are invited to a ${label.toLowerCase()} on ${longDate(t.date)} at ${t.time} (Nairobi time, about ${p.minutes} minutes).\n\n${where}${p.text ? `\n\n${p.text}` : ''}\n\nThe calendar file attached adds it to your calendar. If this time doesn’t work for you, reply to this email, or see the details on your application page: ${applicantUrl(env, token)}\n\nKind regards,\n${p.signer}\n${s.senderName}`
+        const cal = icsFile({ uid: `task-${taskId}`, date: t.date, time: t.time, minutes: p.minutes, title: `${label}: ${s.senderName}`, location: where, url: link })
+        const sent = await replyToContact(env, fresh, text, p.by, { attachments: [cal] })
+        if (sent.status === 'failed') out.failed.push(`${e.ref}: the email could not be sent`)
+        else out.emailed++
+      }
+    }
+    if (out.booked) await notify(env, { names: [p.lead, ...p.panel] }, { kind: 'task', title: `${out.booked} ${label.toLowerCase()}${out.booked === 1 ? '' : 's'} scheduled`, body: `By ${p.by}`, link: '#/interviews' })
+    return out
+  }
+  // choose: open times, and invitations
+  await env.DB.batch(p.times.map((t) => env.DB.prepare(`INSERT INTO interview_slots (batch, job_id, round, kind, format, location, meeting_link, lead, panel, starts_on, starts_at, minutes, created_by)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(batch, p.jobId, p.round, p.kind, p.format, p.location, linkFor(), p.lead, JSON.stringify(p.panel), t.date, t.time, p.minutes, p.createdBy)))
+  out.slots = p.times.length
+  for (const e of p.people) {
+    await env.DB.prepare('INSERT INTO slot_invites (batch, enquiry_id, invited_by) VALUES (?, ?, ?) ON CONFLICT DO NOTHING').bind(batch, e.id, p.by).run()
+    out.invited++
+    await logEvent(env, e.id, `Invited to choose a time for the ${label.toLowerCase()}`, p.by)
+    if (p.companyId) await env.DB.prepare(`UPDATE enquiries SET client_stage = 'interview', client_stage_at = ? WHERE id = ? AND COALESCE(client_stage, 'new') IN ('new', 'shortlisted')`).bind(nowIso(), e.id).run()
+    if (p.email) {
+      const token = await applicantToken(env, e.id)
+      const link = applicantUrl(env, token)
+      let body = (await stageText(env, s, p.text || s.recruitment.slotEmail, e, { name: p.signer }))
+        .replace(/\b([Aa]) \{round\}/g, (_, art) => `${/^[aeiou]/i.test(label) ? `${art}n` : art} ${label.toLowerCase()}`).replace(/\{round\}/g, label.toLowerCase())
+      if (!body.includes(link)) body += `\n\nChoose your time here: ${link}`
+      const sent = await replyToContact(env, e, body, p.by)
+      if (sent.status === 'failed') out.failed.push(`${e.ref}: the email could not be sent`)
+      else out.emailed++
+    }
+  }
+  return out
+}
+
+async function applicantToken(env: Env, enquiryId: number) {
+  let token = (await env.DB.prepare('SELECT applicant_token FROM enquiries WHERE id = ?').bind(enquiryId).first<{ applicant_token: string | null }>())?.applicant_token
+  if (!token) { token = randomHex(16); await env.DB.prepare('UPDATE enquiries SET applicant_token = ? WHERE id = ?').bind(token, enquiryId).run() }
+  return token
+}

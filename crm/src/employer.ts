@@ -16,8 +16,10 @@ import { INBOX_DEFAULTS, MAIL_EVENTS, type CompanySettings, type MailPrefs } fro
 import { notify } from './notify'
 import { imageData, meSettings, servePicture, type Account } from './portals'
 import { extractJob } from './assist'
+import { planInterviews, readPlan } from './ats'
+import { dueReports, readSchedule } from './scheduling'
 import { nextRef, readJob, slugify } from './recruitment'
-import { PLAN_FEATURES, type EmployerPlan, type PlanFeature, type Settings } from './settings'
+import { PLAN_FEATURES, settings, type EmployerPlan, type PlanFeature, type Settings } from './settings'
 import { type Env, clean, fail, isEmail, json, nowIso, overLimit, randomHex } from './util'
 
 export const CLIENT_STAGES: [string, string][] = [
@@ -49,9 +51,10 @@ export function companyPlan(s: Settings, co: Pick<Company, 'plan' | 'plan_until'
   return { key: chosen.key, name: chosen.name, until: co.plan_until, expired, features, seats: (!expired && co.plan_seats) || base.seats || 1, free }
 }
 /** The company's own portal settings, with defaults. */
-function companySettings(co: Pick<Company, 'portal_settings'>): Required<Pick<CompanySettings, 'about' | 'website' | 'inbox' | 'signature'>> & { inboxEvents: Record<string, boolean> } {
+function companySettings(co: Pick<Company, 'portal_settings'>) {
   const cs = parse<CompanySettings>(co.portal_settings ?? null, {})
-  return { about: cs.about ?? '', website: cs.website ?? '', inbox: cs.inbox ?? '', signature: cs.signature ?? '', inboxEvents: Object.fromEntries(MAIL_EVENTS.map((k) => [k, cs.inboxEvents?.[k] ?? INBOX_DEFAULTS[k]])) }
+  return { about: cs.about ?? '', website: cs.website ?? '', inbox: cs.inbox ?? '', signature: cs.signature ?? '', inboxEvents: Object.fromEntries(MAIL_EVENTS.map((k) => [k, cs.inboxEvents?.[k] ?? INBOX_DEFAULTS[k]])),
+    reports: { daily: false, weekly: false, monthly: false, recipients: [] as string[], csv: false, ...(cs.reports ?? {}) } }
 }
 const UPGRADE = (c: Ctx, what: string) => fail(`${what} isn’t part of your ${c.plan.expired ? c.plan.free.name : c.plan.name} plan. Contact ${c.s.senderName} at ${c.s.senderEmail} to add it.`, 402)
 
@@ -169,15 +172,16 @@ async function dashboard(c: Ctx) {
     .bind(company.id).all<{ id: number; name: string | null; email: string; client_role: string; status: string; last_seen_at: string | null; photo_at: string | null; job_title: string | null }>()).results
   // Booked interviews, and times offered that the candidate hasn't picked from yet (only for candidates this company sees).
   const slots = (await env.DB.prepare(`SELECT s.id, s.job_id, j.title AS job, s.format, s.location, s.meeting_link, s.lead, s.starts_on, s.starts_at, s.minutes, s.enquiry_id,
-        EXISTS (SELECT 1 FROM interview_slots o WHERE o.batch = s.batch AND o.enquiry_id IS NOT NULL) AS taken, e.ref AS c_ref, ct.name AS c_name
+        (SELECT COUNT(*) FROM interview_slots o WHERE o.batch = s.batch AND o.enquiry_id IS NOT NULL) >= (SELECT COUNT(*) FROM slot_invites i WHERE i.batch = s.batch) AS taken,
+        (SELECT COUNT(*) FROM slot_invites i WHERE i.batch = s.batch) AS invited, e.ref AS c_ref, ct.name AS c_name
       FROM interview_slots s JOIN enquiries e ON e.id = COALESCE(s.enquiry_id, (SELECT i.enquiry_id FROM slot_invites i WHERE i.batch = s.batch LIMIT 1))
         JOIN jobs j ON j.id = e.job_id JOIN contacts ct ON ct.id = e.contact_id LEFT JOIN candidates cd ON cd.contact_id = e.contact_id
       WHERE ${where} AND s.starts_on >= ? ORDER BY s.starts_on, s.starts_at LIMIT 300`)
     .bind(...binds, new Date(now - 14 * 864e5).toISOString().slice(0, 10))
-    .all<{ id: number; job_id: number; job: string; format: string | null; location: string | null; meeting_link: string | null; lead: string | null; starts_on: string; starts_at: string; minutes: number; enquiry_id: number | null; taken: number; c_ref: string; c_name: string }>()).results
+    .all<{ id: number; job_id: number; job: string; format: string | null; location: string | null; meeting_link: string | null; lead: string | null; starts_on: string; starts_at: string; minutes: number; enquiry_id: number | null; taken: number; invited: number; c_ref: string; c_name: string }>()).results
   const interviews = slots.filter((sl) => sl.enquiry_id || !sl.taken).map((sl) => ({
     id: sl.id, job: sl.job, jobId: sl.job_id, date: sl.starts_on, time: sl.starts_at, minutes: sl.minutes, format: sl.format, location: sl.location, link: sl.meeting_link, lead: sl.lead,
-    booked: !!sl.enquiry_id, candidate: { ref: sl.c_ref, name: sl.c_name },
+    booked: !!sl.enquiry_id, candidate: { ref: sl.c_ref, name: sl.c_name }, invited: !sl.enquiry_id && sl.invited > 1 ? sl.invited : 0,
   }))
   const chosen = s.employerPlans.find((p) => p.key === c.plan.key)
   return {
@@ -344,6 +348,29 @@ export async function employerRoute(req: Request, env: Env, s: Settings, sub: st
       if (['interview', 'offer', 'hired'].includes(to)) await notify(env, { perm: 'jobs.manage' }, { kind: 'application', title: `${company.name} moved ${rows.length} candidate${rows.length === 1 ? '' : 's'} to ${STAGE_LABEL[to]}`, body: 'From the employer portal', link: '#/jobs' })
     }
     return json({ ok: true, moved: rows.length, ...(await dashboard(c)) })
+  }
+
+  // ---------- several interviews at once (the same scheduler as our team's: scheduling.js, ats.ts planInterviews) ----------
+  if (sub === '/interviews/plan' && req.method === 'POST') {
+    if (!c.plan.features.interviews) return UPGRADE(c, 'Scheduling interviews')
+    const b = await body()
+    const p = readPlan(b, 60)
+    if (typeof p === 'string') return fail(p)
+    if (await overLimit(env, `pplan:${a.id}`, 20, 86400)) return fail('You have scheduled many interviews today. Please contact us.', 429)
+    const jobId = Number(b.job_id) || 0
+    const job = (await env.DB.prepare('SELECT id FROM jobs WHERE id = ? AND client_company_id = ?').bind(jobId, company.id).first<{ id: number }>())
+    if (!job) return fail('Choose one of your vacancies.')
+    const rows = await candidates(c, { refs: p.refs, job: jobId, limit: 100 })
+    const missing = p.refs.filter((r) => !rows.some((x) => x.ref === r))
+    if (missing.length) return fail(`${missing[0]} isn’t one of this vacancy’s candidates you can see.`)
+    if (rows.some((x) => ['hired', 'declined'].includes(x.stage))) return fail('Leave out candidates who are hired or not suitable.')
+    const people = (await Promise.all(rows.map((x) => getEnquiry(env, x.ref)))).filter(Boolean) as EnquiryRow[]
+    const team = new Set((await env.DB.prepare(`SELECT COALESCE(name, email) AS n FROM portal_accounts WHERE kind = 'client' AND company_id = ? AND status = 'active' AND demo = 0`).bind(company.id).all<{ n: string }>()).results.map((x) => x.n))
+    const panel = [...new Set((Array.isArray(b.panel) ? b.panel : []).map((x) => clean(x, 120)).filter((n) => team.has(n)))].slice(0, 10)
+    const out = await planInterviews(env, s, undefined, { ...p, jobId, round: null, kind: 'interview', lead: c.who, panel, people, by: c.who, createdBy: `${a.name || a.email} (client)`, signer: `${s.senderName} for ${company.name}`, companyId: company.id })
+    await logActivity(env, c.who, 'created', 'job', jobId, p.mode === 'fixed' ? `${company.name} scheduled ${out.booked} interviews` : `${company.name} offered ${out.slots} interview times to ${out.invited} candidates`, { source: 'website', category: 'recruitment' })
+    await notify(env, { perm: 'jobs.manage' }, { kind: 'application', title: p.mode === 'fixed' ? `${company.name} scheduled ${out.booked} interview${out.booked === 1 ? '' : 's'}` : `${company.name} invited ${out.invited} candidate${out.invited === 1 ? '' : 's'} to choose interview times`, body: `From the employer portal · ${a.name || a.email}`, link: '#/interviews' })
+    return json({ ok: true, result: out, ...(await dashboard(c)) }, 201)
   }
 
   // ---------- candidates ----------
@@ -583,7 +610,14 @@ ${sign}
       cs.inboxEvents = Object.fromEntries(MAIL_EVENTS.map((k) => [k, typeof ev[k] === 'boolean' ? ev[k] : (cs.inboxEvents?.[k] ?? INBOX_DEFAULTS[k])]))
     }
     if ('signature' in b) cs.signature = clean(b.signature, 500, true)
-    await env.DB.prepare('UPDATE companies SET portal_settings = ? WHERE id = ?').bind(JSON.stringify(cs), company.id).run()
+    if ('reports' in b) {
+      if (!c.plan.features.reports) return UPGRADE(c, 'Hiring reports')
+      const r = readSchedule(b.reports, 10)
+      if (typeof r === 'string') return fail(r)
+      cs.reports = { ...r, csv: !!(b.reports as Record<string, unknown>)?.csv }
+    }
+    const keep = parse<CompanySettings>(company.portal_settings ?? null, {})
+    await env.DB.prepare('UPDATE companies SET portal_settings = ? WHERE id = ?').bind(JSON.stringify({ ...cs, reportsSent: keep.reportsSent }), company.id).run()
     company.portal_settings = JSON.stringify(cs)
     await logActivity(env, c.who, 'updated', 'company', company.id, `${a.name || a.email} changed ${company.name}'s hiring portal settings`, { source: 'website' })
     return respond(c)
@@ -713,3 +747,58 @@ export function demoEmployerList(sub: string, url: URL) {
   return { ok: true, counts, items: list.slice(offset, offset + limit), total: list.length }
 }
 export const demoCandidate = (ref: string) => demoCandidates().find((c) => c.ref === ref) ?? null
+
+// ---------- hiring reports by email (Settings → Reports) ----------
+
+const fmtDay = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })
+
+/** Every morning (index.ts daily): each company's hiring report when one is due, with the candidate list attached if asked for. */
+export async function sendEmployerReports(env: Env) {
+  const s = await settings(env)
+  const today = new Date(Date.now() + 3 * 3600e3).toISOString().slice(0, 10)
+  const list = (await env.DB.prepare(`SELECT id, name, portal_access, plan, plan_until, plan_features, plan_seats, logo_at, portal_settings FROM companies WHERE portal_settings LIKE '%"reports"%'`).all<Company>()).results
+  for (const company of list) {
+    try {
+      const cs = parse<CompanySettings>(company.portal_settings ?? null, {})
+      if (!cs.reports) continue
+      const due = dueReports(today, cs.reports, cs.reportsSent ?? {})
+      if (!due.length) continue
+      const plan = companyPlan(s, company)
+      if (!plan.features.reports) continue
+      // The report is what a manager at the company sees.
+      const a = await env.DB.prepare(`SELECT * FROM portal_accounts WHERE kind = 'client' AND company_id = ? AND status = 'active' AND demo = 0 ORDER BY client_role = 'manager' DESC, id LIMIT 1`).bind(company.id).first<Account>()
+      if (!a) continue
+      const c: Ctx = { env, s, a, company, who: `${company.name} hiring report`, full: company.portal_access === 'full' && plan.features.fullAccess, manager: true, plan }
+      for (const r of due) {
+        const sc = scope(c)
+        const between = `e.created_at >= ? AND e.created_at < ?`
+        const end = new Date(Date.parse(`${r.to}T00:00:00Z`) + 864e5).toISOString().slice(0, 10)
+        const fresh = (await env.DB.prepare(`SELECT COUNT(*) AS n ${FROM} WHERE ${sc.where} AND ${between}`).bind(...sc.binds, r.from, end).first<{ n: number }>())?.n ?? 0
+        const moved = (await env.DB.prepare(`SELECT e.client_stage AS k, COUNT(*) AS n ${FROM} WHERE ${sc.where} AND e.client_stage_at >= ? AND e.client_stage_at < ? GROUP BY e.client_stage`).bind(...sc.binds, r.from, end).all<{ k: string; n: number }>()).results
+        const counts = await stageCounts(c, {})
+        const d = await dashboard(c)
+        const upcoming = d.interviews.filter((i) => i.booked && i.date >= today).slice(0, 15)
+        const jobs = d.jobs.filter((j) => j.status === 'open')
+        const period = r.from === r.to ? fmtDay(r.from) : `${fmtDay(r.from)} to ${fmtDay(r.to)}`
+        const text = [
+          `${r.title} for ${company.name}: ${period}.`,
+          ['IN THIS PERIOD', `New applications: ${fresh}`, ...CLIENT_STAGES.filter(([k]) => k !== 'new').map(([k, l]) => `${l}: ${moved.find((m) => m.k === k)?.n ?? 0}`)].join('\n'),
+          ['YOUR PIPELINE NOW', ...CLIENT_STAGES.map(([k, l]) => `${l}: ${counts[k] ?? 0}`)].join('\n'),
+          jobs.length ? ['LIVE VACANCIES', ...jobs.map((j) => `• ${j.title}: ${j.applications} applied`)].join('\n') : '',
+          upcoming.length ? ['INTERVIEWS COMING UP', ...upcoming.map((i) => `• ${fmtDay(i.date)} ${i.time} · ${i.candidate.name} (${i.job})`)].join('\n') : '',
+          `Open your hiring portal: ${crm(env)}/client`,
+          `You get this because your company asked for it in the hiring portal (Settings → Reports). Change or stop it there.`,
+        ].filter(Boolean).join('\n\n')
+        let attachments
+        if (cs.reports.csv) {
+          const res = await exportCsv(c, {})
+          attachments = [{ name: `${company.name} candidates ${today}.csv`.replace(/[^\w .()-]/g, '_'), type: 'text/csv', content: new Uint8Array(await res.arrayBuffer()) }]
+        }
+        for (const to of cs.reports.recipients) await sendMail(env, { to, subject: `${r.title}: ${company.name}, ${period}`, text, ...(attachments ? { attachments } : {}) })
+        cs.reportsSent = { ...(cs.reportsSent ?? {}), [r.kind]: today }
+        await logActivity(env, 'System', 'sent', 'company', company.id, `Sent ${company.name}'s ${r.kind} hiring report to ${cs.reports.recipients.length} ${cs.reports.recipients.length === 1 ? 'address' : 'addresses'}`, { category: 'communication' })
+      }
+      await env.DB.prepare('UPDATE companies SET portal_settings = ? WHERE id = ?').bind(JSON.stringify(cs), company.id).run()
+    } catch (err) { console.error('employer report', company.id, err) }
+  }
+}

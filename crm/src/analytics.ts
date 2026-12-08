@@ -7,6 +7,7 @@ import { recruitReport } from './hiring'
 import { sendMail } from './mail'
 import { can, denied } from './permissions'
 import { settings } from './settings'
+import { dueReports } from './scheduling'
 import { siteDay } from './site-stats'
 import { type Env, clean, fail, json, statusLabel } from './util'
 
@@ -296,10 +297,7 @@ export async function sendScheduledReports(env: Env) {
   const today = siteDay()
   const sentRow = await env.DB.prepare(`SELECT value FROM settings WHERE key = 'reportsSent'`).first<{ value: string }>()
   const sent = sentRow ? JSON.parse(sentRow.value) as Record<string, string> : {}
-  const due: [string, string, Range][] = []
-  if (rs.daily) due.push(['daily', 'Daily report', makeRange(addDays(today, -1), addDays(today, -1))])
-  if (rs.weekly && new Date(`${today}T00:00:00Z`).getUTCDay() === 1) due.push(['weekly', 'Weekly report', makeRange(addDays(today, -7), addDays(today, -1))])
-  if (rs.monthly && today.endsWith('-01')) { const end = addDays(today, -1); due.push(['monthly', `Monthly report: ${MONTHS[Number(end.slice(5, 7)) - 1]} ${end.slice(0, 4)}`, makeRange(`${end.slice(0, 7)}-01`, end)]) }
+  const due = dueReports(today, rs, sent).map((d) => [d.kind, d.title, makeRange(d.from, d.to)] as [string, string, Range])
   for (const [kind, title, r] of due) {
     if (sent[kind] === today) continue // already sent today
     const url = new URL('https://x/')

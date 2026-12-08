@@ -14,6 +14,7 @@ import {
   kpi, pageHead, panel, photoPicker, profileSwitch, saveDisplay, securityCards, setCard, setRow, settingsLayout, signInPage, signOut, starPicker, stars, svg, toggle, when,
 } from './portal-kit.js'
 import { openQuickPost, openSheetImport, postJob } from './job-posting.js'
+import { calendarLinks, calendarSync, openPlanner, reportSchedule } from './scheduling.js'
 
 const app = document.getElementById('app')
 let data = null
@@ -224,8 +225,9 @@ function agendaItem(i) {
   return h('li', {},
     h('span', { class: 'when' }, h('b', { text: day(i.date) }), h('span', { text: i.time })),
     h('span', { class: 't' },
-      h('a', { href: `#candidates/${i.candidate.ref}`, text: i.candidate.name }),
-      h('small', { text: [i.job, FORMAT[i.format] || '', `${i.minutes} min`].filter(Boolean).join(' · ') })),
+      i.invited ? h('b', { text: `Open time · ${i.invited} invited` }) : h('a', { href: `#candidates/${i.candidate.ref}`, text: i.candidate.name }),
+      h('small', { text: [i.job, FORMAT[i.format] || '', `${i.minutes} min`].filter(Boolean).join(' · ') }),
+      i.booked && i.date >= today() ? calFor(i) : null),
     i.booked ? (i.link ? h('a', { class: 'btn quiet small', href: i.link, target: '_blank', rel: 'noopener' }, svg(ICON.video, 16), 'Join') : h('span', { class: 'pill ok', text: 'Booked' }))
       : h('span', { class: 'pill wait', text: 'Offered' }))
 }
@@ -537,7 +539,11 @@ function drawBulk() {
     const r = await busy(apply, () => api('/client/candidates/bulk', { method: 'POST', body: { refs, stage: to.value } }))
     if (r) { view.sel.clear(); const keep = data.demo; data = r; data.demo = keep; flash(`${plural(r.moved, 'candidate')} moved to ${stageLabel(to.value)}.`); refreshList() }
   })
-  bar.replaceChildren(h('div', { class: 'bulk' }, h('b', { text: `${n0(view.sel.size)} selected` }), to, apply,
+  const items = view.list?.items || []
+  const jobsSel = [...new Set(items.filter((x) => view.sel.has(x.ref)).map((x) => x.jobId))]
+  const sched = mgr('interviews') ? h('button', { class: 'btn quiet small', type: 'button', title: jobsSel.length > 1 ? 'Choose candidates from one vacancy' : 'Schedule interviews for the selected candidates',
+    disabled: jobsSel.length === 1 ? null : true, onclick: () => planInterviews({ job: jobsSel[0], refs: [...view.sel] }) }, svg(ICON.calendar, 15), 'Schedule interviews') : null
+  bar.replaceChildren(h('div', { class: 'bulk' }, h('b', { text: `${n0(view.sel.size)} selected` }), to, apply, sched,
     h('button', { class: 'btn quiet small', type: 'button', text: 'Clear', onclick: () => { view.sel.clear(); drawCandidates() } })))
 }
 
@@ -606,46 +612,33 @@ function interviewBox(c, d) {
   if (!can('interviews')) return h('div', { class: 'stack' }, info, locked('Proposing interview times'))
   const open = h('button', { class: 'btn quiet small', type: 'button' }, svg(ICON.calendar, 16), offered.length ? 'Offer more times' : 'Propose interview times')
   const box = h('div', { class: 'stack' }, info, open)
-  open.addEventListener('click', () => box.replaceChildren(info, interviewForm(c)))
+  open.addEventListener('click', () => planInterviews({ job: c.jobId, refs: [c.ref], mode: offered.length ? 'choose' : 'fixed', title: `Interview: ${c.name}` }))
   return box
 }
 
-function interviewForm(c) {
-  const rows = h('div', { class: 'times' })
-  const addRow = () => {
-    const tomorrow = new Date(Date.now() + 86400e3).toISOString().slice(0, 10)
-    const row = h('div', { class: 'time-row' },
-      h('input', { type: 'date', min: tomorrow, value: '', required: true, 'aria-label': 'Date' }),
-      h('input', { type: 'time', step: 900, value: '10:00', required: true, 'aria-label': 'Time' }),
-      h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Remove this time', onclick: () => { if (rows.children.length > 1) row.remove() } }, svg(ICON.close, 16)))
-    rows.append(row)
-  }
-  addRow(); addRow()
-  const format = h('select', { name: 'format' }, ...Object.entries(FORMAT).map(([k, l]) => h('option', { value: k, text: l })))
-  const minutes = h('select', { name: 'minutes' }, ...[30, 45, 60, 90].map((m) => h('option', { value: m, selected: m === 45, text: `${m} minutes` })))
-  const link = h('input', { type: 'url', placeholder: 'https://meet.google.com/…', maxlength: 500 })
-  const where = h('input', { type: 'text', placeholder: 'Office address', maxlength: 200 })
-  const linkL = h('label', {}, h('span', { class: 'lbl', text: 'Meeting link' }), link)
-  const whereL = h('label', { hidden: true }, h('span', { class: 'lbl', text: 'Where' }), where)
-  format.addEventListener('change', () => { linkL.hidden = format.value !== 'virtual'; whereL.hidden = format.value !== 'physical' })
-  const msg = h('textarea', { rows: 2, maxlength: 2000, placeholder: 'Anything they should know (optional)' })
-  const send = h('button', { class: 'btn primary', type: 'submit', text: 'Send the invitation' })
-  const form = h('form', { class: 'iv-form stack' },
-    h('p', { class: 'fine', text: `${c.name.split(/\s+/)[0]} gets an email and picks one of these times in their account. We see the booking too.` }),
-    h('div', { class: 'grid2' }, h('label', {}, h('span', { class: 'lbl', text: 'How' }), format), h('label', {}, h('span', { class: 'lbl', text: 'Length' }), minutes), linkL, whereL),
-    h('div', {}, h('span', { class: 'lbl', text: 'Times to offer' }), rows, h('button', { class: 'link', type: 'button', onclick: addRow }, '+ Add another time')),
-    msg, h('div', { class: 'btns' }, send))
-  form.addEventListener('submit', async (e) => {
-    e.preventDefault()
-    if (!form.reportValidity()) return
-    const times = [...rows.children].map((r) => ({ date: r.children[0].value, time: r.children[1].value }))
-    const r = await busy(send, () => api(`/client/candidate/${c.ref}/interview`, { method: 'POST', body: { times, format: format.value, minutes: Number(minutes.value), link: link.value, location: where.value, message: msg.value } }))
-    if (r) { const keep = data.demo; data = r; data.demo = keep; openCandidate(c.ref); refreshList(); flash(`Invitation sent to ${c.name}.`) }
-  })
-  return form
-}
-
 // ---------------- interviews ----------------
+
+/** Interviews for many candidates at once: the same scheduler our team uses (scheduling.js). */
+function planInterviews(preset = {}) {
+  if (!mgr('interviews')) { flash(`Scheduling interviews isn’t included in your ${planName()} plan.`, true); return }
+  const jobs = data.jobs.filter((j) => ['open', 'paused', 'closed'].includes(j.status))
+  if (!jobs.length) { flash('Once a vacancy is live and has candidates, you can schedule interviews here.', true); return }
+  openPlanner({
+    call: (path, body) => api(path, { method: 'POST', body }),
+    paths: { plan: '/client/interviews/plan' },
+    btn: { primary: 'btn primary', quiet: 'btn quiet', small: 'small' }, icon: (n) => svg(ICON[n] || ICON.calendar, 18), toast: (t, bad) => flash(t, bad),
+    jobs: jobs.map((j) => ({ id: j.id, title: j.title })),
+    loadPeople: async (job) => {
+      const r = await api(`/client/candidates?job=${job}&limit=200&sort=rating`)
+      return r.items.filter((x) => !['hired', 'declined'].includes(x.stage))
+        .map((x) => ({ ref: x.ref, name: x.name, note: [stageLabel(x.stage), x.interview ? `interview ${x.interview.booked ? 'booked' : 'offered'}` : ''].filter(Boolean).join(' · '), pre: ['shortlisted', 'interview'].includes(x.stage) && !x.interview?.booked }))
+    },
+    team: data.team.filter((t) => t.status !== 'disabled').map((t) => t.name || t.email), me: data.me.name || data.me.email, leadFixed: true, canEmail: true, max: 60,
+    after: (r) => { if (r && r.ok) take(r); refreshList?.() },
+  }, preset)
+}
+const calFor = (i) => calendarLinks({ uid: `slot-${i.id}`, title: `Interview: ${i.candidate.name} (${i.job})`, date: i.date, time: i.time, minutes: i.minutes,
+  location: i.format === 'virtual' ? (i.link || 'Video call') : i.format === 'phone' ? 'Phone call' : i.location || '', details: [i.job, i.candidate.ref, i.link || ''].filter(Boolean).join(' · ') })
 
 function interviews() {
   const up = data.interviews.filter((i) => i.date >= today())
@@ -656,8 +649,10 @@ function interviews() {
       h('ul', { class: 'agenda' }, ...list.filter((i) => i.date === d).map(agendaItem))))
   }
   return h('div', { class: 'stack-lg' },
-    pageHead('Interviews', 'Times you’ve offered, and the ones candidates have booked.'),
-    up.length ? h('div', { class: 'stack' }, ...byDay(up)) : empty('calendar', 'Nothing coming up', 'Open a candidate and choose “Propose interview times”. They pick a time that suits them.', h('a', { class: 'btn quiet', href: '#candidates', text: 'Go to candidates' })),
+    pageHead('Interviews', 'Times you’ve offered, and the ones candidates have booked.',
+      h('a', { class: 'btn quiet', href: '#settings/email' }, svg(ICON.calendar, 18), 'Calendar sync'),
+      mgr('interviews') ? h('button', { class: 'btn primary', type: 'button', onclick: () => planInterviews() }, svg(ICON.plus, 18), 'Schedule interviews') : null),
+    up.length ? h('div', { class: 'stack' }, ...byDay(up)) : empty('calendar', 'Nothing coming up', 'Schedule interviews for several candidates at once: give each a time, or let them choose one.', mgr('interviews') ? h('button', { class: 'btn primary', type: 'button', onclick: () => planInterviews() }, 'Schedule interviews') : h('a', { class: 'btn quiet', href: '#candidates', text: 'Go to candidates' })),
     past.length ? h('details', { class: 'card past' }, h('summary', { text: `Past interviews (${past.length})` }), h('ul', { class: 'agenda' }, ...past.map(agendaItem))) : null)
 }
 
@@ -801,7 +796,8 @@ function settingsPage(arg) {
   const tabs = [
     { key: 'profile', label: 'Profile', icon: 'user', body: profileTab },
     { key: 'company', label: 'Company', icon: 'building', body: companyTab },
-    { key: 'email', label: 'Email & alerts', icon: 'mail', body: emailTab },
+    { key: 'email', label: 'Email & calendar', icon: 'mail', body: emailTab },
+    { key: 'reports', label: 'Reports', icon: 'download', body: reportsTab },
     { key: 'display', label: 'Display', icon: 'sliders', body: () => h('div', { class: 'stack' }, displayCard(data.me.display,
       setRow('Candidates view', 'How the candidates page opens.', choice(data.me.display.layout, [['list', 'List'], ['board', 'Board']], 'Candidates view', async (v) => { const r = await saveDisplay({ layout: v }); if (r) { view.layout = v; localStorage.setItem('avg-board', v); view.listKey = '' } return r })),
       setRow('Rows per page', 'In the candidates list.', choice(data.me.display.size, SIZES.map((n) => [n, String(n)]), 'Rows per page', async (v) => { const r = await saveDisplay({ size: v }); if (r) { view.size = v; localStorage.setItem('avg-size', v); view.listKey = '' } return r })))) },
@@ -899,21 +895,32 @@ function emailTab() {
     setCard('Messages to candidates', `You write in the portal; candidates get it from ${data.agency}’s address with your name and signature, and their replies come back to the portal (and to you, if “Candidates’ replies” is on).`,
       setRow('Send me a copy', 'A copy of each message you send, to your email.', toggle(m.copyMe, 'Send me a copy', async (on) => !!(await saveMe('/me/prefs', { mail: { to: m.to, copyMe: on, notify: m.notify } })))),
       setRow('Signature', 'Set by a hiring manager under Company.', h('a', { class: 'btn quiet small', href: '#settings/company', text: 'Edit signature' }))),
+    setCard('Calendar sync', 'Your company’s interviews in Google Calendar, Outlook or Apple Calendar, kept up to date by themselves.',
+      calendarSync({ call: (path, body, method) => api(path, method === 'GET' ? {} : { method, body: body || {} }), path: '/me/calendar', btn: { primary: 'btn primary small', quiet: 'btn quiet small', small: '' },
+        toast: (t, bad) => flash(t, bad), confirm: (t) => ask({ title: t, ok: 'Yes, continue', risky: false }) })),
     setCard('More ways', '', comingSoon([
       ['mail', 'Send from your own mailbox', 'Connect Gmail or Outlook so messages go from your own address.'],
       ['clock', 'Daily summary', 'One email a day with everything new, instead of one email each time.'],
     ])))
 }
 
+function reportsTab() {
+  if (!can('reports')) return setCard('Hiring reports by email', '', locked('Hiring reports'))
+  const r = data.company.settings.reports
+  return h('div', { class: 'stack' }, setCard('Hiring reports by email', 'Your pipeline, new applications, live vacancies and the interviews coming up, sent to the people you choose.',
+    reportSchedule({
+      value: r, editable: manager(), csv: can('export'), btn: { primary: 'btn primary', quiet: 'btn quiet', small: 'small' }, toast: (t, bad) => flash(t, bad),
+      contents: 'Anyone: your team, your hiring inbox, or a director who doesn’t use the portal.', readOnlyNote: 'A hiring manager at your company can change this.',
+      save: async (d) => { const res = await api('/client/company', { method: 'POST', body: { reports: d } }); if (res?.ok) take(res) },
+    })))
+}
+
 function soonTab() {
   return setCard('On the way', 'We’re building these next. Tell us which matter most to you.', comingSoon([
-    ['calendar', 'Calendar sync', 'Interviews appear in your Google or Outlook calendar automatically.'],
-    ['video', 'Video interviews', 'Meeting links created for you when you offer interview times.'],
     ['phone', 'WhatsApp and SMS alerts', 'Hear about new candidates on your phone.'],
     ['file', 'Offer letters', 'Prepare, send and track offer letters from the portal.'],
     ['spark', 'Scorecards', 'Rate every candidate against the same criteria, as a team.'],
     ['employer', 'Careers page for your website', 'Show your live vacancies on your own site.'],
-    ['download', 'Scheduled reports', 'Hiring reports emailed to you every week or month.'],
     ['plug', 'API and integrations', 'Connect your HR system to your vacancies and candidates.'],
   ]), h('div', { class: 'set-foot' }, h('a', { class: 'btn quiet small', href: mailUs('features we would like'), text: 'Tell us what you need' })))
 }

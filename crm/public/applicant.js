@@ -1,4 +1,5 @@
 import { ask } from './portal-kit.js'
+import { calendarLinks } from './scheduling.js'
 // The applicant's page: /my-application#<token>. The token stays in the address's #part, so it
 // is never sent in links to other sites or kept in server logs.
 const app = document.getElementById('app')
@@ -68,7 +69,8 @@ function draw(d) {
   }
   if (d.interviews.length) parts.push(h('section', { class: 'card' }, h('h2', { text: 'Your interviews' }),
     ...d.interviews.map((t) => h('div', { class: 'row' }, h('div', {}, h('b', { text: t.label }), h('p', { class: 'fine', text: [day(t.date), t.time, t.minutes ? `${t.minutes} minutes` : '', t.format].filter(Boolean).join(' · ') }),
-      t.location ? h('p', { class: 'fine', text: `Place: ${t.location}` }) : null, t.link ? h('p', { class: 'fine' }, 'Video call: ', h('a', { href: t.link, rel: 'noopener', target: '_blank', text: t.link })) : null),
+      t.location ? h('p', { class: 'fine', text: `Place: ${t.location}` }) : null, t.link ? h('p', { class: 'fine' }, 'Video call: ', h('a', { href: t.link, rel: 'noopener', target: '_blank', text: t.link })) : null,
+      t.date && t.time ? h('p', { class: 'fine' }, 'Add to your calendar: ', calendarLinks({ title: t.label, date: t.date, time: t.time, minutes: t.minutes || 45, location: t.link || t.location || t.format || '', details: t.link || '' })) : null),
     t.canCancel ? h('button', { class: 'quiet', type: 'button', onclick: async () => { if (await ask({ title: 'Cancel this booking?', text: 'The time will be offered to others.', ok: 'Cancel booking', danger: true })) act('/cancel-booking', { slot: t.slot }, 'Your booking is cancelled. You can choose another time if one is offered.') } }, 'Cancel booking') : null))))
   // The offer.
   if (d.offer) {

@@ -18,7 +18,12 @@ export const PERSON_DEFAULTS: Record<MailEvent, boolean> = { application: false,
 export const INBOX_DEFAULTS: Record<MailEvent, boolean> = { application: true, shared: true, reply: true, booking: true }
 
 export interface MailPrefs { to?: string; notify?: Partial<Record<MailEvent, boolean>>; copyMe?: boolean }
-export interface CompanySettings { about?: string; website?: string; inbox?: string; inboxEvents?: Partial<Record<MailEvent, boolean>>; signature?: string }
+export interface CompanySettings {
+  about?: string; website?: string; inbox?: string; inboxEvents?: Partial<Record<MailEvent, boolean>>; signature?: string
+  /** Hiring reports by email (Settings → Reports), and when each kind was last sent. */
+  reports?: { daily: boolean; weekly: boolean; monthly: boolean; recipients: string[]; csv?: boolean }
+  reportsSent?: Record<string, string>
+}
 
 const parse = <T>(s: string | null | undefined, fallback: T): T => { try { return s ? (JSON.parse(s) as T) : fallback } catch { return fallback } }
 

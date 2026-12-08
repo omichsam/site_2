@@ -21,6 +21,7 @@
 // hash, separate from staff sessions. Changes need the header x-portal: 1, which other sites
 // can't send without permission. Codes are 6 digits, kept as a hash, valid for 10 minutes and
 // 5 tries; requests are rate-limited by connection and by address.
+import { feedRoute } from './scheduling'
 import { logActivity } from './activity'
 import { type User, hashPassword, passwordProblem, sha256, verifyPassword } from './auth'
 import { deleteBlob, fileLimit, openBlob, putBlob } from './blobs'
@@ -1083,6 +1084,8 @@ export function servePicture(d: string | null) {
 }
 
 async function settingsRoute(req: Request, env: Env, path: string, a: Account, body: () => Promise<Record<string, unknown>>): Promise<Response | null> {
+  // Calendar sync (Settings → Email & calendar): employers' interviews in their own calendar app.
+  if (path === '/api/p/me/calendar' && a.kind === 'client' && a.company_id) return feedRoute(req, env, { kind: 'portal', id: a.id })
   const ph = path.match(/^\/api\/p\/photo\/(\d+)$/)
   if (ph && req.method === 'GET') {
     const id = Number(ph[1])

@@ -1,5 +1,5 @@
 // Creating enquiries, the thread of messages, and replies to the visitor.
-import { sendMail } from './mail'
+import { type MailFile, sendMail } from './mail'
 import { alertRecipients, autoAssign, settings, type Settings } from './settings'
 import { prefsOf } from './accounts'
 import { type Change, logActivity } from './activity'
@@ -222,9 +222,9 @@ export async function logEvent(env: Env, enquiryId: number, body: string, author
 }
 
 /** A reply from the team (dashboard or email) to the visitor. */
-export async function replyToContact(env: Env, e: EnquiryRow, body: string, author: string, opts: { cc?: string[] } = {}) {
+export async function replyToContact(env: Env, e: EnquiryRow, body: string, author: string, opts: { cc?: string[]; attachments?: MailFile[] } = {}) {
   const mail = teamReply(await settings(env), e.ref, body, e.form)
-  const sent = await sendMail(env, { to: e.email, subject: mail.subject, text: mail.text, replyTo: replyAddress(env, e.reply_token), ...(opts.cc?.length ? { cc: opts.cc } : {}) })
+  const sent = await sendMail(env, { to: e.email, subject: mail.subject, text: mail.text, replyTo: replyAddress(env, e.reply_token), ...(opts.cc?.length ? { cc: opts.cc } : {}), ...(opts.attachments?.length ? { attachments: opts.attachments } : {}) })
   const now = nowIso()
   const newStatus: Status = e.status === 'new' ? 'contacted' : e.status
   // Only a change of status moves the stage; otherwise it stays where it is.

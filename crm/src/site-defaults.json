@@ -27,6 +27,21 @@
     "youtube": "",
     "tiktok": ""
    },
+   "socialBar": {
+    "enabled": true,
+    "side": "right",
+    "pages": "home",
+    "phones": false,
+    "label": "Follow us",
+    "order": [
+     "linkedin",
+     "facebook",
+     "instagram",
+     "x",
+     "youtube",
+     "tiktok"
+    ]
+   },
    "announcement": {
     "enabled": false,
     "text": "",
@@ -57,9 +72,19 @@
       "visible": true
      },
      {
+      "label": "Jobs",
+      "href": "/jobs",
+      "visible": true
+     },
+     {
+      "label": "Talent Pool",
+      "href": "/talent-pool",
+      "visible": true
+     },
+     {
       "label": "Careers",
       "href": "/careers",
-      "visible": true
+      "visible": false
      },
      {
       "label": "Insights",
@@ -101,6 +126,16 @@
       "visible": true
      },
      {
+      "label": "Jobs",
+      "href": "/jobs",
+      "visible": true
+     },
+     {
+      "label": "Talent Pool",
+      "href": "/talent-pool",
+      "visible": true
+     },
+     {
       "label": "Insights",
       "href": "/insights",
       "visible": true
@@ -113,7 +148,7 @@
     ]
    },
    "seo": {
-    "homeTitle": "Avenyra Global | HR Outsourcing, Recruitment & Payroll in Kenya",
+    "homeTitle": "Avenyra Global | HR Services, Recruitment & Payroll in Kenya",
     "titleSuffix": "Avenyra Global",
     "googleVerification": "",
     "bingVerification": "",
@@ -183,7 +218,7 @@
    "headline": "Build and manage high-performing teams in Kenya.",
    "hero": "Avenyra helps Kenyan and international organizations recruit, support and manage Kenyan talent through recruitment, remote staffing, HR outsourcing, payroll coordination and partner-enabled EOR support.",
    "description": "Avenyra Global is a human resource outsourcing, recruitment and workforce solutions company. The firm works with businesses, institutions, government organisations, NGOs and people seeking employment.",
-   "metaDescription": "Avenyra Global provides human resource outsourcing, recruitment, payroll and workforce solutions for organisations in Kenya and internationally.",
+   "metaDescription": "Avenyra Global is an HR services company in Nairobi, Kenya: HR outsourcing, recruitment, payroll, temporary staffing and HR compliance for employers in Kenya and abroad.",
    "principles": [
     {
      "title": "People First.",
@@ -380,6 +415,29 @@
      }
     ],
     "badge": "CVs kept private"
+   },
+   "portals": {
+    "eyebrow": "Sign in",
+    "title": "Your portal with Avenyra",
+    "text": "One place for candidates, clients and our team.",
+    "applicant": {
+     "title": "Job seekers",
+     "text": "Track applications and apply in a few clicks.",
+     "cta": "Sign in or join",
+     "note": "One-click sign-in by email."
+    },
+    "client": {
+     "title": "Employers",
+     "text": "Follow vacancies and review shortlists.",
+     "cta": "Sign in or sign up",
+     "note": "New employers are confirmed within a working day."
+    },
+    "recruiter": {
+     "title": "Avenyra team",
+     "text": "Vacancies, interviews and the inbox.",
+     "cta": "Staff sign-in",
+     "note": "For Avenyra staff accounts."
+    }
    },
    "insights": {
     "eyebrow": "Insights",
@@ -621,7 +679,10 @@
   "copy.insights": {
    "eyebrow": "Insights",
    "title": "Practical notes on people and work.",
+   "intro": "Short, practical notes for employers and people looking for work: recruitment, payroll, employment practice and leading teams.",
    "featured": "Featured",
+   "readFeatured": "Read the article",
+   "latest": "Latest articles",
    "all": "All",
    "empty": "No articles in this topic yet.",
    "readMore": "Read more",
@@ -642,7 +703,7 @@
      "Data is kept for operational follow-up, and access to enquiries and CVs is limited to the people who handle them.",
      "This website does not sell personal information. It does not place advertising trackers.",
      "When you send the contact form or the CV form, your details (and your CV file, for the CV form) are stored in our private submissions system so the team can reply and follow up, and we email you a confirmation with a reference number. Replies between you and our team are kept with your submission. The system runs on Cloudflare, and emails are delivered by a transactional email provider; both may process data outside Kenya, with safeguards in place. Only the people who handle enquiries and recruitment can see them. We keep submissions for as long as they are needed for follow-up and our records, and delete them, including any CV file, on request.",
-     "We count visits with GoatCounter, a privacy-friendly statistics service. It records which pages are viewed, which buttons are clicked and the referring website, without cookies and without identifying you. Your IP address is not stored. When you use a form, only the type of enquiry or career field is counted, never what you type."
+     "We count visits with GoatCounter, a privacy-friendly statistics service, and with our own submissions system. They record which pages are viewed, which buttons are clicked and the referring website, without cookies and without identifying you. Your IP address is not stored: our own count keeps only daily totals, and to count each visitor once a day it uses a code that changes every day and cannot be turned back into an address. When you use a form, only the type of enquiry or career field is counted, never what you type."
     ]
    },
    "terms": {
@@ -669,6 +730,48 @@
    "text": "The page you are looking for has moved or does not exist.",
    "button": "Back to home"
   },
+  "copy.jobs": {
+   "hero": {
+    "eyebrow": "Jobs",
+    "title": "Find your next role.",
+    "lede": "Every vacancy here has been approved by the hiring organisation. Open a role to read the full details, then apply in a few minutes through your applicant account.",
+    "image": "/images/woman-laptop-office.jpg",
+    "imageAlt": "A professional working on a laptop in an office",
+    "badgeTitle": "Apply in minutes",
+    "badgeDetail": "One-click sign-in by email"
+   },
+   "searchLabel": "Search jobs",
+   "searchPlaceholder": "Job title, skill or location",
+   "allFields": "All fields",
+   "emptyTitle": "No open roles right now",
+   "emptyText": "New vacancies are published as soon as they are approved. Join the talent pool and we will contact you when a suitable role opens.",
+   "noMatch": "No roles match your search.",
+   "apply": "Apply in the portal",
+   "applyNote": "You will sign in with a code we email you, then send your application with your saved profile and CV.",
+   "poolTitle": "Not the right role yet?",
+   "poolText": "Join the talent pool and we will contact you when a role that suits you opens.",
+   "poolButton": "Join the talent pool"
+  },
+  "copy.talentPool": {
+   "eyebrow": "Talent pool",
+   "title": "Join the Avenyra talent pool.",
+   "text": "Share your details and CV once. When an organisation asks us for someone with your skills, we contact you first, often before the role is published.",
+   "benefits": [
+    {
+     "title": "Seen first",
+     "text": "Recruiters search the pool before advertising a role."
+    },
+    {
+     "title": "Three short steps",
+     "text": "Your details, your experience, then your CV. About three minutes."
+    },
+    {
+     "title": "You stay in control",
+     "text": "Update or remove your details at any time from your link."
+    }
+   ],
+   "jobsLink": "Browse open jobs instead"
+  },
   "copy.meta": {
    "about": {
     "title": "About Us",
@@ -681,6 +784,14 @@
    "industries": {
     "title": "Industries",
     "description": "Workforce support for government, NGOs, financial services, healthcare, construction, manufacturing, hospitality, SMEs and corporates."
+   },
+   "jobs": {
+    "title": "Jobs",
+    "description": "Open vacancies approved for publication by Avenyra Global. Read the full details and apply through your applicant account."
+   },
+   "talentPool": {
+    "title": "Talent Pool",
+    "description": "Join the Avenyra Global talent pool: share your details and CV once and we will contact you when a suitable role opens."
    },
    "careers": {
     "title": "Careers",

@@ -1,4 +1,5 @@
 // Sign-in, password reset, invitations, user management and personal settings for the portal.
+import { feedRoute } from './scheduling'
 import {
   accountOpen, checkLinkToken, clearCookie, createLinkToken, createSession, currentUser, endAllSessions, endSession, passwordProblem,
   sessionHash, setPassword, sha256, type User, useLinkToken, verifyPassword,
@@ -261,6 +262,7 @@ export async function accountRoute(req: Request, env: Env, path: string, me: Use
     return json({ ok: true, user: publicUser({ ...me, name, job_title: job, phone, prefs: JSON.stringify(prefs) }) })
   }
 
+  if (path === '/api/me/calendar') return feedRoute(req, env, { kind: 'user', id: me.id })
   if (path === '/api/me/password' && req.method === 'POST') {
     const b = await body(req)
     if (await overLimit(env, `change-pw:${me.id}`, 10, 900)) return fail('Too many attempts. Try again in 15 minutes.', 429)

@@ -43,6 +43,20 @@ export const defaultSettings = {
     youtube: '',
     tiktok: '',
   },
+  /** The social links floating at the side of the page (Website → Site settings → Social links). */
+  socialBar: {
+    enabled: true,
+    /** left or right */
+    side: 'right',
+    /** home: the home page only; all: every page */
+    pages: 'home',
+    /** Also on phones (smaller, lower down). */
+    phones: false,
+    /** Read out by screen readers and shown when hovering. */
+    label: 'Follow us',
+    /** The order the networks appear in, here and in the footer. */
+    order: ['linkedin', 'facebook', 'instagram', 'x', 'youtube', 'tiktok'],
+  },
   announcement: {
     enabled: false,
     text: '',
@@ -138,9 +152,11 @@ export function pageEnabled(path: string) {
   return settings.pages[section] !== false
 }
 
-/** Social profiles that have a link, in display order. */
+/** Social profiles that have a link, in the order chosen in the portal. */
+const rank = (k: string) => { const i = (settings.socialBar?.order ?? []).indexOf(k); return i < 0 ? 99 : i }
 export const socialLinks = (Object.entries(settings.social) as [keyof SiteSettings['social'], string][])
   .filter(([, url]) => /^https?:\/\//.test(url))
+  .sort((a, b) => rank(a[0]) - rank(b[0]))
   .map(([network, url]) => ({ network, url }))
 
 export const telHref = (phone: string) => `tel:${phone.replace(/[^\d+]/g, '')}`

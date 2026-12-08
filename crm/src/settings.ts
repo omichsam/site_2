@@ -41,7 +41,8 @@ export const INBOX_DEFAULTS: InboxAuto = {
     'Thank you. We have passed this to the right person, who will contact you directly.',
   ],
 }
-export interface ReportSchedule { daily: boolean; weekly: boolean; monthly: boolean; recipients: string[] }
+export type { Schedule as ReportSchedule } from './scheduling'
+import { readSchedule, type Schedule as ReportSchedule } from './scheduling'
 
 export interface Settings {
   senderName: string
@@ -524,13 +525,9 @@ export function validate(env: Env, input: Record<string, unknown>): { ok: true; 
     out.auditMonths = n
   }
   if ('reports' in input) {
-    const r = (input.reports ?? {}) as Record<string, unknown>
-    const recipients = [...new Set((Array.isArray(r.recipients) ? r.recipients : []).map((x) => clean(x, 254).toLowerCase()).filter(Boolean))].slice(0, 20)
-    const bad = recipients.find((e) => !isEmail(e))
-    if (bad) return { ok: false, error: `“${bad}” is not a valid email address.` }
-    const on = { daily: !!r.daily, weekly: !!r.weekly, monthly: !!r.monthly }
-    if ((on.daily || on.weekly || on.monthly) && !recipients.length) return { ok: false, error: 'Add at least one email address to send the reports to.' }
-    out.reports = { ...on, recipients }
+    const r = readSchedule(input.reports)
+    if (typeof r === 'string') return { ok: false, error: r }
+    out.reports = r
   }
   if ('inbox' in input) {
     const x = (input.inbox ?? {}) as Record<string, unknown>

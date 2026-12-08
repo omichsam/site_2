@@ -1,3 +1,5 @@
+import { useEffect, useState } from 'react'
+import { useLocation } from 'react-router-dom'
 import b from '../styles/blocks.module.css'
 import { settings, socialLinks, whatsappHref } from '../content/settings'
 
@@ -26,6 +28,42 @@ export function SocialLinks() {
         <li key={network}><a href={url} target="_blank" rel="noopener noreferrer me" aria-label={NAMES[network]} title={NAMES[network]}><Icon d={PATHS[network]} /></a></li>
       ))}
     </ul>
+  )
+}
+
+/**
+ * The social links floating at the side of the page, as set in the portal (Site settings → Social
+ * links): which side, the home page or every page, and phones or not. Visitors can fold it away;
+ * it stays folded for the rest of their visit.
+ */
+export function SocialRail() {
+  const { pathname } = useLocation()
+  const bar = settings.socialBar
+  const [folded, setFolded] = useState(false)
+  useEffect(() => { try { setFolded(sessionStorage.getItem('avg-social-folded') === '1') } catch { /* private mode */ } }, [])
+  if (!bar?.enabled || !socialLinks.length) return null
+  if (bar.pages !== 'all' && pathname !== '/') return null
+  const fold = (v: boolean) => { setFolded(v); try { sessionStorage.setItem('avg-social-folded', v ? '1' : '0') } catch { /* private mode */ } }
+  const side = bar.side === 'left' ? b.railLeft : b.railRight
+  return (
+    <aside className={`${b.rail} ${side} ${bar.phones ? b.railPhones : ''} ${folded ? b.railFolded : ''}`} aria-label={bar.label || 'Follow us'}>
+      {folded ? (
+        <button type="button" className={b.railOpen} onClick={() => fold(false)} aria-label={`Show: ${bar.label || 'Follow us'}`} title={bar.label || 'Follow us'}>
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="2.5" /><circle cx="6" cy="12" r="2.5" /><circle cx="18" cy="19" r="2.5" /><path d="M8.3 10.8l7.4-4.4M8.3 13.2l7.4 4.4" /></svg>
+        </button>
+      ) : (
+        <>
+          <ul>
+            {socialLinks.map(({ network, url }) => (
+              <li key={network}><a href={url} target="_blank" rel="noopener noreferrer me" aria-label={NAMES[network]} title={NAMES[network]}><Icon d={PATHS[network]} /></a></li>
+            ))}
+          </ul>
+          <button type="button" className={b.railFold} onClick={() => fold(true)} aria-label="Hide the social links" title="Hide">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M6 12h12" /></svg>
+          </button>
+        </>
+      )}
+    </aside>
   )
 }
 
