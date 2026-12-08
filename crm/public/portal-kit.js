@@ -478,31 +478,59 @@ export function tabs(list, current, onPick) {
  * the page listens for hashchange. On phones the primary items sit in a bar at the bottom and the
  * rest open from "More".
  */
-export function appShell({ title, sub, nav, current, user, banner = '', main }) {
+/**
+ * The signed-in layout: a sidebar on computers (in sections, when items carry `section`), a bottom tab
+ * bar on phones. `top` adds a bar above the page on computers: { crumb, badge, search, actions }.
+ * A nav item may link elsewhere than #key with `href`, and show a lock when `locked`.
+ */
+export function appShell({ title, sub, nav, current, user, banner = '', main, top = null }) {
   const root = h('div', { class: 'shell' })
   const open = () => { root.classList.add('nav-open'); root.querySelector('.side-link.on, .side-link')?.focus() }
   const close = () => root.classList.remove('nav-open')
-  const link = (n, cls) => h('a', { href: `#${n.key}`, class: `${cls}${n.key === current ? ' on' : ''}`, 'aria-current': n.key === current ? 'page' : null, onclick: close },
-    svg(ICON[n.icon] || ICON.grid, 20), h('span', { class: 'nav-lbl', text: cls === 'm-tab' ? n.short || n.label : n.label }), n.badge ? h('span', { class: 'badge', text: String(n.badge) }) : null)
+  const link = (n, cls) => h('a', { href: n.href || `#${n.key}`, class: `${cls}${n.key === current ? ' on' : ''}${n.locked ? ' nav-locked' : ''}`, 'aria-current': n.key === current ? 'page' : null, onclick: close, title: n.locked ? `${n.label}: not in your plan` : null },
+    svg(ICON[n.icon] || ICON.grid, 20), h('span', { class: 'nav-lbl', text: cls === 'm-tab' ? n.short || n.label : n.label }),
+    n.badge ? h('span', { class: 'badge', text: String(n.badge) }) : n.locked && cls !== 'm-tab' ? h('span', { class: 'nav-lock' }, svg(ICON.lock, 14)) : null)
   const mark = () => h('img', { class: 'brand-mark', src: '/brand/avenyra-mark.png', alt: '', width: 26, height: 28 })
+  const items = []
+  let section = null
+  for (const n of nav) {
+    if (n.section && n.section !== section) { section = n.section; items.push(h('p', { class: 'side-sec', text: n.section })) }
+    items.push(link(n, 'side-link'))
+  }
   const side = h('aside', { class: 'side', 'aria-label': 'Main menu' },
     h('div', { class: 'side-brand' }, mark(), h('span', {}, h('b', { text: title }), h('small', { text: sub })),
       h('button', { class: 'icon-btn side-close', type: 'button', 'aria-label': 'Close menu', onclick: close }, svg(ICON.close, 20))),
-    h('nav', { class: 'side-nav' }, ...nav.map((n) => link(n, 'side-link'))),
+    h('nav', { class: 'side-nav' }, ...items),
     h('div', { class: 'side-foot' }, profileSwitch('quiet small wide'),
       h('div', { class: 'side-user' }, h('span', { class: 'avatar', text: initials(user.name || user.email) }),
         h('span', { class: 'u' }, h('b', { text: user.name || user.email }), h('small', { text: user.line || user.email })),
         h('button', { class: 'icon-btn', type: 'button', title: 'Sign out', 'aria-label': 'Sign out', onclick: signOut }, svg(ICON.logout, 19)))))
   const primary = nav.filter((n) => n.primary).slice(0, 4)
   const moreOn = !primary.some((n) => n.key === current)
-  const top = h('header', { class: 'm-top' },
+  const mTop = h('header', { class: 'm-top' },
     h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Open menu', onclick: open }, svg(ICON.menu, 22)),
     h('span', { class: 'm-brand' }, mark(), h('b', { text: title })),
     h('a', { class: 'avatar sm', href: '#account', 'aria-label': 'Your account', text: initials(user.name || user.email) }))
+  let desk = null
+  if (top) {
+    let search = null
+    if (top.search) {
+      const input = h('input', { type: 'search', placeholder: top.search.placeholder || 'Search…', 'aria-label': top.search.placeholder || 'Search', value: top.search.value || '' })
+      input.addEventListener('keydown', (e) => { if (e.key === 'Enter') top.search.onSearch(input.value.trim()) })
+      search = h('label', { class: 'top-search' }, svg(ICON.search, 18), input, h('kbd', { text: '/' }))
+      document.onkeydown = (e) => { if (e.key === '/' && !/input|textarea|select/i.test(document.activeElement?.tagName || '')) { e.preventDefault(); input.focus() } }
+    }
+    desk = h('header', { class: 'top-bar' },
+      h('nav', { class: 'crumbs', 'aria-label': 'Breadcrumb' }, ...(top.crumb || []).flatMap((c, i, all) => [
+        i ? h('span', { class: 'sep', 'aria-hidden': 'true', text: '/' }) : null,
+        i === all.length - 1 ? h('b', { text: c.label }) : h('a', { href: c.href, text: c.label })])),
+      top.badge || null, search, h('span', { class: 'top-acts' }, ...(top.actions || []).filter(Boolean)),
+      h('a', { class: 'top-user', href: '#account', 'aria-label': 'Your account' }, h('span', { class: 'avatar sm', text: initials(user.name || user.email) }), h('span', { text: (user.name || user.email).split(/\s+/)[0] })))
+  }
   const bottom = h('nav', { class: 'm-tabs', 'aria-label': 'Main' }, ...primary.map((n) => link(n, 'm-tab')),
     h('button', { class: `m-tab${moreOn ? ' on' : ''}`, type: 'button', onclick: open }, svg(ICON.more, 20), h('span', { class: 'nav-lbl', text: 'More' })))
   root.addEventListener('keydown', (e) => { if (e.key === 'Escape') close() })
-  root.append(side, h('div', { class: 'scrim', onclick: close }), h('div', { class: 'shell-main' }, top, banner, h('div', { id: 'flash', 'aria-live': 'polite' }), h('div', { class: 'page' }, main)), bottom)
+  root.append(side, h('div', { class: 'scrim', onclick: close }), h('div', { class: 'shell-main' }, mTop, desk, banner, h('div', { id: 'flash', 'aria-live': 'polite' }), h('div', { class: 'page' }, main)), bottom)
   return root
 }
 
@@ -550,7 +578,8 @@ export function panel(title, body, { onClose, wide } = {}) {
   document.body.classList.add('panel-open')
   document.addEventListener('keydown', esc)
   requestAnimationFrame(() => { wrap.classList.add('in'); head.querySelector('button').focus() })
-  const api_ = { el: box, body: box.querySelector('.panel-b'), close, setBody: (b) => box.querySelector('.panel-b').replaceChildren(b) }
+  const api_ = { el: box, body: box.querySelector('.panel-b'), close, setBody: (b) => box.querySelector('.panel-b').replaceChildren(b),
+    setTitle: (t) => { head.querySelector('h2').textContent = t; box.setAttribute('aria-label', t) } }
   openPanel = api_
   return api_
 }

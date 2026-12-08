@@ -26,7 +26,7 @@ import { type User, hashPassword, passwordProblem, sha256, verifyPassword } from
 import { deleteBlob, fileLimit, openBlob, putBlob } from './blobs'
 import { getEnquiry, logEvent, stageOf, type EnquiryRow } from './enquiries'
 import { publicStep, wantedDocs } from './ats'
-import { CLIENT_STAGES, companyPlan, demoEmployer, employerData, employerRoute } from './employer'
+import { CLIENT_STAGES, companyPlan, demoCandidate, demoEmployer, demoEmployerList, employerData, employerRoute } from './employer'
 import { sendMail } from './mail'
 import { notify } from './notify'
 import { can, denied } from './permissions'
@@ -988,8 +988,9 @@ async function demoRoute(req: Request, env: Env, path: string, a: Account): Prom
   const s = await settings(env)
   if (a.kind === 'applicant' && path === '/api/p/applicant') return json({ ok: true, ...demoApplicant(await applicantData(env, s, a)), demo: true })
   if (a.kind === 'client' && path === '/api/p/client') return json({ ok: true, ...demoEmployer(s, a), demo: true })
+  if (a.kind === 'client' && (path === '/api/p/client/candidates' || path === '/api/p/client/board')) return json(demoEmployerList(path.slice('/api/p/client'.length), new URL(req.url)))
   const dc = path.match(/^\/api\/p\/client\/candidate\/([A-Z0-9-]{3,24})$/)
-  const cand = dc && a.kind === 'client' ? demoEmployer(s, a).candidates.find((c) => c.ref === dc[1]) : null
+  const cand = dc && a.kind === 'client' ? demoCandidate(dc[1]) : null
   if (cand) return json({ ok: true, candidate: cand, answers: [['Notice period', '1 month'], ['Expected salary', 'KES 140,000']], message: 'A made-up cover letter for the demo.',
     notes: cand.rating ? [{ author: 'Demo Employer', note: 'Made-up note: strong answers on team leadership.', rating: cand.rating, at: daysAgo(1) }] : [], slots: cand.interview ? [{ ...cand.interview, minutes: 45, format: 'virtual', location: null, link: 'https://meet.example.com/demo' }] : [] })
   return fail('Files are not available in the demo.', 404)

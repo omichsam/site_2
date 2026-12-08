@@ -51,40 +51,88 @@ const UPGRADE = (c: Ctx, what: string) => fail(`${what} isn’t part of your ${c
 type CandRow = EnquiryRow & {
   client_stage: string | null; client_stage_at: string | null; client_shared_at: string | null; client_cv: number; has_cv: number
   job_title: string; c_location: string | null; c_education: string | null; c_experience: string | null; c_skills: string | null; c_summary: string | null; phone: string | null
+  note_n: number; note_avg: number | null; iv_booked: string | null; iv_offered: string | null
 }
 
+/** The employer's stage of an application, in SQL and in code: their own, else shortlisted once we shared it, else new. */
+const STAGE_SQL = `COALESCE(e.client_stage, CASE WHEN e.client_shared_at IS NOT NULL THEN 'shortlisted' ELSE 'new' END)`
 const stageOfCand = (r: { client_stage: string | null; client_shared_at: string | null }) => r.client_stage || (r.client_shared_at ? 'shortlisted' : 'new')
+const FROM = `FROM enquiries e JOIN jobs j ON j.id = e.job_id JOIN contacts ct ON ct.id = e.contact_id LEFT JOIN candidates cd ON cd.contact_id = e.contact_id`
 
-/** The applications this company may see. */
-async function candidates(c: Ctx, ref?: string) {
+/** Which applications to list. Lists are paged on the server, so a vacancy can have thousands. */
+export interface CandFilter { ref?: string; refs?: string[]; job?: number; stage?: string; q?: string; unreviewed?: boolean; sort?: string; limit?: number; offset?: number }
+const SORT: Record<string, string> = {
+  recent: 'COALESCE(e.client_stage_at, e.client_shared_at, e.created_at) DESC, e.id DESC',
+  applied: 'e.created_at DESC, e.id DESC',
+  oldest: 'e.created_at ASC, e.id ASC',
+  rating: 'note_avg IS NULL, note_avg DESC, e.created_at DESC',
+  name: 'ct.name COLLATE NOCASE ASC, e.id ASC',
+}
+
+/** The WHERE clause for the applications this company may see, narrowed by the filter. */
+function scope(c: Ctx, f: CandFilter = {}) {
+  const w = ['j.client_company_id = ?', `e.form = 'cv'`, 'e.withdrawn_at IS NULL', `COALESCE(e.mail_folder, '') NOT IN ('spam', 'trash')`]
+  const b: (string | number)[] = [c.company.id]
+  if (!c.full) w.push('e.client_shared_at IS NOT NULL')
+  if (f.ref) { w.push('e.ref = ?'); b.push(f.ref) }
+  if (f.refs?.length) { w.push(`e.ref IN (${f.refs.map(() => '?').join(',')})`); b.push(...f.refs) }
+  if (f.job) { w.push('e.job_id = ?'); b.push(f.job) }
+  if (f.stage) { w.push(`${STAGE_SQL} = ?`); b.push(f.stage) }
+  if (f.unreviewed) w.push('NOT EXISTS (SELECT 1 FROM client_notes n WHERE n.enquiry_id = e.id)')
+  const q = (f.q ?? '').trim().slice(0, 80)
+  if (q) {
+    const like = `%${q.replace(/[%_\\]/g, (m) => `\\${m}`)}%`
+    const cols = ['ct.name', 'e.ref', 'j.title', 'cd.skills', 'cd.location', 'cd.education', ...(c.full ? ['ct.email'] : [])]
+    w.push(`(${cols.map((x) => `${x} LIKE ? ESCAPE '\\'`).join(' OR ')})`)
+    b.push(...cols.map(() => like))
+  }
+  return { where: w.join(' AND '), binds: b }
+}
+
+/** A page of the applications this company may see. */
+async function candidates(c: Ctx, f: CandFilter = {}) {
+  const { where, binds } = scope(c, f)
+  const t = today()
+  const limit = Math.min(Math.max(Math.trunc(f.limit ?? 50), 1), 200)
   const rows = (await c.env.DB.prepare(`SELECT e.*, ct.name, ct.email, ct.phone, e.cv_key IS NOT NULL AS has_cv, j.title AS job_title,
-      cd.location AS c_location, cd.education AS c_education, cd.experience AS c_experience, cd.skills AS c_skills, cd.summary AS c_summary
-    FROM enquiries e JOIN jobs j ON j.id = e.job_id JOIN contacts ct ON ct.id = e.contact_id LEFT JOIN candidates cd ON cd.contact_id = e.contact_id
-    WHERE j.client_company_id = ? AND e.form = 'cv' AND e.withdrawn_at IS NULL AND COALESCE(e.mail_folder, '') NOT IN ('spam', 'trash')
-      ${c.full ? '' : 'AND e.client_shared_at IS NOT NULL'} ${ref ? 'AND e.ref = ?' : ''}
-    ORDER BY COALESCE(e.client_stage_at, e.client_shared_at, e.created_at) DESC LIMIT 500`).bind(...(ref ? [c.company.id, ref] : [c.company.id])).all<CandRow>()).results
-  const ids = rows.map((r) => r.id)
-  const q = ids.map(() => '?').join(',') || 'NULL'
-  const notes = ids.length ? (await c.env.DB.prepare(`SELECT enquiry_id, COUNT(*) AS n, AVG(rating) AS avg FROM client_notes WHERE enquiry_id IN (${q}) GROUP BY enquiry_id`).bind(...ids)
-    .all<{ enquiry_id: number; n: number; avg: number | null }>()).results : []
-  const slots = ids.length ? (await c.env.DB.prepare(`SELECT i.enquiry_id, s.starts_on, s.starts_at, s.enquiry_id AS booked FROM slot_invites i JOIN interview_slots s ON s.batch = i.batch
-      WHERE i.enquiry_id IN (${q}) AND s.starts_on >= ? ORDER BY s.starts_on, s.starts_at`).bind(...ids, today())
-    .all<{ enquiry_id: number; starts_on: string; starts_at: string; booked: number | null }>()).results : []
+      cd.location AS c_location, cd.education AS c_education, cd.experience AS c_experience, cd.skills AS c_skills, cd.summary AS c_summary,
+      (SELECT COUNT(*) FROM client_notes n WHERE n.enquiry_id = e.id) AS note_n,
+      (SELECT AVG(n.rating) FROM client_notes n WHERE n.enquiry_id = e.id) AS note_avg,
+      (SELECT s.starts_on || ' ' || s.starts_at FROM interview_slots s WHERE s.enquiry_id = e.id AND s.starts_on >= ? ORDER BY s.starts_on, s.starts_at LIMIT 1) AS iv_booked,
+      (SELECT MIN(s.starts_on || ' ' || s.starts_at) FROM slot_invites i JOIN interview_slots s ON s.batch = i.batch WHERE i.enquiry_id = e.id AND s.starts_on >= ?) AS iv_offered
+    ${FROM} WHERE ${where} ORDER BY ${SORT[f.sort ?? ''] ?? SORT.recent} LIMIT ? OFFSET ?`)
+    .bind(t, t, ...binds, limit, Math.max(0, Math.trunc(f.offset ?? 0))).all<CandRow>()).results
   return rows.map((r) => {
     const d = parse<Record<string, string>>(r.details, {})
-    const n = notes.find((x) => x.enquiry_id === r.id)
-    const mine = slots.filter((x) => x.enquiry_id === r.id)
-    const booked = mine.find((x) => x.booked === r.id)
     const contact = c.full || r.client_cv
+    const iv = r.iv_booked || r.iv_offered
     return {
       id: r.id, ref: r.ref, name: r.name, jobId: r.job_id, job: r.job_title, stage: stageOfCand(r), stageAt: r.client_stage_at, applied: r.created_at, shared: r.client_shared_at,
       location: r.c_location || d['Location'] || '', experience: r.c_experience || d['Years of experience'] || '', education: r.c_education || d['Highest qualification'] || '',
       skills: r.c_skills || '', summary: r.c_summary || '', notice: d['Notice period'] || '', salary: d['Salary expectation'] || '',
       email: contact ? r.email : null, phone: contact ? r.phone || d['Phone'] || null : null, cv: !!r.has_cv && (c.full || !!r.client_cv) && c.plan.features.cvDownload,
-      notes: n?.n ?? 0, rating: n?.avg ? Math.round(n.avg * 10) / 10 : null,
-      interview: booked ? { date: booked.starts_on, time: booked.starts_at, booked: true } : mine.length ? { date: mine[0].starts_on, time: mine[0].starts_at, booked: false } : null,
+      notes: r.note_n ?? 0, rating: r.note_avg ? Math.round(r.note_avg * 10) / 10 : null,
+      interview: iv ? { date: iv.slice(0, 10), time: iv.slice(11), booked: !!r.iv_booked } : null,
     }
   })
+}
+type Cand = Awaited<ReturnType<typeof candidates>>[number]
+
+/** How many applications match, by stage (the filter's own stage is ignored). */
+async function stageCounts(c: Ctx, f: CandFilter = {}) {
+  const { where, binds } = scope(c, { ...f, stage: undefined })
+  const rows = (await c.env.DB.prepare(`SELECT ${STAGE_SQL} AS st, COUNT(*) AS n ${FROM} WHERE ${where} GROUP BY st`).bind(...binds).all<{ st: string; n: number }>()).results
+  return Object.fromEntries(CLIENT_STAGES.map(([k]) => [k, rows.find((r) => r.st === k)?.n ?? 0])) as Record<string, number>
+}
+
+/** Reads a list filter from the query string. */
+function filterOf(url: URL): CandFilter {
+  const p = url.searchParams
+  const stage = p.get('stage') ?? ''
+  return {
+    job: Number(p.get('job')) || undefined, stage: STAGE_LABEL[stage] ? stage : undefined, q: p.get('q') ?? undefined, sort: p.get('sort') ?? undefined,
+    unreviewed: p.get('unreviewed') === '1', limit: Number(p.get('limit')) || 50, offset: Number(p.get('offset')) || 0,
+  }
 }
 
 async function dashboard(c: Ctx) {
@@ -94,25 +142,44 @@ async function dashboard(c: Ctx) {
     .bind(company.id).all<Record<string, string | number | null>>()).results
   const totals = (await env.DB.prepare(`SELECT e.job_id, COUNT(*) AS n FROM enquiries e JOIN jobs j ON j.id = e.job_id WHERE j.client_company_id = ? AND e.form = 'cv' AND e.withdrawn_at IS NULL
       AND COALESCE(e.mail_folder, '') NOT IN ('spam', 'trash') GROUP BY e.job_id`).bind(company.id).all<{ job_id: number; n: number }>()).results
-  const cands = await candidates(c)
+  const weekAgo = new Date(Date.now() - 7 * 864e5).toISOString()
+  const { where, binds } = scope(c)
+  // Every figure is counted in the database, so it stays right however many people apply.
+  const grid = (await env.DB.prepare(`SELECT e.job_id, ${STAGE_SQL} AS st, COUNT(*) AS n, SUM(e.created_at >= ?) AS wk ${FROM} WHERE ${where} GROUP BY e.job_id, st`)
+    .bind(weekAgo, ...binds).all<{ job_id: number; st: string; n: number; wk: number }>()).results
+  const byStage = Object.fromEntries(CLIENT_STAGES.map(([k]) => [k, grid.filter((g) => g.st === k).reduce((n, g) => n + g.n, 0)])) as Record<string, number>
+  const unreviewed = (await env.DB.prepare(`SELECT COUNT(*) AS n ${FROM} WHERE ${scope(c, { stage: 'shortlisted', unreviewed: true }).where}`)
+    .bind(...scope(c, { stage: 'shortlisted', unreviewed: true }).binds).first<{ n: number }>())?.n ?? 0
+  const now = Date.now()
+  const weekly = (await env.DB.prepare(`SELECT CAST((julianday(?) - julianday(e.created_at)) / 7 AS INTEGER) AS wk, COUNT(*) AS n ${FROM} WHERE ${where} AND e.created_at >= ? GROUP BY wk`)
+    .bind(new Date(now).toISOString(), ...binds, new Date(now - 56 * 864e5).toISOString()).all<{ wk: number; n: number }>()).results
+  const hires = await env.DB.prepare(`SELECT COUNT(*) AS n, AVG(julianday(e.client_stage_at) - julianday(e.created_at)) AS days ${FROM} WHERE ${where} AND e.client_stage = 'hired' AND e.client_stage_at IS NOT NULL`)
+    .bind(...binds).first<{ n: number; days: number | null }>()
+  const review = await candidates(c, { stage: 'shortlisted', unreviewed: true, limit: 6 })
+  const fresh = c.full ? await candidates(c, { stage: 'new', sort: 'applied', limit: 6 }) : []
   const team = (await env.DB.prepare(`SELECT id, name, email, client_role, status, last_seen_at FROM portal_accounts WHERE kind = 'client' AND company_id = ? AND demo = 0 ORDER BY status, name`)
     .bind(company.id).all<{ id: number; name: string | null; email: string; client_role: string; status: string; last_seen_at: string | null }>()).results
-  const slots = (await env.DB.prepare(`SELECT s.id, s.batch, s.job_id, j.title AS job, s.format, s.location, s.meeting_link, s.lead, s.starts_on, s.starts_at, s.minutes, s.enquiry_id, s.created_by,
-        (SELECT i.enquiry_id FROM slot_invites i WHERE i.batch = s.batch LIMIT 1) AS invited,
-        EXISTS (SELECT 1 FROM interview_slots o WHERE o.batch = s.batch AND o.enquiry_id IS NOT NULL) AS taken
-      FROM interview_slots s JOIN jobs j ON j.id = s.job_id WHERE j.client_company_id = ? AND s.starts_on >= ? ORDER BY s.starts_on, s.starts_at LIMIT 300`)
-    .bind(company.id, new Date(Date.now() - 14 * 86400e3).toISOString().slice(0, 10))
-    .all<{ id: number; batch: string; job_id: number; job: string; format: string | null; location: string | null; meeting_link: string | null; lead: string | null; starts_on: string; starts_at: string; minutes: number; enquiry_id: number | null; created_by: string | null; invited: number | null; taken: number }>()).results
-  const visible = new Map(cands.map((x) => [x.id, x]))
-  // Booked interviews, and times offered that the candidate hasn't picked from yet.
-  const interviews = slots.map((sl) => ({ sl, who: visible.get(sl.enquiry_id ?? sl.invited ?? 0) }))
-    .filter(({ sl, who }) => who && (sl.enquiry_id || !sl.taken)).map(({ sl, who }) => ({
-      id: sl.id, job: sl.job, jobId: sl.job_id, date: sl.starts_on, time: sl.starts_at, minutes: sl.minutes, format: sl.format, location: sl.location, link: sl.meeting_link, lead: sl.lead,
-      booked: !!sl.enquiry_id, candidate: { ref: who!.ref, name: who!.name },
-    }))
+  // Booked interviews, and times offered that the candidate hasn't picked from yet (only for candidates this company sees).
+  const slots = (await env.DB.prepare(`SELECT s.id, s.job_id, j.title AS job, s.format, s.location, s.meeting_link, s.lead, s.starts_on, s.starts_at, s.minutes, s.enquiry_id,
+        EXISTS (SELECT 1 FROM interview_slots o WHERE o.batch = s.batch AND o.enquiry_id IS NOT NULL) AS taken, e.ref AS c_ref, ct.name AS c_name
+      FROM interview_slots s JOIN enquiries e ON e.id = COALESCE(s.enquiry_id, (SELECT i.enquiry_id FROM slot_invites i WHERE i.batch = s.batch LIMIT 1))
+        JOIN jobs j ON j.id = e.job_id JOIN contacts ct ON ct.id = e.contact_id LEFT JOIN candidates cd ON cd.contact_id = e.contact_id
+      WHERE ${where} AND s.starts_on >= ? ORDER BY s.starts_on, s.starts_at LIMIT 300`)
+    .bind(...binds, new Date(now - 14 * 864e5).toISOString().slice(0, 10))
+    .all<{ id: number; job_id: number; job: string; format: string | null; location: string | null; meeting_link: string | null; lead: string | null; starts_on: string; starts_at: string; minutes: number; enquiry_id: number | null; taken: number; c_ref: string; c_name: string }>()).results
+  const interviews = slots.filter((sl) => sl.enquiry_id || !sl.taken).map((sl) => ({
+    id: sl.id, job: sl.job, jobId: sl.job_id, date: sl.starts_on, time: sl.starts_at, minutes: sl.minutes, format: sl.format, location: sl.location, link: sl.meeting_link, lead: sl.lead,
+    booked: !!sl.enquiry_id, candidate: { ref: sl.c_ref, name: sl.c_name },
+  }))
+  const chosen = s.employerPlans.find((p) => p.key === c.plan.key)
   return {
     company: { name: company.name, access: c.full ? 'full' : 'shortlist' },
-    plan: { key: c.plan.key, name: c.plan.name, until: c.plan.until, expired: c.plan.expired, free: c.plan.free.name, features: c.plan.features, seats: c.plan.seats },
+    plan: {
+      key: c.plan.key, name: c.plan.name, until: c.plan.until, expired: c.plan.expired, free: c.plan.free.name, features: c.plan.features, seats: c.plan.seats, price: chosen?.price || '',
+      // A custom agreement: the team switched tools or places on or off for this company alone.
+      custom: !c.plan.expired && (!!company.plan_seats || Object.keys(parse<Record<string, boolean>>(company.plan_features, {})).length > 0),
+    },
+    plans: s.employerPlans.map((p) => ({ key: p.key, name: p.name, price: p.price || '', seats: p.seats, features: p.features })),
     agency: s.senderName, contactEmail: s.senderEmail,
     me: { name: a.name, email: a.email, role: c.manager ? 'manager' : 'viewer' },
     stages: CLIENT_STAGES.filter(([k]) => c.full || k !== 'new').map(([key, label]) => ({ key, label })),
@@ -122,9 +189,14 @@ async function dashboard(c: Ctx) {
       status: j.status, statusLabel: JOB_STATUS[String(j.status)] ?? String(j.status), published: j.published_at, closing: j.closing_date, created: j.created_at,
       byClient: String(j.created_by ?? '').endsWith('(client)'), editable: ['pending', 'draft'].includes(String(j.status)) && String(j.created_by ?? '').endsWith('(client)'),
       applications: totals.find((t) => t.job_id === j.id)?.n ?? 0,
-      byStage: Object.fromEntries(CLIENT_STAGES.map(([k]) => [k, cands.filter((x) => x.jobId === j.id && x.stage === k).length])),
+      visible: grid.filter((g) => g.job_id === j.id).reduce((n, g) => n + g.n, 0),
+      week: grid.filter((g) => g.job_id === j.id).reduce((n, g) => n + (g.wk || 0), 0),
+      byStage: Object.fromEntries(CLIENT_STAGES.map(([k]) => [k, grid.find((g) => g.job_id === j.id && g.st === k)?.n ?? 0])),
     })),
-    candidates: cands,
+    counts: { byStage, total: Object.values(byStage).reduce((n, v) => n + v, 0), week: grid.reduce((n, g) => n + (g.wk || 0), 0), unreviewed },
+    attention: { review, fresh },
+    weekly: [...Array(8)].map((_, i) => weekly.find((w) => w.wk === 7 - i)?.n ?? 0),
+    hires: { n: hires?.n ?? 0, days: hires?.days == null ? null : Math.round(hires.days) },
     interviews,
     team: team.map((t) => ({ id: t.id, name: t.name, email: t.email, role: t.client_role, status: t.status, lastSeen: t.last_seen_at, me: t.id === a.id })),
     fields: (await env.DB.prepare(`SELECT DISTINCT field FROM jobs WHERE field IS NOT NULL AND field <> '' ORDER BY field LIMIT 60`).all<{ field: string }>()).results.map((r) => r.field),
@@ -132,6 +204,23 @@ async function dashboard(c: Ctx) {
   }
 }
 
+/** Candidates as a spreadsheet (CSV), up to 5,000 rows. */
+async function exportCsv(c: Ctx, f: CandFilter) {
+  const rows: Cand[] = []
+  for (let offset = 0; offset < 5000; offset += 200) {
+    const page = await candidates(c, { ...f, limit: 200, offset })
+    rows.push(...page)
+    if (page.length < 200) break
+  }
+  const cols: [string, (x: Cand) => unknown][] = [['Reference', (x) => x.ref], ['Name', (x) => x.name], ['Vacancy', (x) => x.job], ['Stage', (x) => STAGE_LABEL[x.stage]], ['Rating', (x) => x.rating],
+    ['Applied', (x) => (x.applied || '').slice(0, 10)], ['Location', (x) => x.location], ['Experience', (x) => x.experience], ['Education', (x) => x.education], ['Skills', (x) => x.skills],
+    ['Email', (x) => x.email], ['Phone', (x) => x.phone], ['Interview', (x) => (x.interview ? `${x.interview.date} ${x.interview.time}${x.interview.booked ? '' : ' (offered)'}` : '')]]
+  const cell = (v: unknown) => { const t = String(v ?? ''); return /[",\n]/.test(t) || /^[=+\-@]/.test(t) ? `"${t.replace(/^([=+\-@])/, "'$1").replace(/"/g, '""')}"` : t }
+  const csv = [cols.map((x) => x[0]).join(','), ...rows.map((r) => cols.map(([, k]) => cell(k(r))).join(','))].join('\r\n')
+  const name = `${c.company.name} candidates ${today()}.csv`.replace(/[^\w .()-]/g, '_')
+  await logActivity(c.env, c.who, 'exported', 'company', c.company.id, `${c.who} exported ${rows.length} candidates from the employer portal`, { source: 'website', category: 'recruitment' })
+  return new Response('\ufeff' + csv, { headers: { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': `attachment; filename="${name}"`, 'cache-control': 'private, no-store' } })
+}
 const respond = async (c: Ctx, status = 200) => json({ ok: true, ...(await dashboard(c)) }, status)
 const teamNames = async (env: Env, e: EnquiryRow) => {
   const j = e.job_id ? await env.DB.prepare('SELECT recruiter, hiring_manager FROM jobs WHERE id = ?').bind(e.job_id).first<{ recruiter: string | null; hiring_manager: string | null }>() : null
@@ -174,12 +263,51 @@ export async function employerRoute(req: Request, env: Env, s: Settings, sub: st
   const { company, manager } = c
   const get = req.method === 'GET'
   if (sub === '' && get) return respond(c)
+
+  // ---------- candidate lists: paged, filtered and counted on the server ----------
+  if (sub === '/candidates' && get) {
+    const f = filterOf(new URL(req.url))
+    const [items, counts] = await Promise.all([candidates(c, f), stageCounts(c, f)])
+    const total = f.stage ? counts[f.stage] ?? 0 : Object.values(counts).reduce((n, v) => n + v, 0)
+    return json({ ok: true, items, counts, total })
+  }
+  if (sub === '/board' && get) {
+    // The first cards of every column; each column loads more through /candidates?stage=….
+    const f = filterOf(new URL(req.url))
+    const per = Math.min(Math.max(f.limit ?? 25, 5), 50)
+    const stages = CLIENT_STAGES.map(([k]) => k).filter((k) => c.full || k !== 'new')
+    const [counts, ...cols] = await Promise.all([stageCounts(c, f), ...stages.map((k) => candidates(c, { ...f, stage: k, limit: per, offset: 0 }))])
+    return json({ ok: true, counts, columns: Object.fromEntries(stages.map((k, i) => [k, cols[i]])) })
+  }
+  if (sub === '/export' && get) {
+    if (!c.plan.features.export) return UPGRADE(c, 'Exporting candidates')
+    if (await overLimit(env, `pexport:${a.id}`, 20, 3600)) return fail('Too many exports. Please try again later.', 429)
+    return exportCsv(c, filterOf(new URL(req.url)))
+  }
   if (!get && !manager) return fail('You can look at everything here, but only a manager at your company can make changes.', 403)
+  if (sub === '/candidates/bulk' && req.method === 'POST') {
+    if (!c.plan.features.pipeline) return UPGRADE(c, 'Moving candidates through your pipeline')
+    const b = await body()
+    const refs = [...new Set((Array.isArray(b.refs) ? b.refs : []).map((x) => String(x)).filter((x) => /^[A-Z0-9-]{3,24}$/.test(x)))].slice(0, 50)
+    const to = String(b.stage)
+    if (!refs.length) return fail('Choose at least one candidate.')
+    if (!STAGE_LABEL[to] || (to === 'new' && !c.full)) return fail('Choose a stage.')
+    const { where, binds } = scope(c, { refs })
+    const rows = (await env.DB.prepare(`SELECT e.id, ${STAGE_SQL} AS st FROM enquiries e JOIN jobs j ON j.id = e.job_id JOIN contacts ct ON ct.id = e.contact_id LEFT JOIN candidates cd ON cd.contact_id = e.contact_id WHERE ${where}`)
+      .bind(...binds).all<{ id: number; st: string }>()).results.filter((r) => r.st !== to)
+    if (rows.length) {
+      const at = nowIso()
+      await env.DB.batch(rows.map((r) => env.DB.prepare('UPDATE enquiries SET client_stage = ?, client_stage_at = ? WHERE id = ?').bind(to, at, r.id)))
+      for (const r of rows) await logEvent(env, r.id, `${c.who} moved the candidate to “${STAGE_LABEL[to]}” in the employer portal`, c.who)
+      if (['interview', 'offer', 'hired'].includes(to)) await notify(env, { perm: 'jobs.manage' }, { kind: 'application', title: `${company.name} moved ${rows.length} candidate${rows.length === 1 ? '' : 's'} to ${STAGE_LABEL[to]}`, body: 'From the employer portal', link: '#/jobs' })
+    }
+    return json({ ok: true, moved: rows.length, ...(await dashboard(c)) })
+  }
 
   // ---------- candidates ----------
   const cand = sub.match(/^\/candidate\/([A-Z0-9-]{3,24})(?:\/(stage|note|interview|message))?$/)
   if (cand) {
-    const [row] = await candidates(c, cand[1])
+    const [row] = await candidates(c, { ref: cand[1], limit: 1 })
     if (!row) return fail('This candidate isn’t available to you.', 404)
     const e = (await getEnquiry(env, row.ref))!
     if (!cand[2] && get) {
@@ -270,7 +398,7 @@ ${a.name || a.email}, ${company.name}
   const cv = sub.match(/^\/cv\/([A-Z0-9-]{3,24})$/)
   if (cv && get) {
     if (!c.plan.features.cvDownload) return UPGRADE(c, 'Downloading CVs')
-    const [row] = await candidates(c, cv[1])
+    const [row] = await candidates(c, { ref: cv[1], limit: 1 })
     if (!row?.cv) return fail('This CV isn’t shared with you.', 404)
     if (await overLimit(env, `pclientcv:${a.id}`, 150, 3600)) return fail('Too many downloads. Please try again later.', 429)
     const e = (await getEnquiry(env, row.ref))!
@@ -374,40 +502,77 @@ ${a.name || a.email}, ${company.name}
   return null
 }
 
-/** Sample data for the demo employer, in the same shape as the real dashboard. */
-export function demoEmployer(s: Settings, a: Account) {
+/** Sample data for the demo employer, in the same shape as the real portal: 77 made-up applicants over two vacancies. */
+function demoCandidates() {
   const ago = (n: number) => new Date(Date.now() - n * 86400e3).toISOString()
   const ahead = (n: number) => new Date(Date.now() + n * 86400e3).toISOString().slice(0, 10)
-  const cand = (n: number, name: string, jobId: number, job: string, stage: string, extra: Partial<Record<string, string>>, rating: number | null = null, interview: { date: string; time: string; booked: boolean } | null = null) => ({
-    id: -n, ref: `DEMO-${100 + n}`, name, jobId, job, stage, stageAt: ago(n), applied: ago(n + 6), shared: ago(n + 2), location: extra.location ?? 'Nairobi', experience: extra.experience ?? '4 years',
-    education: extra.education ?? 'BCom', skills: extra.skills ?? 'Customer care, Excel', summary: 'Made-up candidate for the demo.', notice: '1 month', salary: '', email: 'candidate@example.com', phone: '+254 700 000 000',
-    cv: false, notes: rating ? 1 : 0, rating, interview,
-  })
-  const candidates = [
-    cand(1, 'Sample Candidate A', 1, 'Customer Success Lead', 'shortlisted', { experience: '6 years leading support teams', skills: 'Team leadership, Zendesk' }, 4),
-    cand(2, 'Sample Candidate B', 1, 'Customer Success Lead', 'interview', { location: 'Kiambu' }, 5, { date: ahead(3), time: '10:00', booked: true }),
-    cand(3, 'Sample Candidate C', 1, 'Customer Success Lead', 'new', {}),
-    cand(4, 'Sample Candidate D', 1, 'Customer Success Lead', 'offer', { location: 'Remote' }, 4),
-    cand(5, 'Sample Candidate E', 2, 'Finance Officer', 'new', { education: 'CPA (K)' }),
-    cand(6, 'Sample Candidate F', 2, 'Finance Officer', 'declined', {}, 2),
-    cand(7, 'Sample Candidate G', 2, 'Finance Officer', 'hired', { education: 'BCom, CPA (K)' }, 5),
-  ]
-  const job = (id: number, title: string, status: string, n: number) => ({
-    id, ref: `DEMO-J${id}`, slug: null, title, field: 'Operations', location: 'Nairobi', workMode: 'On site', type: 'Permanent', salary: 'KES 120,000 – 150,000', openings: 2,
-    summary: 'A sample vacancy for the demo.', description: 'Made-up description.', responsibilities: null, qualifications: null, skills: null, benefits: null,
-    status, statusLabel: JOB_STATUS[status], published: status === 'open' ? ago(20) : null, closing: null, created: ago(22), byClient: true, editable: false, applications: n,
-    byStage: Object.fromEntries(CLIENT_STAGES.map(([k]) => [k, candidates.filter((x) => x.jobId === id && x.stage === k).length])),
-  })
+  const towns = ['Nairobi', 'Kiambu', 'Mombasa', 'Nakuru', 'Remote', 'Kisumu', 'Machakos']
+  const plan: [number, string, number][] = [[1, 'Customer Success Lead', 46], [2, 'Finance Officer', 31]]
+  // Stages in proportion: most applicants are new, a few go far.
+  const stageAt = (i: number) => (i === 3 ? 'offer' : i === 5 ? 'hired' : i % 11 === 2 ? 'interview' : i % 5 === 1 ? 'shortlisted' : i % 7 === 6 ? 'declined' : 'new')
+  let n = 0
+  return plan.flatMap(([jobId, job, count]) => [...Array(count)].map((_, i) => {
+    n++
+    const stage = jobId === 2 && i === 5 ? 'hired' : stageAt(i)
+    const rating = ['shortlisted', 'interview', 'offer', 'hired'].includes(stage) && i % 2 ? 3 + (i % 3) : null
+    return {
+      id: -n, ref: `DEMO-${100 + n}`, name: `Sample Candidate ${n}`, jobId, job, stage, stageAt: ago(i % 9), applied: ago(i % 30 + 1), shared: ago(i % 9 + 1),
+      location: towns[n % towns.length], experience: `${2 + (n % 9)} years`, education: jobId === 2 ? 'BCom, CPA (K)' : 'Diploma in Business', skills: jobId === 2 ? 'Reconciliations, Excel, IFRS' : 'Customer care, Zendesk, Team leadership',
+      summary: 'Made-up candidate for the demo.', notice: '1 month', salary: '', email: 'candidate@example.com', phone: '+254 700 000 000', cv: false, notes: rating ? 1 : 0, rating,
+      interview: stage === 'interview' ? { date: ahead(1 + (i % 6)), time: i % 2 ? '10:00' : '14:30', booked: i % 3 !== 0 } : null,
+    }
+  }))
+}
+
+export function demoEmployer(s: Settings, a: Account) {
+  const ago = (n: number) => new Date(Date.now() - n * 86400e3).toISOString()
+  const all = demoCandidates()
+  const byStage = (list: typeof all) => Object.fromEntries(CLIENT_STAGES.map(([k]) => [k, list.filter((x) => x.stage === k).length])) as Record<string, number>
+  const job = (id: number, title: string, status: string) => {
+    const mine = all.filter((x) => x.jobId === id)
+    return {
+      id, ref: `DEMO-J${id}`, slug: null, title, field: 'Operations', location: 'Nairobi', workMode: 'On site', type: 'Permanent', salary: 'KES 120,000 – 150,000', openings: 2,
+      summary: 'A sample vacancy for the demo.', description: 'Made-up description.', responsibilities: null, qualifications: null, skills: null, benefits: null,
+      status, statusLabel: JOB_STATUS[status], published: status === 'open' ? ago(30) : null, closing: status === 'open' ? ago(-14).slice(0, 10) : null, created: ago(32), byClient: true, editable: false,
+      applications: mine.length, visible: mine.length, week: mine.filter((x) => x.applied >= ago(7)).length, byStage: byStage(mine),
+    }
+  }
+  const counts = byStage(all)
   return {
     company: { name: 'Sample Company Ltd', access: 'full' },
-    plan: { key: 'enterprise', name: 'Enterprise', until: null, expired: false, free: 'Starter', features: Object.fromEntries(Object.keys(PLAN_FEATURES).map((k) => [k, true])), seats: 25 },
+    plan: { key: 'enterprise', name: 'Enterprise', until: null, expired: false, free: 'Starter', features: Object.fromEntries(Object.keys(PLAN_FEATURES).map((k) => [k, true])), seats: 25, price: '', custom: false },
+    plans: s.employerPlans.map((p) => ({ key: p.key, name: p.name, price: p.price || '', seats: p.seats, features: p.features })),
     agency: s.senderName, contactEmail: s.senderEmail, me: { name: a.name, email: a.email, role: 'manager' },
     stages: CLIENT_STAGES.map(([key, label]) => ({ key, label })),
-    jobs: [job(1, 'Customer Success Lead', 'open', 46), job(2, 'Finance Officer', 'open', 31), job(3, 'Warehouse Supervisor', 'pending', 0)],
-    candidates,
-    interviews: [{ id: 0, job: 'Customer Success Lead', jobId: 1, date: ahead(3), time: '10:00', minutes: 45, format: 'virtual', location: null, link: 'https://meet.example.com/demo', lead: 'Demo Employer', booked: true, candidate: { ref: 'DEMO-102', name: 'Sample Candidate B' } }],
+    jobs: [job(1, 'Customer Success Lead', 'open'), job(2, 'Finance Officer', 'open'), job(3, 'Warehouse Supervisor', 'pending')],
+    counts: { byStage: counts, total: all.length, week: all.filter((x) => x.applied >= ago(7)).length, unreviewed: all.filter((x) => x.stage === 'shortlisted' && !x.notes).length },
+    attention: { review: all.filter((x) => x.stage === 'shortlisted' && !x.notes).slice(0, 6), fresh: all.filter((x) => x.stage === 'new').slice(0, 6) },
+    weekly: [3, 5, 4, 9, 12, 8, 14, 22],
+    hires: { n: counts.hired, days: 24 },
+    interviews: all.filter((x) => x.interview).map((x, i) => ({ id: -i, job: x.job, jobId: x.jobId, date: x.interview!.date, time: x.interview!.time, minutes: 45, format: 'virtual', location: null,
+      link: 'https://meet.example.com/demo', lead: 'Demo Employer', booked: x.interview!.booked, candidate: { ref: x.ref, name: x.name } })).sort((p, q) => `${p.date}${p.time}`.localeCompare(`${q.date}${q.time}`)),
     team: [{ id: 0, name: 'Demo Employer', email: a.email, role: 'manager', status: 'active', lastSeen: ago(0), me: true }, { id: -1, name: 'Sample Colleague', email: 'colleague@example.com', role: 'viewer', status: 'active', lastSeen: ago(3), me: false }],
     fields: ['Finance', 'Operations', 'Sales'],
     password: { set: true, at: null, username: a.username },
   }
 }
+
+/** The demo employer's lists, filtered and paged like the real ones. */
+export function demoEmployerList(sub: string, url: URL) {
+  const all = demoCandidates()
+  const p = url.searchParams
+  const q = (p.get('q') ?? '').trim().toLowerCase()
+  const base = all.filter((x) => (!Number(p.get('job')) || x.jobId === Number(p.get('job'))) && (!q || `${x.name} ${x.job} ${x.location} ${x.skills} ${x.ref}`.toLowerCase().includes(q))
+    && (p.get('unreviewed') !== '1' || !x.notes))
+  const counts = Object.fromEntries(CLIENT_STAGES.map(([k]) => [k, base.filter((x) => x.stage === k).length])) as Record<string, number>
+  const sort = p.get('sort')
+  const sorted = [...base].sort((x, y) => sort === 'name' ? x.name.localeCompare(y.name, 'en', { numeric: true }) : sort === 'rating' ? (y.rating ?? 0) - (x.rating ?? 0)
+    : sort === 'oldest' ? x.applied.localeCompare(y.applied) : y.applied.localeCompare(x.applied))
+  const limit = Math.min(Math.max(Number(p.get('limit')) || 50, 1), 200)
+  if (sub === '/board') return { ok: true, counts, columns: Object.fromEntries(CLIENT_STAGES.map(([k]) => [k, sorted.filter((x) => x.stage === k).slice(0, Math.min(limit, 50))])) }
+  const stage = p.get('stage')
+  const list = stage ? sorted.filter((x) => x.stage === stage) : sorted
+  const offset = Number(p.get('offset')) || 0
+  return { ok: true, counts, items: list.slice(offset, offset + limit), total: list.length }
+}
+export const demoCandidate = (ref: string) => demoCandidates().find((c) => c.ref === ref) ?? null
