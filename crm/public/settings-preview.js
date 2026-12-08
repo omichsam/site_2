@@ -57,37 +57,42 @@ export function previewSections(ctx) {
   const live = (data.jobs || []).filter((j) => j.status === 'open')
   const jobs = live.length ? live : [{ id: 0, title: 'Customer Success Lead', location: 'Nairobi', workMode: 'Hybrid', type: 'Permanent', salary: 'KES 120,000 – 150,000', closing: null }]
   const tabs = (section, items, current) => subTabs(items, current, (k) => ctx.href(section, k))
+  // A section with tabs: the menu lists them (settingsLayout items), and on phones they show as a strip.
+  const section = (key, label, icon, flag, hint, sub) => ({
+    key, label, icon, [flag]: true, hint, firstOpen: true, items: sub.map((x) => [x.key, x.label, x.count]),
+    body: (t) => tabs(key, sub, t),
+  })
   return {
-    notifications: { key: 'notifications', label: 'Notifications', icon: 'bell', dev: true, body: (t) => tabs('notifications', [
+    notifications: section('notifications', 'Notifications', 'bell', 'dev', 'How and when we tell you about new things.', [
       { key: 'summary', label: 'Daily summary', body: () => summaryTab(data) },
       { key: 'phone', label: 'Phone & WhatsApp', body: phoneTab },
       { key: 'quiet', label: 'Quiet hours', body: quietTab },
-    ], t) },
-    careers: { key: 'careers', label: 'Careers page', icon: 'employer', dev: true, body: (t) => tabs('careers', [
+    ]),
+    careers: section('careers', 'Careers page', 'employer', 'dev', 'Your vacancies on your own website.', [
       { key: 'setup', label: 'Set up', body: () => careersSetup(jobs) },
       { key: 'look', label: 'Look & feel', body: () => careersLook(data, jobs) },
       { key: 'embed', label: 'Add to your website', body: () => careersEmbed(data) },
-    ], t) },
-    scorecards: { key: 'scorecards', label: 'Scorecards', icon: 'star', dev: true, body: (t) => tabs('scorecards', [
+    ]),
+    scorecards: section('scorecards', 'Scorecards', 'star', 'dev', 'Rate candidates on the same criteria.', [
       { key: 'criteria', label: 'Criteria', count: P.criteria.length, body: () => criteriaTab() },
       { key: 'vacancies', label: 'By vacancy', count: live.length, body: () => byVacancyTab(live) },
       { key: 'scale', label: 'Rating & decision', body: scaleTab },
-    ], t) },
-    offers: { key: 'offers', label: 'Offer letters', icon: 'file', dev: true, body: (t) => tabs('offers', [
+    ]),
+    offers: section('offers', 'Offer letters', 'file', 'dev', 'Prepare, send and track offers.', [
       { key: 'template', label: 'Letter template', body: () => offerTemplate(data, jobs) },
       { key: 'sending', label: 'Approval & sending', body: () => offerSending(data) },
       { key: 'sent', label: 'Sent offers', count: 0, body: () => offerSent() },
-    ], t) },
-    ai: { key: 'ai', label: 'AI assistant', icon: 'spark', soon: true, body: (t) => tabs('ai', [
+    ]),
+    ai: section('ai', 'AI assistant', 'spark', 'soon', 'Agentic AI that does routine hiring work.', [
       { key: 'overview', label: 'Overview', body: aiOverview },
       { key: 'tasks', label: 'What it can do', body: aiTasks },
       { key: 'controls', label: 'Controls', body: aiControls },
-    ], t) },
-    integrations: { key: 'integrations', label: 'Integrations', icon: 'plug', dev: true, body: (t) => tabs('integrations', [
+    ]),
+    integrations: section('integrations', 'Integrations', 'plug', 'dev', 'Connect the tools you already use.', [
       { key: 'mail', label: 'Email & calendar', body: () => integrations(MAIL_APPS) },
       { key: 'hr', label: 'HR & payroll', body: () => integrations(HR_APPS) },
       { key: 'api', label: 'API', body: () => apiTab(data) },
-    ], t) },
+    ]),
     soon: { key: 'more', label: 'Coming soon', icon: 'clock', soon: true, body: () => soonTab(ctx) },
   }
 }

@@ -571,17 +571,45 @@ export function settingsLayout({ tabs, current, base = 'settings', title = 'Sett
   for (const t of tabs) {
     // Sections in groups (t.group), each group under a small heading.
     if (t.group && t.group !== group) { group = t.group; nav.push(h('div', { class: 'set-group', text: t.group })) }
-    nav.push(h('a', { href: `#${base}/${t.key}`, class: t === tab ? 'on' : null, 'aria-current': t === tab ? 'page' : null },
+    const open = t === tab
+    // A section with parts (t.items: [[key, label, count?]]) opens in the menu to show them.
+    const items = t.items || []
+    const link = h('a', { href: `#${base}/${t.key}`, class: open ? 'on' : null, 'aria-current': open && !inner ? 'page' : null, 'aria-expanded': items.length ? String(open) : null, title: t.hint || null },
       svg(ICON[t.icon] || ICON.gear, 17), h('span', { text: t.label }),
-      t.soon ? h('span', { class: 'soon-dot', title: 'Coming soon' }) : t.dev ? h('span', { class: 'dev-dot', title: 'Under implementation' }) : null))
+      t.soon ? h('span', { class: 'soon-dot', title: 'Coming soon' }) : t.dev ? h('span', { class: 'dev-dot', title: 'Under implementation' }) : null,
+      items.length ? h('span', { class: 'set-chev', 'aria-hidden': 'true' }) : null)
+    if (!items.length) { nav.push(link); continue }
+    const current = inner || (t.firstOpen ? items[0][0] : '')
+    nav.push(h('div', { class: `set-sec${open ? ' open' : ''}` }, link,
+      open ? h('div', { class: 'set-subnav' },
+        t.hint ? h('p', { class: 'set-hint', text: t.hint }) : null,
+        ...items.map(([k, label, n]) => h('a', { href: `#${base}/${t.key}/${k}`, class: k === current ? 'on' : null, 'aria-current': k === current ? 'page' : null },
+          h('span', { text: label }), n != null ? h('span', { class: 'set-sub-n', text: String(n) }) : null))) : null))
   }
   const menu = h('nav', { class: 'set-nav', 'aria-label': 'Settings sections' }, ...nav)
-  // On phones the menu is one scrolling row: bring the open section into view.
-  requestAnimationFrame(() => { const a = menu.querySelector('a.on'); if (a && menu.scrollWidth > menu.clientWidth) menu.scrollLeft = a.offsetLeft - 12 })
+  // Clicking the open section again folds it.
+  menu.addEventListener('click', (e) => {
+    const a = e.target.closest('.set-sec.open > a')
+    if (!a || inner) return
+    e.preventDefault()
+    a.parentElement.classList.toggle('folded')
+    a.setAttribute('aria-expanded', String(!a.parentElement.classList.contains('folded')))
+  })
+  const body = h('div', { class: 'set-body' }, tab.body(inner))
+  requestAnimationFrame(() => {
+    // On phones the menu is one scrolling row: bring the open section into view.
+    const a = menu.querySelector('a.on')
+    if (a && menu.scrollWidth > menu.clientWidth) menu.scrollLeft = a.offsetLeft - 12
+    // A part of a section that is one page (cards marked data-sub): scroll to it and show where.
+    const card = inner && body.querySelector(`[data-sub="${CSS.escape(inner)}"]`)
+    if (card) { card.scrollIntoView({ behavior: 'smooth', block: 'start' }); card.classList.add('set-flash'); setTimeout(() => card.classList.remove('set-flash'), 1600) }
+  })
   return h('div', { class: 'stack-lg settings-page' },
     pageHead(title, sub),
-    h('div', { class: 'set-wrap' }, menu, h('div', { class: 'set-body' }, tab.body(inner))))
+    h('div', { class: 'set-wrap' }, menu, body))
 }
+/** Marks a settings card as a part of its section, reachable from the menu (#settings/<section>/<key>). */
+export const part = (key, el) => { el.dataset.sub = key; return el }
 /**
  * Tabs inside a settings section: #<base>/<section>/<tab>. items: [{ key, label, body, count? }].
  * Returns the tab strip and the chosen tab's content.
@@ -591,6 +619,7 @@ export function subTabs(items, current, href) {
   return h('div', { class: 'set-subwrap' },
     h('nav', { class: 'set-sub', 'aria-label': 'Section tabs' }, ...items.map((t) => h('a', { href: href(t.key), class: t === on ? 'on' : null, 'aria-current': t === on ? 'page' : null },
       t.label, t.count != null ? h('span', { class: 'set-sub-n', text: String(t.count) }) : null))),
+    h('h2', { class: 'set-title', text: on.label }),
     h('div', { class: 'set-body' }, on.body()))
 }
 /** A note at the top of a section that is still being built: it can be looked at, not saved yet. */

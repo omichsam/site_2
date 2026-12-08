@@ -11,7 +11,7 @@
 // link their account to a company (until then they see only the sign-up steps).
 import {
   afterSignIn, ago, api, appShell, applyDisplay, ask, authShell, avatar, busy, choice, closePanel, day, demoBanner, displayCard, empty, flash, h, ICON, initials,
-  kpi, pageHead, panel, photoPicker, profileSwitch, saveDisplay, securityCards, setCard, setRow, settingsLayout, signInPage, signOut, starPicker, stars, svg, toggle, when,
+  kpi, pageHead, panel, part, photoPicker, profileSwitch, saveDisplay, securityCards, setCard, setRow, settingsLayout, signInPage, signOut, starPicker, stars, svg, toggle, when,
 } from './portal-kit.js'
 import { openQuickPost, openSheetImport, postJob } from './job-posting.js'
 import { calendarLinks, calendarSync, openPlanner, reportSchedule } from './scheduling.js'
@@ -798,15 +798,18 @@ function settingsPage(arg) {
   const pre = previewSections({ data, href: (section, tab) => `#settings/${section}${tab ? `/${tab}` : ''}` })
   const you = 'Your account', co = 'Company', tools = 'Hiring tools', more = 'More'
   const tabs = [
-    { group: you, key: 'profile', label: 'Profile', icon: 'user', body: profileTab },
-    { group: you, key: 'email', label: 'Email & calendar', icon: 'mail', body: emailTab },
+    // items: the parts of a section, listed in the menu when it is open (#settings/<section>/<part>).
+    { group: you, key: 'profile', label: 'Profile', icon: 'user', hint: 'Who you are to your team and candidates.', items: [['photo', 'Your photo'], ['about', 'About you'], ['access', 'Your access']], body: profileTab },
+    { group: you, key: 'email', label: 'Email & calendar', icon: 'mail', hint: 'Where your emails go, and your calendar.',
+      items: [['address', 'Your email'], ['alerts', 'What to email me about'], ['candidates', 'Messages to candidates'], ['calendar', 'Calendar sync'], ['more', 'More ways']], body: emailTab },
     { group: you, ...pre.notifications },
-    { group: you, key: 'display', label: 'Display', icon: 'sliders', body: () => h('div', { class: 'stack' }, displayCard(data.me.display,
+    { group: you, key: 'display', label: 'Display', icon: 'sliders', hint: 'How the portal looks for you.', items: [['look', 'Density & menu'], ['lists', 'Candidate lists']], body: () => h('div', { class: 'stack' }, part('look', displayCard(data.me.display)), part('lists', setCard('Candidate lists', 'How candidates show for you.',
       setRow('Candidates view', 'How the candidates page opens.', choice(data.me.display.layout, [['list', 'List'], ['board', 'Board']], 'Candidates view', async (v) => { const r = await saveDisplay({ layout: v }); if (r) { view.layout = v; localStorage.setItem('avg-board', v); view.listKey = '' } return r })),
-      setRow('Rows per page', 'In the candidates list.', choice(data.me.display.size, SIZES.map((n) => [n, String(n)]), 'Rows per page', async (v) => { const r = await saveDisplay({ size: v }); if (r) { view.size = v; localStorage.setItem('avg-size', v); view.listKey = '' } return r })))) },
-    { group: you, key: 'security', label: 'Sign-in & security', icon: 'lock', body: () => h('div', { class: 'stack' }, ...securityCards(data.password, data.me.email, '/client/password', (r) => take(r, 'Saved.'))) },
-    { group: co, key: 'company', label: 'Company', icon: 'building', body: companyTab },
-    { group: co, key: 'reports', label: 'Reports', icon: 'download', body: reportsTab },
+      setRow('Rows per page', 'In the candidates list.', choice(data.me.display.size, SIZES.map((n) => [n, String(n)]), 'Rows per page', async (v) => { const r = await saveDisplay({ size: v }); if (r) { view.size = v; localStorage.setItem('avg-size', v); view.listKey = '' } return r }))))) },
+    { group: you, key: 'security', label: 'Sign-in & security', icon: 'lock', hint: 'Your password and where you’re signed in.', items: [['password', 'Password'], ['signout', 'Signing out']],
+      body: () => { const [pw, out] = securityCards(data.password, data.me.email, '/client/password', (r) => take(r, 'Saved.')); return h('div', { class: 'stack' }, part('password', pw), part('signout', out)) } },
+    { group: co, key: 'company', label: 'Company', icon: 'building', hint: 'Your company as candidates and our team see it.', items: [['logo', 'Logo'], ['details', 'Company details'], ['inbox', 'Hiring inbox']], body: companyTab },
+    { group: co, key: 'reports', label: 'Reports', icon: 'download', hint: 'Hiring reports sent by email.', items: [['schedule', 'When and who']], body: reportsTab },
     { group: co, ...pre.careers },
     { group: tools, ...pre.scorecards },
     { group: tools, ...pre.offers },
@@ -831,12 +834,12 @@ function profileTab() {
     if (await saveMe('/me/profile', Object.fromEntries(new FormData(form).entries()), save, 'Profile saved.')) render()
   })
   return h('div', { class: 'stack' },
-    setCard('Your photo', 'Shown to your colleagues in the portal, and next to your notes.',
-      photoPicker({ src: me.photo, name: me.name || me.email, onSave: async (d) => { const r = await saveMe('/me/photo', { data: d }, null, ''); if (r) render(); return r } })),
-    setCard('About you', 'Your name and job title appear on messages you send to candidates.', form),
-    setCard('Your access', '', setRow('Role', me.role === 'manager' ? 'You can change candidates, vacancies and settings.' : 'You can look at everything, without changing anything.', h('span', { class: 'pill', text: me.role === 'manager' ? 'Hiring manager' : 'Viewer' })),
+    part('photo', setCard('Your photo', 'Shown to your colleagues in the portal, and next to your notes.',
+      photoPicker({ src: me.photo, name: me.name || me.email, onSave: async (d) => { const r = await saveMe('/me/photo', { data: d }, null, ''); if (r) render(); return r } }))),
+    part('about', setCard('About you', 'Your name and job title appear on messages you send to candidates.', form)),
+    part('access', setCard('Your access', '', setRow('Role', me.role === 'manager' ? 'You can change candidates, vacancies and settings.' : 'You can look at everything, without changing anything.', h('span', { class: 'pill', text: me.role === 'manager' ? 'Hiring manager' : 'Viewer' })),
       setRow('What you see', accessNote(), h('a', { class: 'btn quiet small', href: '#plan', text: 'Plan & subscription' })),
-      setRow('Profiles', 'Also looking for work? Use the same sign-in.', profileSwitch('btn quiet small'))))
+      setRow('Profiles', 'Also looking for work? Use the same sign-in.', profileSwitch('btn quiet small')))))
 }
 
 function companyTab() {
@@ -858,11 +861,11 @@ function companyTab() {
     take(await busy(save, () => api('/client/company', { method: 'POST', body })), 'Company details saved.')
   })
   return h('div', { class: 'stack' },
-    setCard('Logo', `Shown at the top of your portal${edit ? '' : '. Only a hiring manager can change it'}.`,
-      photoPicker({ src: data.company.logo, name: data.company.name, logo: true, readOnly: !edit, onSave: async (d) => { const r = await busy(null, () => api('/client/company', { method: 'POST', body: { logo: d } })); if (r) { const keep = data.demo; data = r; data.demo = keep; render() } return r } })),
-    setCard('Company details', 'Your name is set by our team; ask us to change it.', form),
-    setCard('Hiring inbox', 'A shared address, such as hr@yourcompany.com, that hears about your candidates as well as each person’s own email.',
-      hiringInbox(edit)))
+    part('logo', setCard('Logo', `Shown at the top of your portal${edit ? '' : '. Only a hiring manager can change it'}.`,
+      photoPicker({ src: data.company.logo, name: data.company.name, logo: true, readOnly: !edit, onSave: async (d) => { const r = await busy(null, () => api('/client/company', { method: 'POST', body: { logo: d } })); if (r) { const keep = data.demo; data = r; data.demo = keep; render() } return r } }))),
+    part('details', setCard('Company details', 'Your name is set by our team; ask us to change it.', form)),
+    part('inbox', setCard('Hiring inbox', 'A shared address, such as hr@yourcompany.com, that hears about your candidates as well as each person’s own email.',
+      hiringInbox(edit))))
 }
 
 function hiringInbox(edit) {
@@ -897,31 +900,31 @@ function emailTab() {
   test.addEventListener('click', async () => { const r = await busy(test, () => api('/me/test-mail', { method: 'POST' })); if (r) flash(`Test email sent to ${r.to}. Check your inbox (and spam folder).`) })
   const setEvent = (k) => async (on) => !!(await saveMe('/me/prefs', { mail: { to: m.to, copyMe: m.copyMe, notify: { [k]: on } } }))
   return h('div', { class: 'stack' },
-    setCard('Your email', 'Use your own mailbox: alerts about your candidates and copies of your messages arrive where you choose.',
+    part('address', setCard('Your email', 'Use your own mailbox: alerts about your candidates and copies of your messages arrive where you choose.',
       setRow('Send my emails to', `Empty: your sign-in address, ${data.me.email}.`, to, saveTo),
-      setRow('Check it works', 'We send one email to the address above.', test)),
-    setCard('What to email me about', 'Each person chooses for themselves. Nothing here changes what candidates receive.',
-      ...Object.keys(EVENT_NAMES).map((k) => setRow(...eventName(k), toggle(m.notify[k], eventName(k)[0], setEvent(k))))),
-    setCard('Messages to candidates', `You write in the portal; candidates get it from ${data.agency}’s address with your name and signature, and their replies come back to the portal (and to you, if “Candidates’ replies” is on).`,
+      setRow('Check it works', 'We send one email to the address above.', test))),
+    part('alerts', setCard('What to email me about', 'Each person chooses for themselves. Nothing here changes what candidates receive.',
+      ...Object.keys(EVENT_NAMES).map((k) => setRow(...eventName(k), toggle(m.notify[k], eventName(k)[0], setEvent(k)))))),
+    part('candidates', setCard('Messages to candidates', `You write in the portal; candidates get it from ${data.agency}’s address with your name and signature, and their replies come back to the portal (and to you, if “Candidates’ replies” is on).`,
       setRow('Send me a copy', 'A copy of each message you send, to your email.', toggle(m.copyMe, 'Send me a copy', async (on) => !!(await saveMe('/me/prefs', { mail: { to: m.to, copyMe: on, notify: m.notify } })))),
-      setRow('Signature', 'Set by a hiring manager under Company.', h('a', { class: 'btn quiet small', href: '#settings/company', text: 'Edit signature' }))),
-    setCard('Calendar sync', 'Your company’s interviews in Google Calendar, Outlook or Apple Calendar, kept up to date by themselves.',
+      setRow('Signature', 'Set by a hiring manager under Company.', h('a', { class: 'btn quiet small', href: '#settings/company/details', text: 'Edit signature' })))),
+    part('calendar', setCard('Calendar sync', 'Your company’s interviews in Google Calendar, Outlook or Apple Calendar, kept up to date by themselves.',
       calendarSync({ call: (path, body, method) => api(path, method === 'GET' ? {} : { method, body: body || {} }), path: '/me/calendar', btn: { primary: 'btn primary small', quiet: 'btn quiet small', small: '' },
-        toast: (t, bad) => flash(t, bad), confirm: (t) => ask({ title: t, ok: 'Yes, continue', risky: false }) })),
-    setCard('More ways', 'Previews of what’s coming.',
+        toast: (t, bad) => flash(t, bad), confirm: (t) => ask({ title: t, ok: 'Yes, continue', risky: false }) }))),
+    part('more', setCard('More ways', 'Previews of what’s coming.',
       setRow('Daily summary', 'One email a day with everything new.', h('a', { class: 'btn quiet small', href: '#settings/notifications/summary', text: 'Preview' })),
-      setRow('Send from your own mailbox', 'Connect Gmail or Outlook.', h('a', { class: 'btn quiet small', href: '#settings/integrations/mail', text: 'Preview' }))))
+      setRow('Send from your own mailbox', 'Connect Gmail or Outlook.', h('a', { class: 'btn quiet small', href: '#settings/integrations/mail', text: 'Preview' })))))
 }
 
 function reportsTab() {
   if (!can('reports')) return setCard('Hiring reports by email', '', locked('Hiring reports'))
   const r = data.company.settings.reports
-  return h('div', { class: 'stack' }, setCard('Hiring reports by email', 'Your pipeline, new applications, live vacancies and the interviews coming up, sent to the people you choose.',
+  return h('div', { class: 'stack' }, part('schedule', setCard('Hiring reports by email', 'Your pipeline, new applications, live vacancies and the interviews coming up, sent to the people you choose.',
     reportSchedule({
       value: r, editable: manager(), csv: can('export'), btn: { primary: 'btn primary', quiet: 'btn quiet', small: 'small' }, toast: (t, bad) => flash(t, bad),
       contents: 'Anyone: your team, your hiring inbox, or a director who doesn’t use the portal.', readOnlyNote: 'A hiring manager at your company can change this.',
       save: async (d) => { const res = await api('/client/company', { method: 'POST', body: { reports: d } }); if (res?.ok) take(res) },
-    })))
+    }))))
 }
 
 function messageBox(c) {
