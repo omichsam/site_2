@@ -15,7 +15,7 @@ import { sendMail } from './mail'
 import { notify } from './notify'
 import type { Account } from './portals'
 import { nextRef, slugify } from './recruitment'
-import type { Settings } from './settings'
+import { PLAN_FEATURES, type EmployerPlan, type PlanFeature, type Settings } from './settings'
 import { type Env, clean, fail, isEmail, json, nowIso, overLimit, randomHex } from './util'
 
 export const CLIENT_STAGES: [string, string][] = [
@@ -27,8 +27,26 @@ const parse = <T>(s: string | null | undefined, fallback: T): T => { try { retur
 const crm = (env: Env) => env.CRM_URL.replace(/\/$/, '')
 const today = () => new Date().toISOString().slice(0, 10)
 
-interface Company { id: number; name: string; portal_access: string }
-interface Ctx { env: Env; s: Settings; a: Account; company: Company; who: string; full: boolean; manager: boolean }
+interface Company { id: number; name: string; portal_access: string; plan: string; plan_until: string | null; plan_features: string | null; plan_seats: number | null }
+interface Ctx { env: Env; s: Settings; a: Account; company: Company; who: string; full: boolean; manager: boolean; plan: Plan }
+type Features = Record<PlanFeature, boolean>
+interface Plan { key: string; name: string; until: string | null; expired: boolean; features: Features; seats: number; free: EmployerPlan }
+
+/**
+ * The tools a company has: its plan (the free one once the paid period ends), with any per-company
+ * switches the team set on top.
+ */
+export function companyPlan(s: Settings, co: Pick<Company, 'plan' | 'plan_until' | 'plan_features' | 'plan_seats'>): Plan {
+  const plans = s.employerPlans.length ? s.employerPlans : [{ key: 'starter', name: 'Starter', price: '', seats: 1, features: {} as Features }]
+  const free = plans[0]
+  const chosen = plans.find((p) => p.key === co.plan) ?? free
+  const expired = chosen !== free && !!co.plan_until && co.plan_until < new Date().toISOString().slice(0, 10)
+  const base = expired ? free : chosen
+  const extra = expired ? {} : parse<Partial<Features>>(co.plan_features, {})
+  const features = Object.fromEntries(Object.keys(PLAN_FEATURES).map((k) => [k, typeof extra[k as PlanFeature] === 'boolean' ? !!extra[k as PlanFeature] : !!base.features?.[k as PlanFeature]])) as Features
+  return { key: chosen.key, name: chosen.name, until: co.plan_until, expired, features, seats: (!expired && co.plan_seats) || base.seats || 1, free }
+}
+const UPGRADE = (c: Ctx, what: string) => fail(`${what} isn’t part of your ${c.plan.expired ? c.plan.free.name : c.plan.name} plan. Contact ${c.s.senderName} at ${c.s.senderEmail} to add it.`, 402)
 
 type CandRow = EnquiryRow & {
   client_stage: string | null; client_stage_at: string | null; client_shared_at: string | null; client_cv: number; has_cv: number
@@ -62,7 +80,7 @@ async function candidates(c: Ctx, ref?: string) {
       id: r.id, ref: r.ref, name: r.name, jobId: r.job_id, job: r.job_title, stage: stageOfCand(r), stageAt: r.client_stage_at, applied: r.created_at, shared: r.client_shared_at,
       location: r.c_location || d['Location'] || '', experience: r.c_experience || d['Years of experience'] || '', education: r.c_education || d['Highest qualification'] || '',
       skills: r.c_skills || '', summary: r.c_summary || '', notice: d['Notice period'] || '', salary: d['Salary expectation'] || '',
-      email: contact ? r.email : null, phone: contact ? r.phone || d['Phone'] || null : null, cv: !!r.has_cv && (c.full || !!r.client_cv),
+      email: contact ? r.email : null, phone: contact ? r.phone || d['Phone'] || null : null, cv: !!r.has_cv && (c.full || !!r.client_cv) && c.plan.features.cvDownload,
       notes: n?.n ?? 0, rating: n?.avg ? Math.round(n.avg * 10) / 10 : null,
       interview: booked ? { date: booked.starts_on, time: booked.starts_at, booked: true } : mine.length ? { date: mine[0].starts_on, time: mine[0].starts_at, booked: false } : null,
     }
@@ -93,7 +111,9 @@ async function dashboard(c: Ctx) {
       booked: !!sl.enquiry_id, candidate: { ref: who!.ref, name: who!.name },
     }))
   return {
-    company: { name: company.name, access: company.portal_access === 'full' ? 'full' : 'shortlist' }, agency: s.senderName, contactEmail: s.senderEmail,
+    company: { name: company.name, access: c.full ? 'full' : 'shortlist' },
+    plan: { key: c.plan.key, name: c.plan.name, until: c.plan.until, expired: c.plan.expired, free: c.plan.free.name, features: c.plan.features, seats: c.plan.seats },
+    agency: s.senderName, contactEmail: s.senderEmail,
     me: { name: a.name, email: a.email, role: c.manager ? 'manager' : 'viewer' },
     stages: CLIENT_STAGES.filter(([k]) => c.full || k !== 'new').map(([key, label]) => ({ key, label })),
     jobs: jobs.map((j) => ({
@@ -135,9 +155,10 @@ function jobInput(b: Record<string, unknown>) {
 }
 
 async function context(env: Env, s: Settings, a: Account): Promise<Ctx | null> {
-  const company = await env.DB.prepare('SELECT id, name, portal_access FROM companies WHERE id = ?').bind(a.company_id).first<Company>()
+  const company = await env.DB.prepare('SELECT id, name, portal_access, plan, plan_until, plan_features, plan_seats FROM companies WHERE id = ?').bind(a.company_id).first<Company>()
   if (!company) return null
-  return { env, s, a, company, who: `${a.name || a.email} (${company.name})`, full: company.portal_access === 'full', manager: a.client_role !== 'viewer' }
+  const plan = companyPlan(s, company)
+  return { env, s, a, company, who: `${a.name || a.email} (${company.name})`, full: company.portal_access === 'full' && plan.features.fullAccess, manager: a.client_role !== 'viewer', plan }
 }
 
 /** The employer's whole portal page, for responses outside this module (password changes and so on). */
@@ -156,7 +177,7 @@ export async function employerRoute(req: Request, env: Env, s: Settings, sub: st
   if (!get && !manager) return fail('You can look at everything here, but only a manager at your company can make changes.', 403)
 
   // ---------- candidates ----------
-  const cand = sub.match(/^\/candidate\/([A-Z0-9-]{3,24})(?:\/(stage|note|interview))?$/)
+  const cand = sub.match(/^\/candidate\/([A-Z0-9-]{3,24})(?:\/(stage|note|interview|message))?$/)
   if (cand) {
     const [row] = await candidates(c, cand[1])
     if (!row) return fail('This candidate isn’t available to you.', 404)
@@ -177,6 +198,20 @@ export async function employerRoute(req: Request, env: Env, s: Settings, sub: st
           .sort((x, y) => y.at.localeCompare(x.at)),
         slots: slots.filter((x) => !x.enquiry_id || x.enquiry_id === row.id).map((x) => ({ date: x.starts_on, time: x.starts_at, minutes: x.minutes, format: x.format, location: x.location, link: x.meeting_link, booked: x.enquiry_id === row.id })),
       })
+    }
+    const need: Record<string, [PlanFeature, string]> = { stage: ['pipeline', 'Moving candidates through your pipeline'], note: ['notes', 'Notes and ratings'], interview: ['interviews', 'Proposing interview times'], message: ['messages', 'Messaging candidates'] }
+    if (cand[2] && !c.plan.features[need[cand[2]][0]]) return UPGRADE(c, need[cand[2]][1])
+    if (cand[2] === 'message' && req.method === 'POST') {
+      const b = await body()
+      const text = clean(b.body, 5000, true)
+      if (text.length < 5) return fail('Write your message.')
+      if (await overLimit(env, `pmsg:${a.id}`, 60, 86400)) return fail('You have sent many messages today. Please try again tomorrow.', 429)
+      await replyToContact(env, e, `${text}
+
+${a.name || a.email}, ${company.name}
+(sent through ${s.senderName})`, `${a.name || a.email} (${company.name})`)
+      await logEvent(env, row.id, `${c.who} emailed the candidate from the employer portal`, c.who)
+      return respond(c)
     }
     if (cand[2] === 'stage' && req.method === 'POST') {
       const b = await body()
@@ -234,6 +269,7 @@ export async function employerRoute(req: Request, env: Env, s: Settings, sub: st
 
   const cv = sub.match(/^\/cv\/([A-Z0-9-]{3,24})$/)
   if (cv && get) {
+    if (!c.plan.features.cvDownload) return UPGRADE(c, 'Downloading CVs')
     const [row] = await candidates(c, cv[1])
     if (!row?.cv) return fail('This CV isn’t shared with you.', 404)
     if (await overLimit(env, `pclientcv:${a.id}`, 150, 3600)) return fail('Too many downloads. Please try again later.', 429)
@@ -246,6 +282,7 @@ export async function employerRoute(req: Request, env: Env, s: Settings, sub: st
   }
 
   // ---------- vacancies ----------
+  if ((sub === '/jobs' || sub.startsWith('/jobs/')) && !get && !c.plan.features.postJobs) return UPGRADE(c, 'Posting vacancies')
   if (sub === '/jobs' && req.method === 'POST') {
     const v = jobInput(await body())
     if (!v.title) return fail('Enter the job title.')
@@ -288,7 +325,10 @@ export async function employerRoute(req: Request, env: Env, s: Settings, sub: st
   }
 
   // ---------- team ----------
+  if (sub === '/team' && req.method === 'POST' && !c.plan.features.team) return UPGRADE(c, 'Inviting colleagues')
   if (sub === '/team' && req.method === 'POST') {
+    const used = (await env.DB.prepare(`SELECT COUNT(*) AS n FROM portal_accounts WHERE kind = 'client' AND company_id = ? AND status = 'active' AND demo = 0`).bind(company.id).first<{ n: number }>())?.n ?? 0
+    if (used >= c.plan.seats) return fail(`Your plan includes ${c.plan.seats} ${c.plan.seats === 1 ? 'person' : 'people'}, and all places are taken. Pause someone, or contact ${s.senderName} for more.`, 402)
     const b = await body()
     const email = clean(b.email, 254).toLowerCase()
     const name = clean(b.name, 120)
@@ -316,6 +356,10 @@ export async function employerRoute(req: Request, env: Env, s: Settings, sub: st
       const b = await body()
       const role = b.role === 'viewer' ? 'viewer' : 'manager'
       const status = b.status === 'disabled' ? 'disabled' : 'active'
+      if (status === 'active') {
+        const used = (await env.DB.prepare(`SELECT COUNT(*) AS n FROM portal_accounts WHERE kind = 'client' AND company_id = ? AND status = 'active' AND demo = 0 AND id <> ?`).bind(company.id, u.id).first<{ n: number }>())?.n ?? 0
+        if (used >= c.plan.seats) return fail(`Your plan includes ${c.plan.seats} ${c.plan.seats === 1 ? 'person' : 'people'}, and all places are taken.`, 402)
+      }
       await env.DB.prepare('UPDATE portal_accounts SET client_role = ?, status = ? WHERE id = ?').bind(role, status, u.id).run()
       if (status === 'disabled') await env.DB.prepare('DELETE FROM portal_sessions WHERE account_id = ?').bind(u.id).run()
       await logActivity(env, c.who, 'updated', 'company', company.id, `${a.name || a.email} changed ${u.name || u.email}'s employer portal access: ${status === 'disabled' ? 'paused' : role}`, { source: 'website' })
@@ -355,7 +399,9 @@ export function demoEmployer(s: Settings, a: Account) {
     byStage: Object.fromEntries(CLIENT_STAGES.map(([k]) => [k, candidates.filter((x) => x.jobId === id && x.stage === k).length])),
   })
   return {
-    company: { name: 'Sample Company Ltd', access: 'full' }, agency: s.senderName, contactEmail: s.senderEmail, me: { name: a.name, email: a.email, role: 'manager' },
+    company: { name: 'Sample Company Ltd', access: 'full' },
+    plan: { key: 'enterprise', name: 'Enterprise', until: null, expired: false, free: 'Starter', features: Object.fromEntries(Object.keys(PLAN_FEATURES).map((k) => [k, true])), seats: 25 },
+    agency: s.senderName, contactEmail: s.senderEmail, me: { name: a.name, email: a.email, role: 'manager' },
     stages: CLIENT_STAGES.map(([key, label]) => ({ key, label })),
     jobs: [job(1, 'Customer Success Lead', 'open', 46), job(2, 'Finance Officer', 'open', 31), job(3, 'Warehouse Supervisor', 'pending', 0)],
     candidates,

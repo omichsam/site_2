@@ -26,11 +26,11 @@ import { type User, hashPassword, passwordProblem, sha256, verifyPassword } from
 import { deleteBlob, fileLimit, openBlob, putBlob } from './blobs'
 import { getEnquiry, logEvent, stageOf, type EnquiryRow } from './enquiries'
 import { publicStep, wantedDocs } from './ats'
-import { CLIENT_STAGES, demoEmployer, employerData, employerRoute } from './employer'
+import { CLIENT_STAGES, companyPlan, demoEmployer, employerData, employerRoute } from './employer'
 import { sendMail } from './mail'
 import { notify } from './notify'
 import { can, denied } from './permissions'
-import { save as saveSettings, settings, type Settings } from './settings'
+import { PLAN_FEATURES, save as saveSettings, settings, type EmployerPlan, type PlanFeature, type Settings } from './settings'
 import { type Env, clean, clientIp, fail, isEmail, json, nowIso, overLimit, randomHex } from './util'
 
 type Kind = 'applicant' | 'client'
@@ -822,8 +822,24 @@ export async function clientsStaffRoute(req: Request, env: Env, path: string, me
   const co = path.match(/^\/api\/clients\/company\/(\d+)(\/users)?$/)
   if (co) {
     const id = Number(co[1])
-    const company = await env.DB.prepare('SELECT id, name, portal_access FROM companies WHERE id = ?').bind(id).first<{ id: number; name: string; portal_access: string }>()
+    const company = await env.DB.prepare('SELECT id, name, portal_access, plan, plan_until, plan_features, plan_seats, plan_note FROM companies WHERE id = ?').bind(id)
+      .first<{ id: number; name: string; portal_access: string; plan: string; plan_until: string | null; plan_features: string | null; plan_seats: number | null; plan_note: string | null }>()
     if (!company) return fail('Company not found', 404)
+    // The subscription: plan, paid until, and per-company switches. Admins only.
+    if (req.method === 'PATCH' && !co[2] && b.plan !== undefined) {
+      if (me.role !== 'admin') return denied('change client plans')
+      const plan = s.employerPlans.find((p) => p.key === b.plan)
+      if (!plan) return fail('Choose a plan.')
+      const until = /^\d{4}-\d{2}-\d{2}$/.test(String(b.until ?? '')) ? String(b.until) : null
+      const raw = (b.features && typeof b.features === 'object' ? b.features : {}) as Record<string, unknown>
+      const features = Object.fromEntries(Object.keys(PLAN_FEATURES).filter((k) => typeof raw[k] === 'boolean').map((k) => [k, raw[k]]))
+      const seats = Number(b.seats) > 0 ? Math.min(999, Math.trunc(Number(b.seats))) : null
+      await env.DB.prepare('UPDATE companies SET plan = ?, plan_until = ?, plan_features = ?, plan_seats = ?, plan_note = ? WHERE id = ?')
+        .bind(plan.key, until, Object.keys(features).length ? JSON.stringify(features) : null, seats, clean(b.note, 500, true) || null, id).run()
+      const extra = Object.entries(features).map(([k, v]) => `${v ? '+' : '−'} ${PLAN_FEATURES[k as PlanFeature]}`).join(', ')
+      await logActivity(env, me.name, 'updated', 'company', id, `${company.name}: ${plan.name} plan${until ? ` paid until ${until}` : ''}${seats ? `, ${seats} people` : ''}${extra ? ` (${extra})` : ''}`)
+      return json({ ok: true })
+    }
     // What the employer sees of the applicants: 'shortlist' (only those we share) or 'full' (all, with contact details).
     if (req.method === 'PATCH' && !co[2]) {
       if (!can(me, 'jobs.manage')) return denied('change client access')
@@ -838,7 +854,11 @@ export async function clientsStaffRoute(req: Request, env: Env, path: string, me
       if (!(can(me, 'contacts.view') || can(me, 'jobs.view') || can(me, 'jobs.manage'))) return denied('client access')
       const users = await env.DB.prepare(`SELECT id, name, email, job_title, status, client_role, invited_by, created_at, last_seen_at FROM portal_accounts WHERE kind = 'client' AND company_id = ? AND demo = 0 ORDER BY status, name`).bind(id).all()
       const jobs = await env.DB.prepare(`SELECT id, ref, title, status, (SELECT COUNT(*) FROM enquiries e WHERE e.job_id = jobs.id AND e.client_shared_at IS NOT NULL) AS shared FROM jobs WHERE client_company_id = ? ORDER BY created_at DESC LIMIT 50`).bind(id).all()
-      return json({ ok: true, users: users.results, jobs: jobs.results, access: company.portal_access === 'full' ? 'full' : 'shortlist', portal: `${crm(env)}/client`, canManage: can(me, 'jobs.manage') })
+      const eff = companyPlan(s, company)
+      return json({ ok: true, users: users.results, jobs: jobs.results, access: company.portal_access === 'full' ? 'full' : 'shortlist',
+        plan: { key: company.plan, until: company.plan_until, features: parse<Record<string, boolean>>(company.plan_features, {}), seats: company.plan_seats, note: company.plan_note,
+          effective: { name: eff.name, expired: eff.expired, features: eff.features, seats: eff.seats } },
+        plans: s.employerPlans, featureNames: PLAN_FEATURES, canPlan: me.role === 'admin', portal: `${crm(env)}/client`, canManage: can(me, 'jobs.manage') })
     }
     if (req.method === 'POST' && co[2]) {
       if (!can(me, 'jobs.manage')) return denied('invite client users')
@@ -858,6 +878,33 @@ export async function clientsStaffRoute(req: Request, env: Env, path: string, me
       return json({ ok: true })
     }
     return fail('Not found', 404)
+  }
+
+  // The plans themselves: names, prices, people and tools. Admins only.
+  if (path === '/api/clients/plans') {
+    if (req.method === 'GET') return json({ ok: true, plans: s.employerPlans, featureNames: PLAN_FEATURES, canEdit: me.role === 'admin',
+      counts: (await env.DB.prepare('SELECT plan, COUNT(*) AS n FROM companies GROUP BY plan').all<{ plan: string; n: number }>()).results })
+    if (req.method !== 'PUT') return fail('Not found', 404)
+    if (me.role !== 'admin') return denied('change employer plans')
+    const list = Array.isArray(b.plans) ? b.plans as Record<string, unknown>[] : []
+    const plans: EmployerPlan[] = []
+    for (const p of list.slice(0, 12)) {
+      const name = clean(p.name, 40)
+      const key = clean(p.key, 30).toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-|-$/g, '') || name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
+      if (!name || !key || plans.some((x) => x.key === key)) return fail(`Each plan needs a name, different from the others${name ? ` (“${name}”)` : ''}.`)
+      const f = (p.features ?? {}) as Record<string, unknown>
+      plans.push({ key, name, price: clean(p.price, 60), seats: Math.min(999, Math.max(1, Math.trunc(Number(p.seats) || 1))),
+        features: Object.fromEntries(Object.keys(PLAN_FEATURES).map((k) => [k, f[k] === true])) as Record<PlanFeature, boolean> })
+    }
+    if (!plans.length) return fail('Keep at least one plan: the first one is what companies have without a subscription.')
+    const gone = s.employerPlans.filter((p) => !plans.some((x) => x.key === p.key)).map((p) => p.key)
+    if (gone.length) {
+      const used = (await env.DB.prepare(`SELECT COUNT(*) AS n FROM companies WHERE plan IN (${gone.map(() => '?').join(',')})`).bind(...gone).first<{ n: number }>())?.n ?? 0
+      if (used) return fail(`${used} compan${used === 1 ? 'y is' : 'ies are'} on a plan you removed. Move them to another plan first.`)
+    }
+    await saveSettings(env, { employerPlans: plans }, me.name)
+    await logActivity(env, me.name, 'updated', 'settings', null, `Employer plans: ${plans.map((p) => p.name).join(', ')}`)
+    return json({ ok: true, plans })
   }
 
   const user = path.match(/^\/api\/clients\/users\/(\d+)$/)

@@ -15,7 +15,7 @@ import {
 const app = document.getElementById('app')
 let data = null
 let editing = false
-const PAGES = ['dashboard', 'jobs', 'candidates', 'interviews', 'team', 'account']
+const PAGES = ['dashboard', 'jobs', 'candidates', 'interviews', 'reports', 'team', 'account']
 const view = { job: '', q: '', layout: localStorage.getItem('avg-board') || 'board', jobStatus: 'all' }
 
 /** #page, #page/arg, e.g. #jobs/new, #jobs/12, #candidates/AVG-1234 */
@@ -25,6 +25,12 @@ const route = () => {
 }
 const go = (hash) => { if (location.hash !== `#${hash}`) location.hash = hash; else render() }
 const manager = () => data.me.role === 'manager'
+/** Whether the company's plan includes a tool, and whether this person may use it. */
+const can = (f) => !!data.plan?.features?.[f]
+const mgr = (f) => manager() && can(f)
+const planName = () => (data.plan?.expired ? data.plan.free : data.plan?.name) || 'current'
+const locked = (what) => h('p', { class: 'locked' }, svg(ICON.lock, 15), `${what}: not included in your ${planName()} plan. `,
+  h('a', { href: `mailto:${data.contactEmail}?subject=${encodeURIComponent(`${data.company.name}: adding to our hiring plan`)}`, text: 'Ask us to add it' }))
 const stageLabel = (k) => data.stages.find((s) => s.key === k)?.label ?? k
 const FORMAT = { virtual: 'Video call', phone: 'Phone call', physical: 'In person' }
 const ACTIVE = ['new', 'shortlisted', 'interview', 'offer']
@@ -54,15 +60,17 @@ function render() {
     { key: 'jobs', label: 'Vacancies', icon: 'employer', primary: true },
     { key: 'candidates', label: 'Candidates', icon: 'board', badge: waiting || null, primary: true },
     { key: 'interviews', label: 'Interviews', icon: 'calendar', badge: upcoming || null, primary: true },
+    { key: 'reports', label: 'Reports', icon: 'spark' },
     { key: 'team', label: 'Team', icon: 'people' },
     { key: 'account', label: 'Account', icon: 'user' },
   ]
   const main = page === 'jobs' ? (arg === 'new' ? jobEditor(null) : arg && /^\d+$/.test(arg) ? jobEditor(data.jobs.find((j) => String(j.id) === arg)) : jobs())
-    : page === 'candidates' ? candidates() : page === 'interviews' ? interviews() : page === 'team' ? team() : page === 'account' ? account() : dashboard()
+    : page === 'candidates' ? candidates() : page === 'interviews' ? interviews() : page === 'reports' ? reports() : page === 'team' ? team() : page === 'account' ? account() : dashboard()
   app.replaceChildren(appShell({
     title: data.company.name, sub: `Hiring with ${data.agency}`, nav, current: page,
     user: { name: data.me.name, email: data.me.email, line: data.me.role === 'manager' ? 'Hiring manager' : 'Viewer' },
-    banner: demoBanner(data.demo), main,
+    banner: [demoBanner(data.demo), data.plan?.expired ? h('div', { class: 'demo-banner plan-banner', role: 'note' }, h('b', { text: `Your ${data.plan.name} plan ended on ${when(data.plan.until)}. ` }),
+      `You’re on ${data.plan.free} for now. `, h('a', { href: `mailto:${data.contactEmail}?subject=${encodeURIComponent(`${data.company.name}: renewing our plan`)}`, text: 'Renew with us' })) : ''], main,
   }))
   document.title = `${nav.find((n) => n.key === page)?.label ?? 'Portal'} · ${data.company.name}`
   if (page === 'candidates' && arg) openCandidate(arg)
@@ -89,7 +97,7 @@ function dashboard() {
   const total = Math.max(1, counts.reduce((n, [, v]) => n + v, 0))
   return h('div', { class: 'stack-lg' },
     pageHead(`${greeting()}${first ? `, ${first}` : ''}`, `Here’s how hiring at ${data.company.name} is going.`,
-      manager() ? h('a', { class: 'btn primary', href: '#jobs/new' }, svg(ICON.plus, 18), 'Post a vacancy') : null),
+      mgr('postJobs') ? h('a', { class: 'btn primary', href: '#jobs/new' }, svg(ICON.plus, 18), 'Post a vacancy') : null),
     h('div', { class: 'kpis' },
       kpi(live.length, 'Live vacancies', { icon: 'employer', href: '#jobs' }),
       kpi(inPlay.length, 'Candidates in play', { icon: 'board', href: '#candidates' }),
@@ -137,12 +145,12 @@ function jobs() {
   const list = data.jobs.filter(match)
   return h('div', { class: 'stack-lg' },
     pageHead('Vacancies', `${data.jobs.filter((j) => j.status === 'open').length} live · new vacancies are checked by ${data.agency} before they go live.`,
-      manager() ? h('a', { class: 'btn primary', href: '#jobs/new' }, svg(ICON.plus, 18), 'Post a vacancy') : null),
+      mgr('postJobs') ? h('a', { class: 'btn primary', href: '#jobs/new' }, svg(ICON.plus, 18), 'Post a vacancy') : null),
     h('div', { class: 'chips', role: 'tablist' }, ...filters.map(([k, l]) => h('button', { type: 'button', role: 'tab', class: `chip${view.jobStatus === k ? ' on' : ''}`, 'aria-selected': String(view.jobStatus === k), onclick: () => { view.jobStatus = k; render() } },
       l, h('span', { class: 'n', text: String(k === 'all' ? data.jobs.length : data.jobs.filter((j) => { const o = view.jobStatus; view.jobStatus = k; const m = match(j); view.jobStatus = o; return m }).length) })))),
     list.length ? h('div', { class: 'job-cards' }, ...list.map(jobCard))
       : empty('employer', data.jobs.length ? 'Nothing here' : 'No vacancies yet', data.jobs.length ? 'Try another filter.' : 'Post your first vacancy. We check it and publish it on our careers page.',
-        manager() && !data.jobs.length ? h('a', { class: 'btn primary', href: '#jobs/new' }, svg(ICON.plus, 18), 'Post a vacancy') : null))
+        mgr('postJobs') && !data.jobs.length ? h('a', { class: 'btn primary', href: '#jobs/new' }, svg(ICON.plus, 18), 'Post a vacancy') : null))
 }
 
 function jobCard(j) {
@@ -161,8 +169,8 @@ function jobCard(j) {
       h('span', { class: 'btns' },
         ['open', 'paused', 'closed'].includes(j.status) ? h('a', { class: 'btn quiet small', href: '#candidates', onclick: () => { view.job = String(j.id) } }, 'Candidates') : null,
         j.slug && j.status === 'open' ? h('a', { class: 'btn quiet small', href: `/jobs#role/${j.slug}`, target: '_blank', rel: 'noopener' }, 'View advert') : null,
-        manager() && j.editable ? h('a', { class: 'btn quiet small', href: `#jobs/${j.id}`, text: 'Edit' }) : null,
-        manager() && j.status === 'open' ? h('button', { class: 'btn quiet small danger', type: 'button', text: 'Close', onclick: async (e) => {
+        mgr('postJobs') && j.editable ? h('a', { class: 'btn quiet small', href: `#jobs/${j.id}`, text: 'Edit' }) : null,
+        mgr('postJobs') && j.status === 'open' ? h('button', { class: 'btn quiet small danger', type: 'button', text: 'Close', onclick: async (e) => {
           if (!confirm(`Close “${j.title}”? It comes off the website and no one else can apply.`)) return
           take(await busy(e.target, () => api(`/client/jobs/${j.id}/close`, { method: 'POST' })), 'Vacancy closed.')
         } }) : null)))
@@ -172,7 +180,8 @@ const WORK_MODES = ['On site', 'Hybrid', 'Remote']
 const TYPES = ['Permanent', 'Fixed-term contract', 'Temporary', 'Part-time', 'Internship', 'Consultancy']
 
 function jobEditor(j) {
-  if (j === undefined || (j && !j.editable) || !manager()) {
+  if (j === undefined || (j && !j.editable) || !mgr('postJobs')) {
+    if (manager() && !can('postJobs')) return h('div', { class: 'stack-lg' }, pageHead('Post a vacancy', ''), locked('Posting vacancies'))
     return h('div', { class: 'stack-lg' }, pageHead('Vacancy', ''), empty('employer', 'This vacancy can’t be changed here', `Once published, ask ${data.agency} for any change.`, h('a', { class: 'btn quiet', href: '#jobs', text: 'Back to vacancies' })))
   }
   const v = j || {}
@@ -236,7 +245,7 @@ function candidates() {
     return view.layout === 'list' ? candTable(l2) : board(l2)
   }
   return h('div', { class: 'stack-lg cand-page' },
-    pageHead('Candidates', `${accessNote()}${manager() ? ' Drag a card, or use “Move to”, to change its stage.' : ''}`),
+    pageHead('Candidates', `${accessNote()}${mgr('pipeline') ? ' Drag a card, or use “Move to”, to change its stage.' : ''}`, can('export') && data.candidates.length ? h('button', { class: 'btn quiet', type: 'button', onclick: exportCsv }, svg(ICON.download, 16), 'Export') : null),
     h('div', { class: 'toolbar' }, h('span', { class: 'search' }, svg(ICON.search, 18), search), jobSel, layout),
     data.candidates.length ? h('div', { id: 'cand-body' }, view.layout === 'list' ? candTable(list) : board(list))
       : empty('people', 'No candidates yet', data.company.access === 'full' ? 'Applicants to your vacancies show here as soon as they apply.' : `Candidates show here once ${data.agency} shortlists them for you.`))
@@ -247,8 +256,8 @@ function board(list) {
     const cards = list.filter((c) => c.stage === s.key)
     const col = h('section', { class: `col st-${s.key}`, role: 'listitem', 'aria-label': s.label },
       h('div', { class: 'col-h' }, h('span', { class: `dot st-${s.key}` }), h('b', { text: s.label }), h('span', { class: 'n', text: String(cards.length) })),
-      h('div', { class: 'col-b' }, ...cards.map(candCard), cards.length ? null : h('p', { class: 'col-empty', text: manager() ? 'Drop a candidate here' : 'None' })))
-    if (manager()) {
+      h('div', { class: 'col-b' }, ...cards.map(candCard), cards.length ? null : h('p', { class: 'col-empty', text: mgr('pipeline') ? 'Drop a candidate here' : 'None' })))
+    if (mgr('pipeline')) {
       col.addEventListener('dragover', (e) => { e.preventDefault(); col.classList.add('over') })
       col.addEventListener('dragleave', (e) => { if (!col.contains(e.relatedTarget)) col.classList.remove('over') })
       col.addEventListener('drop', async (e) => {
@@ -263,14 +272,14 @@ function board(list) {
 }
 
 function candCard(c) {
-  const card = h('article', { class: 'cand-card', draggable: manager() ? 'true' : null, tabindex: '0', 'aria-label': `${c.name}, ${c.job}` },
+  const card = h('article', { class: 'cand-card', draggable: mgr('pipeline') ? 'true' : null, tabindex: '0', 'aria-label': `${c.name}, ${c.job}` },
     h('div', { class: 'cc-top' }, h('span', { class: 'avatar sm', text: initials(c.name) }), h('span', { class: 't' }, h('b', { text: c.name }), h('small', { text: c.job }))),
     h('div', { class: 'cc-meta' },
       c.rating ? stars(c.rating, 12) : null,
       c.interview ? h('span', { class: `pill ${c.interview.booked ? 'ok' : 'wait'} xs` }, svg(ICON.calendar, 12), `${day(c.interview.date)}`) : null,
       c.location ? h('span', { class: 'fine', text: c.location }) : null),
     h('div', { class: 'cc-foot' }, h('span', { class: 'fine', text: `${c.stage === 'new' ? 'Applied' : 'Updated'} ${ago(c.stageAt || c.shared || c.applied)}` }),
-      manager() ? stageSelect(c, 'mini') : null))
+      mgr('pipeline') ? stageSelect(c, 'mini') : h('span', { class: 'pill muted xs', text: stageLabel(c.stage) })))
   card.addEventListener('click', (e) => { if (!e.target.closest('select')) go(`candidates/${c.ref}`) })
   card.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target === card) go(`candidates/${c.ref}`) })
   card.addEventListener('dragstart', (e) => { e.dataTransfer.setData('text/plain', c.ref); e.dataTransfer.effectAllowed = 'move'; card.classList.add('dragging') })
@@ -279,7 +288,7 @@ function candCard(c) {
 }
 
 function stageSelect(c, cls = '') {
-  const sel = h('select', { class: `stage-sel ${cls}`, 'aria-label': `Move ${c.name} to`, disabled: !manager() },
+  const sel = h('select', { class: `stage-sel ${cls}`, 'aria-label': `Move ${c.name} to`, disabled: !mgr('pipeline') },
     ...data.stages.map((s) => h('option', { value: s.key, selected: s.key === c.stage, text: cls === 'mini' ? (s.key === c.stage ? 'Move to…' : s.label) : s.label })))
   sel.addEventListener('click', (e) => e.stopPropagation())
   sel.addEventListener('change', async () => { await moveTo(c, sel.value) })
@@ -302,7 +311,7 @@ function candTable(list) {
       h('td', { 'data-l': 'Vacancy', text: c.job }),
       h('td', { 'data-l': 'Rating' }, c.rating ? stars(c.rating, 13) : h('span', { class: 'fine', text: '–' })),
       h('td', { 'data-l': 'Interview', text: c.interview ? `${day(c.interview.date)} ${c.interview.time}${c.interview.booked ? '' : ' (offered)'}` : '–' }),
-      h('td', { 'data-l': 'Stage' }, stageSelect(c))))))))
+      h('td', { 'data-l': 'Stage' }, mgr('pipeline') ? stageSelect(c) : h('span', { class: 'pill muted', text: stageLabel(c.stage) }))))))))
 }
 
 async function openCandidate(ref) {
@@ -322,7 +331,7 @@ function candidateDetail(d, p) {
     h('div', { class: 'cd-head' },
       h('span', { class: 'avatar lg', text: initials(c.name) }),
       h('div', {}, h('p', { class: 'cd-job', text: c.job }), h('p', { class: 'fine', text: `Applied ${when(c.applied)}${c.shared ? ` · shortlisted ${when(c.shared)}` : ''}` }), c.rating ? stars(c.rating) : null),
-      h('label', { class: 'cd-stage' }, h('span', { class: 'lbl', text: 'Stage' }), stageSelect(c))),
+      mgr('pipeline') ? h('label', { class: 'cd-stage' }, h('span', { class: 'lbl', text: 'Stage' }), stageSelect(c)) : h('span', { class: 'pill', text: stageLabel(c.stage) })),
     c.email || c.phone || c.cv ? h('div', { class: 'cd-contact' },
       c.email ? h('a', { class: 'btn quiet small', href: `mailto:${c.email}` }, svg(ICON.mail, 16), c.email) : null,
       c.phone ? h('a', { class: 'btn quiet small', href: `tel:${c.phone.replace(/\s/g, '')}` }, svg(ICON.phone, 16), c.phone) : null,
@@ -332,6 +341,7 @@ function candidateDetail(d, p) {
     d.answers?.length ? sec('Application answers', h('dl', { class: 'facts' }, ...d.answers.flatMap(([k, v]) => [h('dt', { text: k }), h('dd', { class: 'pre', text: String(v) })]))) : null,
     d.message ? sec('Cover letter', h('p', { class: 'pre', text: d.message })) : null,
     sec('Interview', interviewBox(c, d)),
+    manager() ? sec('Message', can('messages') ? messageBox(c) : locked('Messaging candidates')) : null,
     sec(`Notes and ratings${d.notes.length ? ` (${d.notes.length})` : ''}`, notesBox(c, d)))
 }
 
@@ -340,6 +350,7 @@ function notesBox(c, d) {
     h('div', { class: 'n-h' }, h('span', { class: 'avatar xs', text: initials(n.author) }), h('b', { text: n.author }), n.rating ? stars(n.rating, 12) : null, h('small', { class: 'fine', text: ago(n.at) })),
     n.note ? h('p', { class: 'pre', text: n.note }) : null)))
     : h('p', { class: 'fine', text: 'No notes yet. Only your company sees these, and our recruiters.' })
+  if (!can('notes')) return h('div', { class: 'stack' }, list, manager() ? locked('Notes and ratings') : null)
   if (!manager()) return list
   const pick = starPicker('Your rating')
   const note = h('textarea', { rows: 3, maxlength: 2000, placeholder: `What did you think of ${c.name.split(/\s+/)[0]}?`, 'aria-label': 'Note' })
@@ -365,6 +376,7 @@ function interviewBox(c, d) {
       h('ul', { class: 'chips' }, ...offered.map((s) => h('li', { class: 'chip', text: `${day(s.date)} ${s.time}` }))))
     : h('p', { class: 'fine', text: 'No interview yet.' })
   if (!manager() || booked || ['hired', 'declined'].includes(c.stage)) return info
+  if (!can('interviews')) return h('div', { class: 'stack' }, info, locked('Proposing interview times'))
   const open = h('button', { class: 'btn quiet small', type: 'button' }, svg(ICON.calendar, 16), offered.length ? 'Offer more times' : 'Propose interview times')
   const box = h('div', { class: 'stack' }, info, open)
   open.addEventListener('click', () => box.replaceChildren(info, interviewForm(c)))
@@ -439,7 +451,7 @@ function team() {
       } }))
       : h('span', { class: `pill ${t.role === 'manager' ? '' : 'muted'}`, text: t.role === 'manager' ? 'Manager' : 'Viewer' }))
   let invite = null
-  if (manager()) {
+  if (mgr('team')) {
     const send = h('button', { class: 'btn primary', type: 'submit', text: 'Send invitation' })
     invite = h('form', { class: 'invite grid3' },
       h('label', {}, h('span', { class: 'lbl', text: 'Name' }), h('input', { name: 'name', required: true, maxlength: 120, autocomplete: 'off' })),
@@ -454,9 +466,9 @@ function team() {
     })
   }
   return h('div', { class: 'stack-lg' },
-    pageHead('Team', `People at ${data.company.name} who can use this portal.`),
+    pageHead('Team', `People at ${data.company.name} who can use this portal. Your plan includes ${data.plan.seats} ${data.plan.seats === 1 ? 'place' : 'places'}; ${data.team.filter((t) => t.status === 'active').length} in use.`),
     h('section', { class: 'card' }, h('ul', { class: 'members' }, ...data.team.map(row))),
-    invite ? h('section', { class: 'card' }, h('h2', { text: 'Invite a colleague' }), invite) : null,
+    invite ? h('section', { class: 'card' }, h('h2', { text: 'Invite a colleague' }), invite) : manager() && !can('team') ? locked('Inviting colleagues') : null,
     h('section', { class: 'card roles-info' }, h('h2', { text: 'Roles' }),
       h('dl', { class: 'facts' },
         h('dt', { text: 'Manager' }), h('dd', { text: 'Moves candidates, adds notes and ratings, proposes interviews, posts and closes vacancies, and invites colleagues.' }),
@@ -478,7 +490,74 @@ function account() {
           ? 'Contact details and CVs are personal data: use them only for this recruitment, and don’t share them outside your hiring team.'
           : `Contact details stay with ${data.agency} unless we share a CV with you. Ask us if you’d like to see every applicant.`),
         h('p', { class: 'fine' }, 'Questions: ', h('a', { href: `mailto:${data.contactEmail}`, text: data.contactEmail })))),
+    planCard(),
     passwordCard(data.password, data.me.email, '/client/password', (r) => take(r, 'Saved.')))
+}
+
+const FEATURE_NAMES = {
+  postJobs: 'Post vacancies', pipeline: 'Pipeline board', notes: 'Notes and ratings', interviews: 'Propose interview times', messages: 'Message candidates',
+  cvDownload: 'Download CVs', fullAccess: 'See every applicant', reports: 'Hiring reports', export: 'Export to a spreadsheet', team: 'Invite colleagues',
+}
+function planCard() {
+  const p = data.plan
+  return h('section', { class: 'card' }, h('div', { class: 'card-h' }, h('h2', { text: 'Your plan' }), h('span', { class: `pill ${p.expired ? 'bad' : 'ok'}`, text: p.expired ? `${p.name}: ended` : p.name })),
+    h('p', { class: 'fine', text: p.expired ? `Ended ${when(p.until)}. You have ${p.free} until it’s renewed.` : p.until ? `Paid until ${when(p.until)}.` : `Up to ${p.seats} ${p.seats === 1 ? 'person' : 'people'}.` }),
+    h('ul', { class: 'plan-list' }, ...Object.entries(FEATURE_NAMES).map(([k, l]) => h('li', { class: p.features[k] ? 'on' : 'off' }, svg(p.features[k] ? ICON.check : ICON.lock, 15), l))),
+    h('p', { class: 'fine' }, 'To change your plan, write to ', h('a', { href: `mailto:${data.contactEmail}?subject=${encodeURIComponent(`${data.company.name}: our hiring plan`)}`, text: data.contactEmail }), '.'))
+}
+
+function messageBox(c) {
+  const text = h('textarea', { rows: 4, maxlength: 5000, placeholder: `Write to ${c.name.split(/\s+/)[0]}…`, 'aria-label': 'Message' })
+  const send = h('button', { class: 'btn primary small', type: 'submit', text: 'Send email' })
+  const form = h('form', { class: 'note-form' }, text, h('div', { class: 'nf-foot' }, h('span', { class: 'fine', text: `Sent from ${data.agency}’s address, signed with your name. Replies come to our team, who pass them on.` }), send))
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault()
+    const r = await busy(send, () => api(`/client/candidate/${c.ref}/message`, { method: 'POST', body: { body: text.value } }))
+    if (r) { text.value = ''; flash(`Your message to ${c.name} is on its way.`) }
+  })
+  return form
+}
+
+// ---------------- reports and export ----------------
+
+function reports() {
+  if (!can('reports')) return h('div', { class: 'stack-lg' }, pageHead('Reports', ''), locked('Hiring reports'))
+  const c = data.candidates
+  const days = (a, b) => Math.max(0, Math.round((Date.parse(b) - Date.parse(a)) / 864e5))
+  const hired = c.filter((x) => x.stage === 'hired' && x.stageAt)
+  const avgHire = hired.length ? Math.round(hired.reduce((n, x) => n + days(x.applied, x.stageAt), 0) / hired.length) : null
+  const interviewed = c.filter((x) => ['interview', 'offer', 'hired'].includes(x.stage)).length
+  const offers = c.filter((x) => ['offer', 'hired'].includes(x.stage)).length
+  // Applications a week, last 8 weeks.
+  const weeks = [...Array(8)].map((_, i) => { const end = Date.now() - i * 7 * 864e5; return { end, n: c.filter((x) => { const t = Date.parse(x.applied); return t <= end && t > end - 7 * 864e5 }).length } }).reverse()
+  const max = Math.max(1, ...weeks.map((w) => w.n))
+  const rows = data.jobs.filter((j) => j.status !== 'pending' && j.status !== 'draft')
+  return h('div', { class: 'stack-lg' },
+    pageHead('Reports', 'How hiring is going across your vacancies.', can('export') && c.length ? h('button', { class: 'btn quiet', type: 'button', onclick: exportCsv }, svg(ICON.download, 16), 'Export candidates') : null),
+    h('div', { class: 'kpis' },
+      kpi(data.jobs.reduce((n, j) => n + j.applications, 0), 'Applications', { icon: 'file' }),
+      kpi(interviewed, 'Reached interview', { icon: 'calendar' }),
+      kpi(offers, 'Offers made', { icon: 'spark' }),
+      kpi(avgHire === null ? '–' : `${avgHire} d`, 'Average time to hire', { icon: 'clock', note: hired.length ? `from ${hired.length} hire${hired.length === 1 ? '' : 's'}` : 'no hires yet' })),
+    h('section', { class: 'card' }, h('h2', { text: 'Candidates a week' }), h('p', { class: 'fine', text: data.company.access === 'full' ? 'Applications received, last 8 weeks.' : 'Candidates shortlisted for you, by application date, last 8 weeks.' }),
+      h('div', { class: 'bars', role: 'img', 'aria-label': weeks.map((w) => `${day(new Date(w.end).toISOString())}: ${w.n}`).join(', ') },
+        ...weeks.map((w) => h('div', { class: 'bar' }, h('span', { class: 'v', text: String(w.n) }), h('span', { class: 'b', style: `height:${Math.max(3, (w.n / max) * 100)}%` }), h('small', { text: new Date(w.end).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) }))))),
+    h('section', { class: 'card flush' }, h('div', { class: 'card-h pad-h' }, h('h2', { text: 'By vacancy' })), h('div', { class: 'table-wrap' }, h('table', { class: 'tbl' },
+      h('thead', {}, h('tr', {}, h('th', { text: 'Vacancy' }), h('th', { text: 'Applied' }), ...data.stages.filter((s) => s.key !== 'new').map((s) => h('th', { text: s.label })))),
+      h('tbody', {}, ...rows.map((j) => h('tr', { onclick: () => { view.job = String(j.id); go('candidates') } },
+        h('td', {}, h('b', { text: j.title }), h('small', { class: 'fine', text: ` ${j.statusLabel}` })), h('td', { 'data-l': 'Applied', text: String(j.applications) }),
+        ...data.stages.filter((s) => s.key !== 'new').map((s) => h('td', { 'data-l': s.label, text: String(j.byStage[s.key] || 0) })))))))))
+}
+
+function exportCsv() {
+  const cols = [['Reference', 'ref'], ['Name', 'name'], ['Vacancy', 'job'], ['Stage', (c) => stageLabel(c.stage)], ['Rating', 'rating'], ['Applied', (c) => (c.applied || '').slice(0, 10)],
+    ['Location', 'location'], ['Experience', 'experience'], ['Education', 'education'], ['Skills', 'skills'], ['Email', 'email'], ['Phone', 'phone'],
+    ['Interview', (c) => (c.interview ? `${c.interview.date} ${c.interview.time}${c.interview.booked ? '' : ' (offered)'}` : '')]]
+  const cell = (v) => { const t = String(v ?? ''); return /[",\n]/.test(t) || /^[=+\-@]/.test(t) ? `"${t.replace(/^([=+\-@])/, "'$1").replace(/"/g, '""')}"` : t }
+  const list = data.candidates.filter((c) => !view.job || String(c.jobId) === view.job)
+  const csv = [cols.map((x) => x[0]).join(','), ...list.map((c) => cols.map(([, k]) => cell(typeof k === 'function' ? k(c) : c[k])).join(','))].join('\r\n')
+  const a = h('a', { href: URL.createObjectURL(new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8' })), download: `${data.company.name} candidates ${new Date().toISOString().slice(0, 10)}.csv` })
+  document.body.append(a); a.click(); a.remove()
 }
 
 // ---------------- new employers: sign-up steps ----------------

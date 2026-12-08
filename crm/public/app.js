@@ -583,7 +583,7 @@ function parseHash() {
   if (settingsGroup) return { page: 'settings', group: settingsGroup[1] }
   if (path === 'settings') return { page: 'settings', group: null }
   if (path === 'tasks') return { page: 'tasks', kind: params.get('kind') || '' }
-  if (['users', 'roles', 'account', 'roadmap', 'jobs', 'analytics', 'website', 'media', 'publishing', 'contacts', 'companies', 'activity', 'talent', 'setup', 'demo'].includes(path)) return { page: path }
+  if (['users', 'roles', 'account', 'roadmap', 'jobs', 'analytics', 'website', 'media', 'publishing', 'contacts', 'companies', 'activity', 'talent', 'setup', 'demo', 'plans'].includes(path)) return { page: path }
   const doc = path.match(/^website\/([\w.]+)$/)
   if (doc) return { page: 'doc', key: doc[1] }
   const person = path.match(/^contacts\/(\d+)$/)
@@ -634,6 +634,7 @@ async function route() {
   if (r.page === 'contact') { await renderContact(r.id); return }
   if (r.page === 'companies') { await renderCompanies(); return }
   if (r.page === 'demo') { await renderDemo(); return }
+  if (r.page === 'plans') { await renderPlans(); return }
   if (r.page === 'company') { await renderCompany(r.id); return }
   if (r.page === 'activity') { await renderActivity({ security: !!r.security }); return }
   if (r.page === 'reports') { await renderReports(); return }
@@ -679,7 +680,7 @@ const inboxHash = (form = state.form) => (form === 'enquiry' ? '#/contact' : for
 // ---------- frame: side menu, top bar, phone tabs ----------
 const PAGE_TITLES = { overview: 'Overview', users: 'Users', user: 'Users', roles: 'Roles and access', account: 'My account', settings: 'Settings', roadmap: 'Coming next', jobs: 'Vacancies', job: 'Vacancies', analytics: 'Analytics', tasks: 'Tasks', talent: 'Candidates', setup: 'Setup guide',
   recruit: 'Recruitment overview', screening: 'Screening and shortlisting', interviews: 'Interviews and assessments', offers: 'Offers and selection', pool: 'Talent pool', candidate: 'Candidates', 'recruit-reports': 'Recruitment analytics', reports: 'Reports and exports',
-  website: 'Website', doc: 'Website', media: 'Images', publishing: 'Publishing', contacts: 'Contacts', contact: 'Contacts', companies: 'Companies', company: 'Companies', demo: 'Demo accounts and portal access', activity: 'Activity log' }
+  website: 'Website', doc: 'Website', media: 'Images', publishing: 'Publishing', contacts: 'Contacts', contact: 'Contacts', companies: 'Companies', company: 'Companies', demo: 'Demo accounts and portal access', plans: 'Employer plans', activity: 'Activity log' }
 const NAV_PARENT = { user: 'users', job: 'jobs', doc: 'website', contact: 'contacts', company: 'companies', candidate: 'talent' }
 
 function closeMenus() { document.querySelectorAll('.menu-pop').forEach((m) => { m.hidden = true }); document.querySelectorAll('[aria-expanded="true"].menu-btn').forEach((b) => b.setAttribute('aria-expanded', 'false')) }
@@ -4287,6 +4288,42 @@ async function renderCompanies() {
 }
 
 /** Settings → Demo accounts (admins only): switch the two test sign-ins on and off. */
+/** Admin → Employer plans: names, prices, places and tools of each subscription. */
+async function renderPlans() {
+  const box = document.getElementById('content')
+  if (state.user?.role !== 'admin') { fill(box, emptyCard('Only admins can change employer plans.')); return }
+  let d
+  try { d = await call('/api/clients/plans') } catch (e) { if (e.message !== 'signed out') fill(box, emptyCard(e.message)); return }
+  if (state.page !== 'plans') return
+  const plans = d.plans.map((p) => ({ ...p, features: { ...p.features } }))
+  const feats = Object.entries(d.featureNames)
+  const count = (k) => d.counts.find((c) => c.plan === k)?.n ?? 0
+  const draw = () => {
+    const table = h('table', { class: 'utable plans-table' },
+      h('thead', {}, h('tr', {}, h('th', { text: '' }), ...plans.map((p, i) => h('th', { class: 'c' },
+        h('input', { type: 'text', value: p.name, maxlength: 40, 'aria-label': 'Plan name', oninput: (e) => { p.name = e.target.value } }),
+        h('span', { class: 'fine', text: i === 0 ? 'Free fallback' : `${count(p.key)} compan${count(p.key) === 1 ? 'y' : 'ies'}` }),
+        i > 0 && !count(p.key) ? h('button', { class: 'link-btn danger', type: 'button', text: 'Remove', onclick: () => { plans.splice(i, 1); draw() } }) : null)))),
+      h('tbody', {},
+        h('tr', {}, h('td', { text: 'Price (shown to staff)' }), ...plans.map((p) => h('td', { class: 'c' }, h('input', { type: 'text', value: p.price, maxlength: 60, placeholder: 'e.g. KES 15,000 / month', oninput: (e) => { p.price = e.target.value } })))),
+        h('tr', {}, h('td', { text: 'People (places)' }), ...plans.map((p) => h('td', { class: 'c' }, h('input', { type: 'number', min: 1, max: 999, value: p.seats, oninput: (e) => { p.seats = Number(e.target.value) || 1 } })))),
+        ...feats.map(([k, label]) => h('tr', {}, h('td', { text: label }), ...plans.map((p) => h('td', { class: 'c' },
+          h('input', { type: 'checkbox', checked: !!p.features[k], 'aria-label': `${p.name}: ${label}`, onchange: (e) => { p.features[k] = e.target.checked } })))))))
+    const save = h('button', { class: 'btn btn-primary', type: 'button', text: 'Save plans' })
+    save.addEventListener('click', async () => {
+      save.disabled = true
+      try { await call('/api/clients/plans', { method: 'PUT', body: JSON.stringify({ plans }) }); toast('Plans saved'); renderPlans() } catch (x) { toast(x.message, true); save.disabled = false }
+    })
+    fill(box, h('div', { class: 'page' },
+      h('a', { class: 'back-link', href: '#/settings' }, icon('back'), 'Settings'),
+      pageHead('Employer plans', 'What each employer subscription includes in the client portal. Choose a company’s plan, and when it’s paid until, on the company page (Companies → company → Client portal). When the paid period ends, the company falls back to the first plan.'),
+      h('section', { class: 'panel' }, h('div', { class: 'table-wrap flat' }, table),
+        h('div', { class: 'pad chips-row' }, save, h('button', { class: 'btn btn-quiet', type: 'button', text: 'Add a plan', onclick: () => { plans.push({ key: '', name: `Plan ${plans.length + 1}`, price: '', seats: 5, features: { ...plans[plans.length - 1].features } }); draw() } })),
+        h('p', { class: 'fine pad', text: 'Staff can still switch single tools on or off for one company. “See every applicant” also needs the team to choose it on the company page.' }))))
+  }
+  draw()
+}
+
 async function renderDemo(shown = null) {
   const box = document.getElementById('content')
   if (state.user?.role !== 'admin') { fill(box, emptyCard('Only admins can manage the demo accounts.')); return }
@@ -5641,6 +5678,7 @@ async function renderSettingsHome() {
     h('div', { class: 'set-grid' },
       can('users.manage') ? h('a', { class: 'set-card', href: '#/users' }, h('span', { class: 'set-ic' }, icon('users')), h('span', {}, h('b', { text: 'Users' }), h('span', { class: 'fine', text: 'Invite people and change their access.' })), h('span', { class: 'go', text: '›' })) : null,
       can('roles.manage') ? h('a', { class: 'set-card', href: '#/roles' }, h('span', { class: 'set-ic' }, icon('shield')), h('span', {}, h('b', { text: 'Roles and access' }), h('span', { class: 'fine', text: 'What each role can see and do.' })), h('span', { class: 'go', text: '›' })) : null,
+      state.user?.role === 'admin' ? h('a', { class: 'set-card', href: '#/plans' }, h('span', { class: 'set-ic' }, icon('shield')), h('span', {}, h('b', { text: 'Employer plans' }), h('span', { class: 'fine', text: 'Which employer portal tools each subscription includes, and how many people.' })), h('span', { class: 'go', text: '›' })) : null,
       state.user?.role === 'admin' ? h('a', { class: 'set-card', href: '#/demo' }, h('span', { class: 'set-ic' }, icon('shield')), h('span', {}, h('b', { text: 'Demo accounts and portal access' }), h('span', { class: 'fine', text: 'Test sign-ins that can’t change anything, and job seeker + employer on one sign-in.' })), h('span', { class: 'go', text: '›' })) : null,
       h('a', { class: 'set-card', href: '#/account' }, h('span', { class: 'set-ic' }, icon('users')), h('span', {}, h('b', { text: 'My account' }), h('span', { class: 'fine', text: 'Your profile, password and preferences.' })), h('span', { class: 'go', text: '›' }))),
   ))
@@ -9042,6 +9080,7 @@ function clientPortalPanel(companyId, company) {
         h('a', { class: 'btn btn-quiet btn-small', href: d.portal, target: '_blank', rel: 'noopener' }, 'Open the portal', h('span', { 'aria-hidden': 'true', text: ' ↗' }))),
       h('div', { class: 'pad cp-body' },
         h('p', { class: 'fine cp-intro', text: `People at ${company.name} sign in to follow their vacancies, move candidates through their own pipeline, rate them, propose interview times and post new vacancies (which wait for your review before they go live).` }),
+        planSection(companyId, company, d, draw),
         h('div', { class: 'cp-sect' },
           h('h4', { text: 'What they see of the applicants' }),
           h('div', { class: 'cp-access' }, ...[
@@ -9067,6 +9106,40 @@ function clientPortalPanel(companyId, company) {
   }
   draw()
   return box
+}
+
+/** Company page → Client portal: the subscription. Admins change it; others see it. */
+function planSection(companyId, company, d, redraw) {
+  const p = d.plan
+  const eff = p.effective
+  const head = h('h4', {}, 'Plan ', h('span', { class: `tag ${eff.expired ? '' : 'tag-ok'}`, text: eff.expired ? `${eff.name} ended · ${d.plans[0]?.name} for now` : eff.name }))
+  const tools = h('ul', { class: 'cp-tools' }, ...Object.entries(d.featureNames).map(([k, l]) => h('li', { class: eff.features[k] ? 'on' : 'off', text: `${eff.features[k] ? '✓' : '–'} ${l}` })))
+  const summary = h('p', { class: 'fine', text: `${p.until ? `${eff.expired ? 'Ended' : 'Paid until'} ${p.until}. ` : 'No end date. '}Up to ${eff.seats} ${eff.seats === 1 ? 'person' : 'people'}.${p.note ? ` Note: ${p.note}` : ''}` })
+  if (!d.canPlan) return h('div', { class: 'cp-sect' }, head, summary, tools)
+  const plan = h('select', {}, ...d.plans.map((x) => h('option', { value: x.key, selected: x.key === p.key, text: `${x.name}${x.price ? ` (${x.price})` : ''}` })))
+  const until = h('input', { type: 'date', value: p.until || '' })
+  const seats = h('input', { type: 'number', min: 1, max: 999, value: p.seats || '', placeholder: 'Plan default' })
+  const note = h('input', { type: 'text', maxlength: 500, value: p.note || '', placeholder: 'e.g. invoice INV-104, paid by M-Pesa' })
+  const over = { ...p.features }
+  const switches = h('div', { class: 'cp-switches' }, ...Object.entries(d.featureNames).map(([k, l]) => {
+    const sel = h('select', { 'aria-label': l, onchange: (e) => { if (e.target.value === '') delete over[k]; else over[k] = e.target.value === 'on' } },
+      h('option', { value: '', text: 'As the plan', selected: over[k] === undefined }), h('option', { value: 'on', text: 'On', selected: over[k] === true }), h('option', { value: 'off', text: 'Off', selected: over[k] === false }))
+    return h('label', { class: 'cp-switch' }, h('span', { text: l }), sel)
+  }))
+  const save = h('button', { class: 'btn btn-primary btn-small', type: 'button', text: 'Save plan' })
+  save.addEventListener('click', async () => {
+    save.disabled = true
+    try {
+      await call(`/api/clients/company/${companyId}`, { method: 'PATCH', body: JSON.stringify({ plan: plan.value, until: until.value, seats: seats.value, note: note.value, features: over }) })
+      toast(`${company.name}: plan saved`); redraw()
+    } catch (x) { toast(x.message, true); save.disabled = false }
+  })
+  const field = (lbl, input) => h('label', { class: 'cp-field' }, h('span', { text: lbl }), input)
+  return h('div', { class: 'cp-sect' }, head, summary, tools,
+    h('details', { class: 'cp-plan' }, h('summary', { text: 'Change the plan' }),
+      h('div', { class: 'cp-plan-grid' }, field('Plan', plan), field('Paid until', until), field('People', seats), field('Payment note', note)),
+      h('p', { class: 'fine', text: 'Single tools for this company only (they override the plan while it’s paid):' }), switches,
+      h('div', { class: 'chips-row' }, save, h('a', { class: 'link-btn', href: '#/plans', text: 'Edit the plans' }))))
 }
 
 /** Application: share it with the vacancy's client, with or without the CV, and see their feedback. */

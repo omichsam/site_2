@@ -459,6 +459,28 @@ To try either one locally, put the same four names in `.dev.vars` and add `http:
 - **Not built yet:** applicants can't message the recruiter from the account; email replies still go to the Inbox. The client portal has no interview scheduling.
 - **Website copy:** the home page section's text comes from `home.portals` in `src/content/copy.ts`. Those fields may not show in the Website (CMS) editor until they are added there.
 
+### The employer portal (/client)
+
+Approved employers get a recruiting workspace (`src/employer.ts`, `public/client.js`):
+dashboard, vacancies (posted ones wait as *Waiting for approval* in Recruitment → Vacancies,
+where the team approves and publishes them as usual), a candidate pipeline board with its
+own stages (separate from the team's stages; shown on the application as "In their
+pipeline"), notes and star ratings, proposing interview times (the candidate books one from
+their applicant account), messaging candidates (sent from the agency's address), reports,
+CSV export and team members (managers change things, viewers only look).
+
+**What they see** (company page → Client portal): only the candidates the team shares
+(default), or every applicant with contact details and CVs.
+
+**Plans** (Settings → Employer plans, admins only): each plan lists its tools and how many
+people it includes. On the company page an admin chooses the plan, the date it's paid until
+and, if needed, switches single tools on or off for that company. When the paid-until date
+passes, the company falls back to the first plan (the free one) until it is renewed.
+Payment is recorded by hand (payment note); there is no online payment yet.
+
+The job seeker account (`public/account.js`) has a dashboard, job search with saved jobs,
+applications with a progress line, profile and CV, job alerts and privacy.
+
 ## Contacts, companies and activity
 
 - **Contacts:** one per email address, with every submission and one timeline of emails, notes and updates. Add a job title, tags and notes, and file the person under a company.

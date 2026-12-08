@@ -2733,3 +2733,18 @@ img.logo-mark { display: block; width: auto; height: 32px; border-radius: 0; bac
 .client-portal .cp-choice.on { border-color: var(--accent, #0b5cff); background: color-mix(in srgb, var(--accent, #0b5cff) 6%, transparent); }
 .client-portal .cp-choice input { margin-top: 3px; }
 .client-portal .cp-choice > span { display: grid; gap: 2px; }
+
+/* Client portal: plan */
+.client-portal .cp-tools { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 2px 12px; font-size: 13px; }
+.client-portal .cp-tools .on { color: var(--ink, #1c1830); }
+.client-portal .cp-tools .off { color: #a49dba; }
+.client-portal .cp-plan summary { cursor: pointer; font-weight: 600; margin: 4px 0; }
+.client-portal .cp-plan-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin: 8px 0; }
+.client-portal .cp-switches { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 6px 12px; margin: 6px 0 10px; }
+.client-portal .cp-switch { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; }
+.client-portal .cp-switch select { width: auto; font-size: 12.5px; padding: 3px 6px; }
+.plans-table th input[type="text"] { font-weight: 700; text-align: center; width: 100%; min-width: 110px; }
+.plans-table td input[type="text"], .plans-table td input[type="number"] { width: 100%; min-width: 110px; }
+.plans-table th .fine { display: block; font-weight: 400; margin-top: 4px; }
+.plans-table td.c, .plans-table th.c { text-align: center; }
+.client-portal .cp-plan-grid label:last-child { grid-column: 1 / -1; }

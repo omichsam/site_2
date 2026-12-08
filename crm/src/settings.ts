@@ -80,6 +80,8 @@ export interface Settings {
   setup: SetupState
   /** Applicant and client portals: whether one email can hold both a job seeker and an employer profile (admins switch it in Settings → Demo accounts). */
   portalAccess: { dualProfiles: boolean }
+  /** What each employer subscription includes (Admin → Employer plans). The first plan is the free one companies fall back to. */
+  employerPlans: EmployerPlan[]
 }
 
 // ---------- recruitment ----------
@@ -331,6 +333,24 @@ export const USER_DEFAULTS: UserDefaults = { defaultRole: 'staff', inviteNote: '
 export const API_DEFAULTS: ApiSettings = { enabled: true, perMinute: 60, maxKeyDays: 365, webhookFailures: 20 }
 const MERGED = ['security', 'general', 'intake', 'userDefaults', 'api', 'recruitment', 'setup', 'inbox', 'portalAccess']
 
+/** The employer portal tools a plan can include. */
+export const PLAN_FEATURES = {
+  postJobs: 'Post vacancies',
+  pipeline: 'Pipeline board (move candidates between stages)',
+  notes: 'Notes and star ratings',
+  interviews: 'Propose interview times',
+  messages: 'Message candidates',
+  cvDownload: 'Download CVs',
+  fullAccess: 'See every applicant (when the team allows it)',
+  reports: 'Hiring reports',
+  export: 'Export candidates to a spreadsheet',
+  team: 'Invite colleagues',
+} as const
+export type PlanFeature = keyof typeof PLAN_FEATURES
+export interface EmployerPlan { key: string; name: string; price: string; seats: number; features: Record<PlanFeature, boolean> }
+const plan = (key: string, name: string, price: string, seats: number, on: PlanFeature[]): EmployerPlan =>
+  ({ key, name, price, seats, features: Object.fromEntries(Object.keys(PLAN_FEATURES).map((k) => [k, on.includes(k as PlanFeature)])) as Record<PlanFeature, boolean> })
+
 /** Sign-in and account rules (Settings → Security). */
 export interface Security {
   /** How long a sign-in lasts, in hours. */
@@ -400,6 +420,11 @@ export function defaults(env: Env): Settings {
     recruitment: structuredClone(RECRUITMENT_DEFAULTS),
     setup: { dismissed: false, done: [] },
     portalAccess: { dualProfiles: false },
+    employerPlans: [
+      plan('starter', 'Starter', 'Free', 1, ['postJobs', 'notes']),
+      plan('professional', 'Professional', '', 5, ['postJobs', 'pipeline', 'notes', 'interviews', 'cvDownload', 'reports', 'export', 'team']),
+      plan('enterprise', 'Enterprise', '', 25, Object.keys(PLAN_FEATURES) as PlanFeature[]),
+    ],
     templates: {
       enquiry: [
         { name: 'Suggest a call', body: 'Dear {first_name},\n\nThank you for contacting {company}. I would be glad to discuss this with you. Are you available for a short call this week? Please let me know a day and time that suits you.\n\nKind regards,\n{my_name}' },
