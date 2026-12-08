@@ -8,7 +8,7 @@ import EnquiryForm from '../components/EnquiryForm'
 import { ArrowRightIcon, CheckIcon, PinIcon, TeamIcon } from '../components/icons'
 import { CONTACT, employmentTypes } from '../content/company'
 import { jobs as builtInJobs } from '../content/jobs'
-import { CRM_API, useLiveCareers, type LiveJob } from '../lib/portal'
+import { CRM_API, externalApply, useLiveCareers, type LiveJob } from '../lib/portal'
 import { longDate } from '../lib/format'
 import Photo from '../components/Photo'
 import JumpTabs from '../components/JumpTabs'
@@ -47,13 +47,17 @@ export default function CareersPage() {
   const jobs: LiveJob[] = live ?? builtInJobs
   const [jobSlug, setJobSlug] = useState('')
   const apply = (slug: string) => {
+    // Employers who take applications themselves: their page, or an email.
+    const job = live?.find((j) => j.slug === slug)
+    const away = job ? externalApply(job) : null
+    if (away) { if (job?.apply?.method === 'link') window.open(away, '_blank', 'noopener'); else window.location.href = away; return }
     setJobSlug(slug)
     document.getElementById('submit-cv')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
   }
   // A link to one vacancy (/careers?job=<slug>, from job boards and shared links) opens its application form.
   useEffect(() => {
     const wanted = new URLSearchParams(window.location.search).get('job')
-    if (wanted && live?.some((j) => j.slug === wanted)) apply(wanted)
+    if (wanted && live?.some((j) => j.slug === wanted && !externalApply(j))) apply(wanted)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [live])
   return (

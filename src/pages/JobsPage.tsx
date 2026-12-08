@@ -7,7 +7,7 @@ import PageHero from '../components/PageHero'
 import { ArrowRightIcon, CheckIcon, PinIcon, TeamIcon } from '../components/icons'
 import { CONTACT } from '../content/company'
 import { jobs as builtInJobs } from '../content/jobs'
-import { CRM_API, useLiveCareers, type LiveJob } from '../lib/portal'
+import { CRM_API, externalApply, useLiveCareers, type LiveJob } from '../lib/portal'
 import { longDate } from '../lib/format'
 import { copy } from '../content/copy'
 
@@ -15,9 +15,9 @@ const c = copy.jobs
 
 /** Where Apply goes: the job's application in the applicant portal, or an email without the portal. */
 export const applyHref = (job: LiveJob) =>
-  CRM_API
+  externalApply(job) ?? (CRM_API
     ? `${CRM_API}/account#apply=${encodeURIComponent(job.slug)}`
-    : `mailto:${CONTACT.email}?subject=${encodeURIComponent(`Application: ${job.title}`)}&body=${encodeURIComponent('Please attach your CV (PDF or DOCX) before sending.')}`
+    : `mailto:${CONTACT.email}?subject=${encodeURIComponent(`Application: ${job.title}`)}&body=${encodeURIComponent('Please attach your CV (PDF or DOCX) before sending.')}`)
 
 // Jobs: every open vacancy, with search and a field filter. Opening one shows
 // its full details on this page (/jobs?role=<slug>), so roles published in the
@@ -216,8 +216,8 @@ function JobView({ job }: { job: LiveJob }) {
 
           <aside className={styles.jobViewSide}>
             <div className={styles.jobApplyCard}>
-              <a href={applyHref(job)} className={`${styles.btn} ${styles.btnPrimary}`} rel="noopener">{c.apply} <ArrowRightIcon /></a>
-              <p className={styles.jobApplyNote}>{CRM_API ? c.applyNote : 'Your email app opens. Attach your CV before sending.'}</p>
+              <a href={applyHref(job)} className={`${styles.btn} ${styles.btnPrimary}`} rel="noopener" target={job.apply?.method === 'link' ? '_blank' : undefined}>{c.apply} <ArrowRightIcon /></a>
+              <p className={styles.jobApplyNote}>{job.apply?.method === 'link' ? 'You apply on the employer’s own website.' : job.apply?.method === 'email' || !CRM_API ? 'Your email app opens. Attach your CV before sending.' : c.applyNote}</p>
               <dl className={styles.jobFactsList}>
                 {facts.filter(([, v]) => v).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}
               </dl>
@@ -232,7 +232,7 @@ function JobView({ job }: { job: LiveJob }) {
       </div>
       {/* Phones: Apply stays in reach at the bottom of the screen. */}
       <div className={styles.jobApplyBar}>
-        <a href={applyHref(job)} className={`${styles.btn} ${styles.btnPrimary}`} rel="noopener">{c.apply} <ArrowRightIcon /></a>
+        <a href={applyHref(job)} className={`${styles.btn} ${styles.btnPrimary}`} rel="noopener" target={job.apply?.method === 'link' ? '_blank' : undefined}>{c.apply} <ArrowRightIcon /></a>
       </div>
     </section>
   )

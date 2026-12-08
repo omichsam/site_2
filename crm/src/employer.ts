@@ -148,7 +148,7 @@ function filterOf(url: URL): CandFilter {
 async function dashboard(c: Ctx) {
   const { env, s, a, company } = c
   const jobs = (await env.DB.prepare(`SELECT id, ref, slug, title, field, department, location, work_mode, employment_type, salary, openings, summary, description, responsibilities, qualifications, skills, benefits,
-      education, experience, competencies, certifications, reporting_line,
+      education, experience, competencies, certifications, reporting_line, apply_method, apply_url, apply_email, apply_cv, apply_forward, apply_hook,
       status, published_at, closing_date, created_at, created_by FROM jobs WHERE client_company_id = ? ORDER BY CASE status WHEN 'open' THEN 0 WHEN 'pending' THEN 1 WHEN 'draft' THEN 2 WHEN 'paused' THEN 3 ELSE 4 END, created_at DESC LIMIT 200`)
     .bind(company.id).all<Record<string, string | number | null>>()).results
   const totals = (await env.DB.prepare(`SELECT e.job_id, COUNT(*) AS n FROM enquiries e JOIN jobs j ON j.id = e.job_id WHERE j.client_company_id = ? AND e.form = 'cv' AND e.withdrawn_at IS NULL
@@ -202,6 +202,7 @@ async function dashboard(c: Ctx) {
       id: j.id, ref: j.ref, slug: j.slug, title: j.title, field: j.field, location: j.location, workMode: j.work_mode, type: j.employment_type, salary: j.salary, openings: j.openings,
       summary: j.summary, description: j.description, responsibilities: j.responsibilities, qualifications: j.qualifications, skills: j.skills, benefits: j.benefits,
       department: j.department, education: j.education, experience: j.experience, competencies: j.competencies, certifications: j.certifications, reportingLine: j.reporting_line,
+      applyMethod: j.apply_method || 'portal', applyUrl: j.apply_url, applyEmail: j.apply_email, applyCv: j.apply_cv || 'upload', applyForward: j.apply_forward, applyHook: j.apply_hook,
       status: j.status, statusLabel: JOB_STATUS[String(j.status)] ?? String(j.status), published: j.published_at, closing: j.closing_date, created: j.created_at,
       byClient: String(j.created_by ?? '').endsWith('(client)'), editable: ['pending', 'draft'].includes(String(j.status)) && String(j.created_by ?? '').endsWith('(client)'),
       applications: totals.find((t) => t.job_id === j.id)?.n ?? 0,
@@ -252,11 +253,14 @@ const teamNames = async (env: Env, e: EnquiryRow) => {
  * anything else (the recruiter, the approver, screening and the like stay with our team).
  */
 export const CLIENT_JOB_KEYS = ['title', 'field', 'department', 'location', 'workMode', 'employmentType', 'salary', 'openings', 'closingDate', 'reportingLine',
-  'summary', 'description', 'responsibilities', 'qualifications', 'education', 'experience', 'skills', 'competencies', 'certifications', 'benefits'] as const
+  'summary', 'description', 'responsibilities', 'qualifications', 'education', 'experience', 'skills', 'competencies', 'certifications', 'benefits',
+  'applyMethod', 'applyUrl', 'applyEmail', 'applyCv', 'applyForward', 'applyHook'] as const
 const LIST_KEYS = ['responsibilities', 'qualifications', 'education', 'skills', 'competencies', 'certifications', 'benefits']
-const SNAKE: Record<string, string> = { workMode: 'work_mode', employmentType: 'employment_type', closingDate: 'closing_date', reportingLine: 'reporting_line' }
+const SNAKE: Record<string, string> = { workMode: 'work_mode', employmentType: 'employment_type', closingDate: 'closing_date', reportingLine: 'reporting_line',
+  applyMethod: 'apply_method', applyUrl: 'apply_url', applyEmail: 'apply_email', applyCv: 'apply_cv', applyForward: 'apply_forward', applyHook: 'apply_hook' }
 const COLS = ['title', 'field', 'department', 'location', 'work_mode', 'employment_type', 'salary', 'openings', 'closing_date', 'reporting_line',
-  'summary', 'description', 'responsibilities', 'qualifications', 'education', 'experience', 'skills', 'competencies', 'certifications', 'benefits'] as const
+  'summary', 'description', 'responsibilities', 'qualifications', 'education', 'experience', 'skills', 'competencies', 'certifications', 'benefits',
+  'apply_method', 'apply_url', 'apply_email', 'apply_cv', 'apply_forward', 'apply_hook'] as const
 type JobVals = Record<(typeof COLS)[number], string | number | null>
 
 /** An employer's vacancy, checked; or what's wrong with it. */

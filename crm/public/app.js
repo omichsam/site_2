@@ -1,5 +1,5 @@
 import { calendarLinks, calendarSync, openPlanner, reportSchedule } from './scheduling.js'
-import { fromPrefill, nearest, openDocImport as sharedDocImport, openQuickPost as sharedQuickPost, openSheetImport as sharedSheetImport, postJob as postJobChooser } from './job-posting.js'
+import { applyOptions, fromPrefill, nearest, openDocImport as sharedDocImport, openQuickPost as sharedQuickPost, openSheetImport as sharedSheetImport, postJob as postJobChooser } from './job-posting.js'
 // Avenyra Portal: the website's forms in one place. Plain JavaScript, no build
 // step. Everything shown is set with textContent, so nothing a visitor types
 // can run as code here.
@@ -5055,7 +5055,8 @@ async function renderJobEditor(id) {
     ref: draft.ref, education: draft.education, certifications: draft.certifications, currency: draft.currency, salaryMin: draft.salary_min, salaryMax: draft.salary_max,
     salaryPeriod: draft.salary_period, showSalary: !!draft.show_salary, hiringManager: draft.hiring_manager, recruiter: draft.recruiter, openingDate: draft.opening_date,
     interviewFrom: draft.interview_from, interviewTo: draft.interview_to, requestedBy: draft.requested_by, requestReason: draft.request_reason, budget: draft.budget,
-    approver: draft.approver, screening: draft.screening, requiredDocs: draft.required_docs, clientCompanyId: draft.client_company_id || null })
+    approver: draft.approver, screening: draft.screening, requiredDocs: draft.required_docs, clientCompanyId: draft.client_company_id || null,
+    applyMethod: draft.apply_method || 'portal', applyUrl: draft.apply_url, applyEmail: draft.apply_email, applyCv: draft.apply_cv || 'upload', applyForward: draft.apply_forward, applyHook: draft.apply_hook })
   async function persist(status) {
     if (saving) { again = true; return null }
     if (!draft.title.trim()) { drawSaveState(); return null }
@@ -5414,7 +5415,13 @@ async function renderJobEditor(id) {
               try { const x = await call('/api/portal/job-templates', { method: 'POST', body: JSON.stringify({ kind: 'form', name, data: { questions: draft.questions, formFields: draft.form_fields, formStd: draft.form_std } }) }); toast(x.replaced ? 'Template updated' : 'Saved as a template for future vacancies'); templates.push({ id: Date.now(), kind: 'form', name, data: { questions: JSON.parse(JSON.stringify(draft.questions)), formFields: draft.form_fields } }) } catch (err) { toast(err.message, true) }
             } }, 'Save as template') : null) : null),
         qHost) : null,
+      applyEditor(),
       requiredDocsEditor())
+  }
+  // How people apply: the same panel as the quick post and the employer portal (job-posting.js).
+  function applyEditor() {
+    const col = { applyMethod: 'apply_method', applyUrl: 'apply_url', applyEmail: 'apply_email', applyCv: 'apply_cv', applyForward: 'apply_forward', applyHook: 'apply_hook' }
+    return h('section', { class: 'panel pad stack jp' }, applyOptions({ get: (k) => draft[col[k]] || '', set: (k, v) => { draft[col[k]] = v; touch() }, disabled: !editable }))
   }
   function requiredDocsEditor() {
     const chosen = draft.required_docs || []

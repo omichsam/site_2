@@ -21,7 +21,15 @@ export type LiveJob = Omit<Job, 'closingDate'> & {
   closingDate: string | null; description?: string | null; department?: string | null; workMode?: string | null; salary?: string | null; openings?: number | null
   responsibilities?: string[]; qualifications?: string[]; skills?: string[]; competencies?: string[]; benefits?: string[]
   experience?: string | null; reportingLine?: string | null; form?: ApplyForm
+  /** How people apply: through the portal, on the employer's own page, or by email. */
+  apply?: { method: 'portal'; cv?: 'upload' | 'link' | 'either' } | { method: 'link'; url: string } | { method: 'email'; email: string }
 }
+
+/** Where Apply goes when the employer takes applications themselves (their page or email), else null. */
+export const externalApply = (job: LiveJob): string | null =>
+  job.apply?.method === 'link' ? job.apply.url
+    : job.apply?.method === 'email' ? `mailto:${job.apply.email}?subject=${encodeURIComponent(`Application: ${job.title}`)}&body=${encodeURIComponent('Please attach your CV (PDF or Word) before sending.')}`
+      : null
 
 /**
  * Open jobs published in the portal, and the form for a general CV. Null until

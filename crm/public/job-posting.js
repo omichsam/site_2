@@ -62,12 +62,14 @@ export function openDialog(title, body, wide = false) {
 
 /** Every field a vacancy can carry from an import or a copy (camelCase, as the server reads them). */
 export const JOB_KEYS = ['title', 'ref', 'field', 'department', 'location', 'employmentType', 'workMode', 'reportingLine', 'closingDate', 'salary', 'openings',
-  'summary', 'description', 'responsibilities', 'qualifications', 'education', 'experience', 'skills', 'competencies', 'certifications', 'benefits']
+  'summary', 'description', 'responsibilities', 'qualifications', 'education', 'experience', 'skills', 'competencies', 'certifications', 'benefits',
+  'applyMethod', 'applyUrl', 'applyEmail', 'applyCv', 'applyForward', 'applyHook']
 /** Field names from imports (camelCase) → the staff builder's keys (database names). */
 export const PREFILL_KEYS = { title: 'title', ref: 'ref', field: 'field', department: 'department', location: 'location', employmentType: 'employment_type', workMode: 'work_mode',
   reportingLine: 'reporting_line', closingDate: 'closing_date', salary: 'salary', openings: 'openings', summary: 'summary', description: 'description',
   responsibilities: 'responsibilities', qualifications: 'qualifications', education: 'education', experience: 'experience', skills: 'skills',
-  competencies: 'competencies', certifications: 'certifications', benefits: 'benefits' }
+  competencies: 'competencies', certifications: 'certifications', benefits: 'benefits',
+  applyMethod: 'apply_method', applyUrl: 'apply_url', applyEmail: 'apply_email', applyCv: 'apply_cv', applyForward: 'apply_forward', applyHook: 'apply_hook' }
 export const fromPrefill = (p) => Object.fromEntries(Object.entries(PREFILL_KEYS).filter(([k]) => p[k] != null && p[k] !== '').map(([k, to]) => [to, String(p[k])]))
 /** A value from an import matched to one of the choices (case and wording forgiven). */
 export function nearest(value, list) {
@@ -78,6 +80,57 @@ export function nearest(value, list) {
 const LIST_COLS = ['responsibilities', 'qualifications', 'education', 'skills', 'competencies', 'certifications', 'benefits']
 /** One item per line, without the bullets people paste. */
 const toLines = (v) => String(v || '').split('\n').map((x) => x.replace(/^\s*([•\-*–]|\d+[.)])\s+/, '').trim()).filter(Boolean).join('\n')
+
+// ---------- how people apply ----------
+
+const WAYS = [
+  ['portal', 'Through this portal', 'Applicants fill in the form here; you see, sort and answer them in the portal.'],
+  ['link', 'On our own website or system', 'The Apply button opens your careers page or applicant system.'],
+  ['email', 'By email', 'Applicants email their CV straight to you.'],
+]
+const CV_WAYS = [['upload', 'Upload a file'], ['link', 'A link (LinkedIn, Drive…)'], ['either', 'Either']]
+const isWeb = (v) => /^https?:\/\/[^\s<>"]+\.[^\s<>"]+$/i.test(String(v || '').trim())
+const isMail = (v) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(v || '').trim())
+/** What is wrong with the way people apply, or '' (the server checks the same). get(key) reads camelCase keys. */
+export function applyProblem(get) {
+  const m = get('applyMethod') || 'portal'
+  if (m === 'link' && !isWeb(get('applyUrl'))) return 'Enter the full address of the page where people apply, starting with https://'
+  if (m === 'email' && !isMail(get('applyEmail'))) return 'Enter the email address where applications should go.'
+  if (m === 'portal' && get('applyForward') && !isMail(get('applyForward'))) return 'Check the email address for the copy of each application.'
+  if (m === 'portal' && get('applyHook') && !/^https:\/\//i.test(String(get('applyHook')).trim())) return 'Your system’s address must start with https://'
+  return ''
+}
+/**
+ * "How people apply": through this portal (CV as a file, a link or either; a copy by email; your own
+ * system), on the employer's own page, or by email. The same in both portals. get/set use camelCase keys.
+ */
+export function applyOptions({ get, set, disabled = false }) {
+  const detail = h('div', { class: 'jp-stack-sm' })
+  const ways = h('div', { class: 'jp-ways', role: 'radiogroup', 'aria-label': 'How people apply' })
+  const inp = (k, attrs) => h('input', { value: get(k) || '', disabled, oninput: (e) => set(k, e.target.value.trim()), ...attrs })
+  const draw = () => {
+    const m = get('applyMethod') || 'portal'
+    fill(ways, ...WAYS.map(([k, title, text]) => h('button', { type: 'button', role: 'radio', class: 'jp-way', 'aria-checked': String(m === k), disabled,
+      onclick: () => { set('applyMethod', k); draw() } }, h('span', { class: 'jp-way-dot' }), h('span', { class: 'jp-opt-tx' }, h('b', { text: title }), h('span', { class: 'jp-fine', text })))))
+    if (m === 'link') fill(detail, field('Address of your application page *', inp('applyUrl', { type: 'url', maxlength: 500, placeholder: 'https://careers.yourcompany.com/jobs/123' }),
+      'Applicants leave our site to apply there, so their applications won’t show in this portal.'))
+    else if (m === 'email') fill(detail, field('Email address for applications *', inp('applyEmail', { type: 'email', maxlength: 254, placeholder: 'jobs@yourcompany.com' }),
+      'The Apply button opens the applicant’s email with the job title in the subject; they attach their CV.'))
+    else {
+      const cv = get('applyCv') || 'upload'
+      fill(detail,
+        h('div', { class: 'jp-field' }, h('span', { class: 'jp-lbl', text: 'How applicants share their CV' }),
+          h('div', { class: 'jp-seg', role: 'radiogroup', 'aria-label': 'How applicants share their CV' }, ...CV_WAYS.map(([k, l]) => h('button', { type: 'button', role: 'radio', 'aria-checked': String(cv === k), disabled, text: l,
+            onclick: () => { set('applyCv', k); draw() } })))),
+        h('div', { class: 'jp-grid' },
+          field('Also email each application to', inp('applyForward', { type: 'email', maxlength: 254, placeholder: 'hr@yourcompany.com (optional)' }), 'A copy with the CV attached, as each one arrives.'),
+          field('Also send to your own system', inp('applyHook', { type: 'url', maxlength: 500, placeholder: 'https://… (optional)' }), 'For your developers: each application is sent as JSON (a webhook).')))
+    }
+  }
+  draw()
+  return h('section', { class: 'jp-apply' },
+    h('div', { class: 'jp-between' }, h('b', { text: 'How people apply' }), h('span', { class: 'jp-fine', text: 'Where applications go' })), ways, detail)
+}
 
 // ---------- "Post a job" ----------
 
@@ -98,7 +151,7 @@ export function openQuickPost(cfg, p = {}, o = {}) {
   const r = cfg.lists()
   const d = { title: '', ref: '', field: '', department: '', location: r.locations?.[0] || '', employmentType: r.employmentTypes?.[0] || '', workMode: '', reportingLine: '',
     closingDate: '', openings: '', salary: '', summary: '', description: '', responsibilities: '', qualifications: '', education: '', experience: '', skills: '',
-    competencies: '', certifications: '', benefits: '' }
+    competencies: '', certifications: '', benefits: '', applyMethod: 'portal', applyUrl: '', applyEmail: '', applyCv: 'upload', applyForward: '', applyHook: '' }
   for (const k of JOB_KEYS) if (p[k] != null && p[k] !== '') d[k] = String(p[k])
   d.employmentType = nearest(d.employmentType, r.employmentTypes); d.workMode = d.workMode ? nearest(d.workMode, r.workModes) : ''
   if (d.field) d.field = nearest(d.field, r.fields)
@@ -141,6 +194,7 @@ export function openQuickPost(cfg, p = {}, o = {}) {
     h('div', { class: 'jp-grid' },
       field('Key responsibilities', area('responsibilities', 5, { placeholder: 'One per line' })),
       field('Requirements', area('qualifications', 5, { placeholder: 'One per line: education, experience, licences' }))),
+    applyOptions({ get: (k) => d[k], set: (k, v) => { d[k] = v } }),
     h('details', { class: 'jp-more', open: moreUsed() ? true : null },
       h('summary', {}, h('b', { text: 'More details' }), h('span', { class: 'jp-fine', text: ' career field, reporting line, skills, education, benefits…' })),
       h('div', { class: 'jp-grid' },
@@ -167,7 +221,7 @@ export function openQuickPost(cfg, p = {}, o = {}) {
     err.hidden = true
     const full = kind === 'send' // drafts (and "the full builder") need only a title
     const problem = !d.title.trim() ? 'Enter the job title.' : full && !d.summary.trim() ? 'Add a short summary: it is shown on the job card.'
-      : full && !d.description.trim() ? 'Add the “About the role” text.' : full && d.closingDate && d.closingDate < today(0) ? 'The closing date has already passed.' : ''
+      : full && !d.description.trim() ? 'Add the “About the role” text.' : full && d.closingDate && d.closingDate < today(0) ? 'The closing date has already passed.' : full ? applyProblem((k) => d[k]) : ''
     if (problem) { err.textContent = problem; err.hidden = false; return }
     working = true
     try {

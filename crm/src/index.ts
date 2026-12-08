@@ -24,6 +24,7 @@ import { confirmation, digest, type DigestRow } from './templates'
 import { type Env, clean, clientIp, DONE, fail, FORMS, isEmail, json, list, nowIso, overLimit, randomHex, statusLabel, STATUSES, type Status } from './util'
 import { analyticsRoute, sendScheduledReports } from './analytics'
 import { publicHit } from './site-stats'
+import { deliverApplication } from './apply-delivery'
 import { deleteBlob, fileLimit, openBlob, putBlob, readBlob } from './blobs'
 import { clientsStaffRoute, demoStaffRoute, jobAlerts, portalRoute, prunePortal } from './portals'
 import { applicantRoute, atsRoute, candidateRetention, jobsFeed, readCv } from './ats'
@@ -225,6 +226,9 @@ export async function submitApplication(env: Env, ctx: ExecutionContext, data: F
   const jobSlug = text('job', 80)
   const job = await openJobBySlug(env, jobSlug)
   if (jobSlug && !job) return bad('This vacancy is no longer open. You can still send your CV for future roles.', 410)
+  // Vacancies that take applications elsewhere (How people apply): send people there.
+  if (job?.apply_method === 'link' && job.apply_url) return bad(`Applications for this vacancy are made on the employer’s own page: ${job.apply_url}`, 409)
+  if (job?.apply_method === 'email' && job.apply_email) return bad(`Applications for this vacancy are sent by email to ${job.apply_email}.`, 409)
   const { form, version } = job ? await liveForm(env, s, job) : { form: { fields: s.recruitment.formFields, questions: [] }, version: null }
   const F = form.fields
   const standard = [
@@ -242,7 +246,13 @@ export async function submitApplication(env: Env, ctx: ExecutionContext, data: F
   const file = data.get('cv')
   const hasFile = isFile(file)
   const saved = !hasFile && opts.savedCv ? opts.savedCv : null
-  if (!hasFile && !saved && F.cv === 'required') return bad('Please attach your CV (PDF or Word).')
+  // The CV as a file, a link (LinkedIn, Google Drive…), or either, as the vacancy asks.
+  const cvMode = job?.apply_cv === 'link' || job?.apply_cv === 'either' ? job.apply_cv : 'upload'
+  const cvLink = text('cvLink', 500)
+  if (cvLink && !/^https?:\/\/[^\s<>"]+\.[^\s<>"]+$/i.test(cvLink)) return bad('Enter the link to your CV as a full web address, starting with https://')
+  if (cvMode === 'link' && !cvLink) return bad('Please add a link to your CV, for example your LinkedIn profile or a Google Drive file.')
+  if (cvMode === 'either' && !hasFile && !saved && !cvLink) return bad('Please attach your CV or add a link to it.')
+  if (cvMode === 'upload' && !hasFile && !saved && F.cv === 'required') return bad('Please attach your CV (PDF or Word).')
   let cv: SavedFile | undefined
   if (hasFile) {
     if (file.size > CV_LIMIT) return bad(`The CV file is too large. The limit is ${limitMb} MB.`, 413)
@@ -286,6 +296,7 @@ export async function submitApplication(env: Env, ctx: ExecutionContext, data: F
     ['Salary expectation', keep('salary', text('salary', 80))],
     ['Notice period', keep('notice', text('notice', 80))],
   ] as const).filter(([, v]) => v))
+  if (cvLink) details['CV link'] = cvLink
   if (job) details['Applying for'] = job.title
   Object.assign(details, answers.answers)
   // Answers that differ from the preferred one are flagged for the recruiter (never shown to the candidate).
@@ -307,6 +318,11 @@ export async function submitApplication(env: Env, ctx: ExecutionContext, data: F
       await env.DB.prepare('UPDATE candidates SET pool_consent = 1, consent_at = ?, renewal_sent_at = NULL, keep_until = NULL WHERE contact_id = ?').bind(nowIso(), contactId).run()
     }
     if (cv && s.recruitment.cvReading === 'auto') ctx.waitUntil(readCv(env, s, contactId).then(() => undefined).catch((err) => console.error('read cv', err)))
+  }
+  // A copy to the employer's email or own system, if the vacancy asks for one.
+  if (job && (job.apply_forward || job.apply_hook)) {
+    ctx.waitUntil(deliverApplication(env, s, job, { ref, name, email, phone: keep('phone', text('phone', 40)), message: keep('coverLetter', text('message', 5000, true)), cvLink, details, cv })
+      .catch((err) => console.error('deliver application', err)))
   }
   return { ref, contactId }
 }

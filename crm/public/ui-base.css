@@ -183,3 +183,17 @@ button.switch:disabled { opacity: .5; cursor: not-allowed; }
 }
 .jp .sp-break { flex-wrap: nowrap; }
 .jp .sp-break input { width: 120px; flex: none; }
+
+/* How people apply (job-posting.js applyOptions), both portals */
+.jp-apply { display: grid; gap: 10px; padding: 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--bg); }
+.jp-ways { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.jp-way { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: #fff; text-align: left; cursor: pointer; font: inherit; color: inherit; }
+.jp-way:hover:not(:disabled) { border-color: var(--peri); }
+.jp-way[aria-checked="true"] { border-color: var(--indigo); box-shadow: 0 0 0 1px var(--indigo) inset; }
+.jp-way b { font-size: 13.5px; }
+.jp-way-dot { flex: none; width: 16px; height: 16px; margin-top: 2px; border-radius: 50%; border: 2px solid var(--lineStrong); background: #fff; }
+.jp-way[aria-checked="true"] .jp-way-dot { border-color: var(--indigo); box-shadow: inset 0 0 0 3px #fff; background: var(--indigo); }
+.jp-seg { display: inline-flex; flex-wrap: wrap; gap: 4px; padding: 3px; border-radius: 10px; background: #fff; border: 1px solid var(--line); justify-self: start; }
+.jp-seg button { padding: 6px 12px; border: 0; border-radius: 8px; background: transparent; font: 600 13px/1.3 inherit; color: var(--inkSoft); cursor: pointer; }
+.jp-seg button[aria-checked="true"] { background: var(--indigo); color: #fff; }
+@media (max-width: 640px) { .jp-ways { grid-template-columns: minmax(0, 1fr); } }

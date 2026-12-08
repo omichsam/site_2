@@ -7,7 +7,7 @@ import { can, canSee, denied, inboxScope } from './permissions'
 import { type FormFields, type Question, type ScreenCriterion, type Settings, settings, validCriteria, validFormFields, validQuestions, validScreening } from './settings'
 import { sendRegrets } from './hiring'
 import { siteCors } from './features'
-import { type Env, clean, fail, json, nowIso, overLimit, randomHex } from './util'
+import { type Env, clean, fail, isEmail, json, nowIso, overLimit, randomHex } from './util'
 
 export type JobStatus = 'draft' | 'pending' | 'approved' | 'open' | 'paused' | 'closed'
 export interface JobRow {
@@ -19,6 +19,7 @@ export interface JobRow {
   form_std: number; form_version: number; questions: string | null; form_fields: string | null
   hiring_manager: string | null; recruiter: string | null; opening_date: string | null; closing_date: string | null; interview_from: string | null; interview_to: string | null
   requested_by: string | null; request_reason: string | null; budget: string | null; approver: string | null; approval_note: string | null
+  apply_method: string | null; apply_url: string | null; apply_email: string | null; apply_cv: string | null; apply_forward: string | null; apply_hook: string | null
   status: JobStatus; outcome: string | null; close_note: string | null; closed_at: string | null
   published_at: string | null; submitted_at: string | null; approved_by: string | null; approved_at: string | null; created_by: string | null; created_at: string; updated_at: string
 }
@@ -99,9 +100,17 @@ function publicJob(j: JobRow, form: AppForm) {
     salary: salaryText(j), openings: j.openings, summary: j.summary ?? '', description: j.description, reportingLine: j.reporting_line, experience: j.experience,
     responsibilities: lines(j.responsibilities), qualifications: [...lines(j.education), ...lines(j.qualifications), ...lines(j.certifications)], skills: lines(j.skills), competencies: lines(j.competencies), benefits: lines(j.benefits),
     closingDate: j.closing_date, datePosted: (j.published_at ?? j.created_at).slice(0, 10),
-    form: publicForm(form),
+    form: publicForm(form), apply: applyOf(j),
   }
 }
+/**
+ * How people apply (Post a job → How people apply): through this portal (with a CV file, a link to
+ * it, or either), on the employer's own page, or by email. The copy and system addresses stay private.
+ */
+export const applyOf = (j: Pick<JobRow, 'apply_method' | 'apply_url' | 'apply_email' | 'apply_cv'>) =>
+  j.apply_method === 'link' && j.apply_url ? { method: 'link' as const, url: j.apply_url }
+    : j.apply_method === 'email' && j.apply_email ? { method: 'email' as const, email: j.apply_email }
+      : { method: 'portal' as const, cv: (j.apply_cv === 'link' || j.apply_cv === 'either' ? j.apply_cv : 'upload') as 'upload' | 'link' | 'either' }
 /** The form without what only the team should see (preferred answers). */
 const publicForm = (f: AppForm) => ({ fields: f.fields, questions: f.questions.map(({ preferred: _p, source: _s, ...q }) => q) })
 
@@ -200,9 +209,12 @@ export function readJob(input: Record<string, unknown>) {
     approver: clean(input.approver, 60) || null,
     client_company_id: Number.isInteger(Number(input.clientCompanyId)) && Number(input.clientCompanyId) > 0 ? Number(input.clientCompanyId) : null,
     questions: null, form_fields: null,
+    ...applyCols(input),
   }
   const status = (JOB_STATUSES as string[]).includes(String(input.status)) ? (String(input.status) as JobStatus) : 'draft'
   if (!cols.title) return 'Enter the job title.'
+  const applyProblem = checkApply(cols)
+  if (applyProblem) return applyProblem
   if (cols.salary_min && cols.salary_max && Number(cols.salary_min) > Number(cols.salary_max)) return 'The lowest salary is higher than the highest. Check the salary range.'
   if (cols.opening_date && cols.closing_date && cols.opening_date > cols.closing_date) return 'The closing date is before the opening date.'
   if (cols.interview_from && cols.interview_to && cols.interview_from > cols.interview_to) return 'The interview period ends before it starts.'
@@ -220,7 +232,30 @@ type JobCols = Record<(typeof EDIT_COLS)[number], string | number | null>
 const EDIT_COLS = ['ref', 'title', 'field', 'department', 'location', 'work_mode', 'employment_type', 'salary', 'currency', 'salary_min', 'salary_max', 'salary_period', 'show_salary',
   'openings', 'summary', 'description', 'responsibilities', 'qualifications', 'education', 'certifications', 'skills', 'benefits', 'reporting_line', 'experience', 'competencies',
   'criteria', 'screening', 'required_docs', 'form_std', 'hiring_manager', 'recruiter', 'opening_date', 'closing_date', 'interview_from', 'interview_to',
-  'requested_by', 'request_reason', 'budget', 'approver', 'questions', 'form_fields', 'client_company_id'] as const
+  'requested_by', 'request_reason', 'budget', 'approver', 'questions', 'form_fields', 'client_company_id',
+  'apply_method', 'apply_url', 'apply_email', 'apply_cv', 'apply_forward', 'apply_hook'] as const
+
+/** How people apply, from the editor (camelCase): only what the chosen way needs is kept. */
+function applyCols(input: Record<string, unknown>) {
+  const method = input.applyMethod === 'link' || input.applyMethod === 'email' ? input.applyMethod : 'portal'
+  const portal = method === 'portal'
+  return {
+    apply_method: portal ? null : method,
+    apply_url: method === 'link' ? clean(input.applyUrl, 500) || null : null,
+    apply_email: method === 'email' ? clean(input.applyEmail, 254).toLowerCase() || null : null,
+    apply_cv: portal && (input.applyCv === 'link' || input.applyCv === 'either') ? input.applyCv : null,
+    apply_forward: portal ? clean(input.applyForward, 254).toLowerCase() || null : null,
+    apply_hook: portal ? clean(input.applyHook, 500) || null : null,
+  }
+}
+const WEB = /^https?:\/\/[^\s<>"]+\.[^\s<>"]+$/i
+function checkApply(c: Record<string, string | number | null>) {
+  if (c.apply_method === 'link' && !WEB.test(String(c.apply_url ?? ''))) return 'Enter the full address of the page where people apply, starting with https://'
+  if (c.apply_method === 'email' && !isEmail(String(c.apply_email ?? ''))) return 'Enter the email address where applications should go.'
+  if (c.apply_forward && !isEmail(String(c.apply_forward))) return 'Enter a valid email address for the copy of each application, or leave it empty.'
+  if (c.apply_hook && !/^https:\/\/[^\s<>"]+\.[^\s<>"]+$/i.test(String(c.apply_hook))) return 'Your system’s address must start with https://'
+  return null
+}
 
 /** The next free reference number, VAC-<year>-<nnn>. */
 export async function nextRef(env: Env) {

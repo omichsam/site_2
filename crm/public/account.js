@@ -174,7 +174,16 @@ function jobCard(j) {
       j.closingDate ? h('span', { class: 'pill wait' }, svg(ICON.clock, 13), `Closes ${when(j.closingDate)}`) : null,
       j.datePosted ? h('span', { class: 'fine', text: `Posted ${ago(j.datePosted)}` }) : null),
     h('details', {}, h('summary', { text: 'Full description' }), jobDetails(j)),
-    applied ? null : openApply.has(j.slug) ? applyForm(j) : h('div', { class: 'btns' }, h('button', { class: 'btn primary', type: 'button', text: 'Apply now', onclick: () => { openApply.add(j.slug); draw(); document.getElementById(`job-${j.slug}`)?.scrollIntoView({ block: 'start' }) } })))
+    applied ? null : elsewhere(j) || (openApply.has(j.slug) ? applyForm(j) : h('div', { class: 'btns' }, h('button', { class: 'btn primary', type: 'button', text: 'Apply now', onclick: () => { openApply.add(j.slug); draw(); document.getElementById(`job-${j.slug}`)?.scrollIntoView({ block: 'start' }) } }))))
+}
+
+/** Vacancies whose employer takes applications on their own page or by email (How people apply). */
+function elsewhere(j) {
+  if (j.apply?.method === 'link') return h('div', { class: 'btns' }, h('a', { class: 'btn primary', href: j.apply.url, target: '_blank', rel: 'noopener', text: 'Apply on the employer’s site ↗' }),
+    h('span', { class: 'fine', text: 'You apply on their page; it won’t show under My applications.' }))
+  if (j.apply?.method === 'email') return h('div', { class: 'btns' }, h('a', { class: 'btn primary', href: `mailto:${j.apply.email}?subject=${encodeURIComponent(`Application: ${j.title}`)}&body=${encodeURIComponent('Please attach your CV (PDF or Word) before sending.')}`, text: 'Apply by email' }),
+    h('span', { class: 'fine', text: `To ${j.apply.email}, with your CV attached.` }))
+  return null
 }
 
 function vacancies() {
@@ -247,14 +256,19 @@ function applyForm(j) {
   }
   form.addEventListener('change', refresh)
   const cvRule = F.cv || 'optional'
-  const cvBox = p.cv
+  // The CV as a file, a link, or either, as the vacancy asks (How people apply).
+  const cvMode = j.apply?.cv || 'upload'
+  const cvLink = cvMode === 'upload' ? null : h('label', {}, `Link to your CV${cvMode === 'either' ? ' (or attach a file below)' : ''}`,
+    h('input', { name: 'cvLink', type: 'url', maxlength: 500, placeholder: 'https:// your LinkedIn profile, Google Drive or Dropbox file', value: cvMode === 'link' ? (p.linkedin || '') : '', required: cvMode === 'link' ? true : null }),
+    h('span', { class: 'fine', text: 'Make sure the employer can open it without signing in.' }))
+  const cvBox = cvMode === 'link' ? null : p.cv
     ? h('p', { class: 'fine' }, 'Your CV ', h('b', { text: p.cv.name }), ' goes with this application. ', h('span', { text: 'To send another, change it under Profile & CV, or choose a file here: ' }), h('input', { name: 'cv', type: 'file', accept: '.pdf,.doc,.docx' }))
-    : h('label', {}, `CV (PDF or Word, up to ${data.cvMaxMb} MB)${cvRule === 'required' ? '' : ' (optional)'}`, h('input', { name: 'cv', type: 'file', accept: '.pdf,.doc,.docx', required: cvRule === 'required' ? true : null }))
+    : h('label', {}, `CV (PDF or Word, up to ${data.cvMaxMb} MB)${cvRule === 'required' ? '' : ' (optional)'}`, h('input', { name: 'cv', type: 'file', accept: '.pdf,.doc,.docx', required: cvRule === 'required' && cvMode === 'upload' ? true : null }))
   const send = h('button', { class: 'primary', type: 'submit', text: 'Send application' })
   form.append(
     h('h3', { text: 'Your application' }),
     h('p', { class: 'fine' }, 'We use your name and email from your account: ', h('b', { text: p.name || '(add your name under Profile & CV)' }), ` · ${data.email}`),
-    ...std, letter, ...qs, cvBox,
+    ...std, letter, ...qs, cvLink, cvBox,
     h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'talentPool', value: 'true', checked: data.privacy.pool ? true : null }), 'Keep my details for future vacancies too'),
     h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'consent', value: 'true', required: true }), h('span', {}, 'I agree to the ', h('a', { href: `${data.site}/privacy`, target: '_blank', rel: 'noopener', text: 'privacy notice' }), ', and that my details are used for this application.')),
     h('div', { class: 'btns' }, send, h('button', { class: 'quiet', type: 'button', text: 'Cancel', onclick: () => { openApply.delete(j.slug); draw() } })))
