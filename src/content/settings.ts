@@ -89,7 +89,7 @@ export const defaultSettings = {
   },
   seo: {
     /** The home page's full title. */
-    homeTitle: 'Avenyra Global | HR Outsourcing, Recruitment & Payroll in Kenya',
+    homeTitle: 'Avenyra Global | HR Services, Recruitment & Payroll in Kenya',
     /** Added after each page's title: "About Us | Avenyra Global". */
     titleSuffix: 'Avenyra Global',
     /** Verification codes from Google Search Console and Bing Webmaster Tools. */

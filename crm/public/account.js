@@ -1,17 +1,22 @@
-// The applicant account: /account. Sign in or sign up (see portal-kit.js), then: my applications,
-// open vacancies (apply with the saved profile and CV), profile and CV, job alerts, privacy.
-import { afterSignIn, api, busy, flash, h, passwordCard, signInPage, size, tabs, topBar, when } from './portal-kit.js'
+// The applicant account: /account. Sign in or sign up (see portal-kit.js), then:
+//  - Dashboard: profile strength, things to do, recommended vacancies.
+//  - Find jobs (search, filter by field, save for later, apply with the saved profile and CV),
+//    My applications, Saved jobs, Profile & CV, Job alerts, Privacy.
+import {
+  afterSignIn, ago, api, appShell, busy, demoBanner, empty, flash, h, ICON, kpi, pageHead, passwordCard, signInPage, size, svg, when,
+} from './portal-kit.js'
 
 const app = document.getElementById('app')
 let data = null
 let jobs = []
-const TABS = ['applications', 'vacancies', 'profile', 'alerts', 'privacy']
-// #apply=<slug> (from the website's Apply button) opens Vacancies with that job's form ready.
+const PAGES = ['dashboard', 'vacancies', 'applications', 'saved', 'profile', 'alerts', 'privacy']
+// #apply=<slug> (from the website's Apply button) opens Find jobs with that job's form ready.
 const applyTarget = () => { const m = location.hash.match(/^#apply=([\w-]+)$/); return m ? m[1] : '' }
-const hashTab = () => { const t = location.hash.slice(1); return applyTarget() ? 'vacancies' : TABS.includes(t) ? t : 'applications' }
+const hashTab = () => { const t = location.hash.slice(1); return applyTarget() ? 'vacancies' : PAGES.includes(t) ? t : 'dashboard' }
 let tab = hashTab()
 const openApply = new Set()
 let scrollTo = ''
+const find = { q: '', field: '' }
 
 const STANDARD = [
   ['phone', 'phone', 'Phone number', 'tel'], ['location', 'location', 'Where you are based', 'text'], ['qualification', 'qualification', 'Highest qualification', 'text'],
@@ -39,50 +44,156 @@ async function start() {
   }
 }
 
+/** Goes to a page (and keeps its place in the address). */
+const go = (k) => { tab = k; history.replaceState(null, '', `#${k}`); draw(); window.scrollTo(0, 0) }
+const saved = () => data.saved || []
+const isSaved = (slug) => saved().includes(slug)
+const active = () => data.applications.filter((a) => !a.step.final)
+
 function draw() {
   const todo = data.applications.reduce((n, a) => n + a.todo.length, 0)
-  const open = jobs.filter((j) => !data.applied.includes(j.slug)).length
-  const pick = (k) => { tab = k; draw() }
-  app.replaceChildren(
-    topBar(`${data.company} careers`, data.email),
-    data.demo ? h('div', { class: 'demo-banner', role: 'note' }, h('b', { text: 'Demo account. ' }), 'Look around freely: nothing you do here is saved, and the data is made up.') : '',
-    h('div', { class: 'hello' }, h('h1', { text: data.profile.name ? `Hello, ${data.profile.name.split(/\s+/)[0]}` : 'Welcome' }),
-      h('p', { class: 'muted', text: todo ? `You have ${todo} thing${todo === 1 ? '' : 's'} to do on your applications.` : 'Here you can follow your applications and apply for open vacancies.' })),
-    tabs([['applications', 'My applications', todo || null], ['vacancies', 'Vacancies', open || null], ['profile', 'Profile & CV'], ['alerts', 'Job alerts'], ['privacy', 'Privacy']], tab, pick),
-    h('div', { id: 'flash', 'aria-live': 'polite' }),
-    tab === 'vacancies' ? vacancies() : tab === 'profile' ? profile() : tab === 'alerts' ? alerts() : tab === 'privacy' ? privacy() : applications())
+  const nav = [
+    { key: 'dashboard', label: 'Dashboard', icon: 'home', primary: true },
+    { key: 'vacancies', label: 'Find jobs', icon: 'search', primary: true },
+    { key: 'applications', label: 'My applications', short: 'Applied', icon: 'file', badge: todo || null, primary: true },
+    { key: 'saved', label: 'Saved jobs', icon: 'bookmark', badge: saved().filter((s) => jobs.some((j) => j.slug === s)).length || null },
+    { key: 'profile', label: 'Profile & CV', short: 'Profile', icon: 'user', primary: true },
+    { key: 'alerts', label: 'Job alerts', icon: 'bell' },
+    { key: 'privacy', label: 'Privacy & account', icon: 'shield' },
+  ]
+  const titled = (title, sub, body) => h('div', { class: 'stack-lg' }, pageHead(title, sub), body)
+  const main = tab === 'vacancies' ? vacancies() : tab === 'applications' ? applications() : tab === 'saved' ? savedJobs()
+    : tab === 'profile' ? titled('Profile & CV', 'Used to fill in your applications. Our recruiters see it with them.', profile())
+    : tab === 'alerts' ? titled('Job alerts', 'Hear about new vacancies first.', alerts())
+    : tab === 'privacy' ? titled('Privacy & account', 'Your data, and your account.', privacy()) : dashboard()
+  app.replaceChildren(appShell({
+    title: `${data.company} careers`, sub: 'Your job seeker account', nav, current: tab,
+    user: { name: data.profile.name, email: data.email, line: data.email },
+    banner: demoBanner(data.demo), main,
+  }))
+  document.title = `${nav.find((n) => n.key === tab)?.label ?? 'Account'} · ${data.company} careers`
+}
+
+// ---------------- dashboard ----------------
+
+function strength() {
+  const p = data.profile
+  const items = [
+    ['Your full name', !!p.name, 'profile'], ['Phone number', !!p.phone, 'profile'], ['Where you are based', !!p.location, 'profile'],
+    ['A few lines about you', !!p.summary, 'profile'], ['Work experience', !!p.experience, 'profile'], ['Education', !!p.education, 'profile'],
+    ['Skills', !!p.skills, 'profile'], ['Your CV', !!p.cv, 'profile'], ['Job alerts', !!data.alerts.on, 'alerts'],
+  ]
+  const done = items.filter((x) => x[1]).length
+  return { pct: Math.round((done / items.length) * 100), missing: items.filter((x) => !x[1]) }
+}
+
+/** Open vacancies that fit the alerts and profile, best first. */
+function recommended() {
+  const words = [...(data.alerts.words || '').split(/[,\s]+/), ...(data.profile.skills || '').split(/[,;\n]+/)].map((w) => w.trim().toLowerCase()).filter((w) => w.length > 2)
+  const fields = data.alerts.fields || []
+  return jobs.filter((j) => !data.applied.includes(j.slug)).map((j) => {
+    const text = `${j.title} ${j.summary || ''} ${j.field || ''} ${(j.skills || []).join(' ')}`.toLowerCase()
+    return { j, score: (fields.includes(j.field) ? 3 : 0) + words.filter((w) => text.includes(w)).length + (j.datePosted ? 1 / (1 + (Date.now() - Date.parse(j.datePosted)) / 864e5) : 0) }
+  }).sort((a, b) => b.score - a.score).map((x) => x.j)
+}
+
+function dashboard() {
+  const first = (data.profile.name || '').split(/\s+/)[0]
+  const st = strength()
+  const todos = data.applications.flatMap((a) => a.todo.map((t) => ({ t, a })))
+  const recs = recommended().slice(0, 4)
+  return h('div', { class: 'stack-lg' },
+    pageHead(first ? `Hello, ${first}` : 'Welcome', todos.length ? `You have ${todos.length} thing${todos.length === 1 ? '' : 's'} to do on your applications.` : 'Follow your applications and find your next role.',
+      h('a', { class: 'btn primary', href: '#vacancies', onclick: (e) => { e.preventDefault(); go('vacancies') } }, svg(ICON.search, 18), 'Find jobs')),
+    h('div', { class: 'kpis' },
+      kpi(active().length, 'Applications in progress', { icon: 'file', href: '#applications' }),
+      kpi(todos.length, 'Things to do', { icon: 'clock', href: '#applications' }),
+      kpi(jobs.filter((j) => !data.applied.includes(j.slug)).length, 'Open vacancies', { icon: 'search', href: '#vacancies' }),
+      kpi(saved().filter((s) => jobs.some((j) => j.slug === s)).length, 'Saved jobs', { icon: 'bookmark', href: '#saved' })),
+    h('div', { class: 'dash-grid' },
+      h('section', { class: 'card' }, h('div', { class: 'card-h' }, h('h2', { text: 'Your profile' }), h('b', { class: 'pct', text: `${st.pct}%` })),
+        h('div', { class: 'meter', role: 'progressbar', 'aria-valuenow': st.pct, 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-label': 'Profile complete' }, h('span', { style: `width:${st.pct}%` })),
+        st.missing.length ? h('div', {}, h('p', { class: 'fine', text: 'A complete profile fills in your applications for you, and helps our recruiters find you. Still to add:' }),
+          h('ul', { class: 'chips' }, ...st.missing.map(([label, , page]) => h('li', {}, h('a', { class: 'chip', href: `#${page}`, text: `+ ${label}` })))))
+          : h('p', { class: 'fine', text: 'Your profile is complete. Keep it up to date when things change.' })),
+      h('section', { class: 'card' }, h('div', { class: 'card-h' }, h('h2', { text: 'To do' }), h('a', { class: 'link', href: '#applications', text: 'All applications' })),
+        todos.length ? h('ul', { class: 'task-list' }, ...todos.slice(0, 6).map(({ t, a }) => h('li', {}, h('a', { href: a.link || '#applications' },
+          h('span', { class: 'task-ic' }, svg(ICON.clock, 18)), h('span', { class: 't' }, h('b', { text: t }), h('small', { text: a.job?.title || 'Your CV' })), svg(ICON.arrow, 16)))))
+          : empty('check', 'Nothing to do right now', 'We email you when there is something to answer, like choosing an interview time.'))),
+    h('section', { class: 'card' }, h('div', { class: 'card-h' }, h('h2', { text: 'Recommended for you' }), h('a', { class: 'link', href: '#vacancies', text: 'All vacancies' })),
+      recs.length ? h('div', { class: 'job-mini' }, ...recs.map((j) => h('a', { href: '#vacancies', onclick: (e) => { e.preventDefault(); find.q = ''; find.field = ''; scrollTo = j.slug; go('vacancies'); document.getElementById(`job-${j.slug}`)?.scrollIntoView({ block: 'start' }) } },
+        h('b', { text: j.title }), h('small', { text: [j.location, j.employmentType, j.datePosted ? `posted ${ago(j.datePosted)}` : ''].filter(Boolean).join(' · ') }))))
+        : empty('search', 'No open vacancies right now', 'Switch on job alerts and we’ll email you when one is published.')),
+    data.applications.length ? h('section', { class: 'card' }, h('div', { class: 'card-h' }, h('h2', { text: 'Recent applications' })),
+      h('ul', { class: 'task-list' }, ...data.applications.slice(0, 3).map((a) => h('li', {}, h('a', { href: '#applications', onclick: (e) => { e.preventDefault(); go('applications') } },
+        h('span', { class: 'task-ic' }, svg(ICON.file, 18)), h('span', { class: 't' }, h('b', { text: a.job?.title || 'CV for future vacancies' }), h('small', { text: `Sent ${when(a.applied)}` })),
+        h('span', { class: `status ${a.step.key}`, text: a.step.label })))))) : null)
 }
 
 // ---------------- my applications ----------------
 
+/** Where an application is on a simple four-step line (stage names are set by the team). */
+const stepAt = (k) => (k === 'received' ? 0 : /offer|hire/.test(k) ? 3 : /interview|assess|test|shortlist/.test(k) ? 2 : 1)
 function applications() {
-  if (!data.applications.length) return h('section', { class: 'card empty' }, h('h2', { text: 'No applications yet' }),
-    h('p', { class: 'muted', text: 'When you apply for a vacancy, or send your CV with this email address, it shows here.' }),
-    h('div', { class: 'btns' }, h('button', { class: 'primary', type: 'button', text: 'See open vacancies', onclick: () => { tab = 'vacancies'; history.replaceState(null, '', '#vacancies'); draw() } })))
-  return h('div', { class: 'stack' }, ...data.applications.map((a) => h('section', { class: 'card app-card' },
-    h('div', { class: 'row-head' },
-      h('div', {}, h('h2', { text: a.job?.title || 'CV for future vacancies' }),
-        h('p', { class: 'fine', text: [a.ref, a.job?.location, `sent ${when(a.applied)}`].filter(Boolean).join(' · ') })),
-      h('span', { class: `status ${a.step.key}`, text: a.step.label })),
-    a.todo.length ? h('ul', { class: 'todo' }, ...a.todo.map((t) => h('li', { text: t }))) : null,
-    a.link ? h('div', { class: 'btns' }, h('a', { class: `btn${a.todo.length ? ' primary' : ''}`, href: a.link, text: a.todo.length ? 'Open and respond' : 'Open' })) : null)))
+  if (!data.applications.length) return h('div', { class: 'stack-lg' }, pageHead('My applications', ''),
+    empty('file', 'No applications yet', 'When you apply for a vacancy, or send your CV with this email address, it shows here.',
+      h('button', { class: 'btn primary', type: 'button', text: 'Find jobs', onclick: () => go('vacancies') })))
+  return h('div', { class: 'stack-lg' }, pageHead('My applications', `${active().length} in progress · ${data.applications.length} in all`),
+    h('div', { class: 'stack' }, ...data.applications.map((a) => {
+      const at = stepAt(a.step.key)
+      return h('section', { class: 'card app-card' },
+        h('div', { class: 'job-top' },
+          h('div', {}, h('h3', { text: a.job?.title || 'CV for future vacancies' }),
+            h('p', { class: 'fine', text: [a.ref, a.job?.location, `sent ${when(a.applied)}`].filter(Boolean).join(' · ') })),
+          h('span', { class: `status ${a.step.key}`, text: a.step.label })),
+        at >= 0 && !a.step.final ? h('ol', { class: 'progress', 'aria-label': 'Progress' }, ...['Received', 'Under review', 'Interview', 'Offer'].map((l, i) => h('li', { class: i < at ? 'done' : i === at ? 'now' : null, text: l }))) : null,
+        a.todo.length ? h('ul', { class: 'todo' }, ...a.todo.map((t) => h('li', { text: t }))) : null,
+        a.link ? h('div', { class: 'btns' }, h('a', { class: `btn${a.todo.length ? ' primary' : ' quiet'}`, href: a.link, text: a.todo.length ? 'Open and respond' : 'Open' })) : null)
+    })))
 }
 
-// ---------------- vacancies and applying ----------------
+// ---------------- vacancies, saving and applying ----------------
+
+const saveBtn = (j) => h('button', { class: `icon-btn save-btn${isSaved(j.slug) ? ' on' : ''}`, type: 'button', title: isSaved(j.slug) ? 'Saved' : 'Save for later', 'aria-pressed': String(isSaved(j.slug)), 'aria-label': `${isSaved(j.slug) ? 'Remove from saved jobs' : 'Save'}: ${j.title}`,
+  onclick: async (e) => { const r = await busy(null, () => api('/applicant/saved', { method: 'POST', body: { slug: j.slug, saved: !isSaved(j.slug) } })); if (r) { data = r; draw(); flash(isSaved(j.slug) ? 'Saved. Find it under Saved jobs.' : 'Removed from saved jobs.') } } },
+  svg(isSaved(j.slug) ? ICON.bookmarkOn : ICON.bookmark, 20))
+
+function jobCard(j) {
+  const applied = data.applied.includes(j.slug)
+  return h('section', { class: 'card job-card', id: `job-${j.slug}` },
+    h('div', { class: 'job-top' },
+      h('div', {}, h('h3', { text: j.title }), h('p', { class: 'fine', text: [j.field, j.location, j.employmentType, j.workMode].filter(Boolean).join(' · ') })),
+      applied ? h('span', { class: 'status successful', text: 'Applied' }) : saveBtn(j)),
+    j.summary ? h('p', { class: 'job-sum', text: j.summary }) : null,
+    h('div', { class: 'job-tags' },
+      j.salary ? h('span', { class: 'pill muted', text: j.salary }) : null,
+      j.closingDate ? h('span', { class: 'pill wait' }, svg(ICON.clock, 13), `Closes ${when(j.closingDate)}`) : null,
+      j.datePosted ? h('span', { class: 'fine', text: `Posted ${ago(j.datePosted)}` }) : null),
+    h('details', {}, h('summary', { text: 'Full description' }), jobDetails(j)),
+    applied ? null : openApply.has(j.slug) ? applyForm(j) : h('div', { class: 'btns' }, h('button', { class: 'btn primary', type: 'button', text: 'Apply now', onclick: () => { openApply.add(j.slug); draw(); document.getElementById(`job-${j.slug}`)?.scrollIntoView({ block: 'start' }) } })))
+}
 
 function vacancies() {
-  if (!jobs.length) return h('section', { class: 'card empty' }, h('h2', { text: 'No open vacancies right now' }),
-    h('p', { class: 'muted', text: 'Switch on job alerts and we will email you when a new one is published.' }))
-  return h('div', { class: 'stack' }, ...jobs.map((j) => {
-    const applied = data.applied.includes(j.slug)
-    return h('section', { class: 'card job-card', id: `job-${j.slug}` },
-      h('div', { class: 'row-head' },
-        h('div', {}, h('h2', { text: j.title }), h('p', { class: 'fine', text: [j.location, j.employmentType, j.workMode, j.closingDate ? `closes ${when(j.closingDate)}` : ''].filter(Boolean).join(' · ') })),
-        applied ? h('span', { class: 'status successful', text: 'Applied' }) : null),
-      j.summary ? h('p', { text: j.summary }) : null,
-      h('details', {}, h('summary', { text: 'Full description' }), jobDetails(j)),
-      applied ? null : openApply.has(j.slug) ? applyForm(j) : h('div', { class: 'btns' }, h('button', { class: 'primary', type: 'button', text: 'Apply', onclick: () => { openApply.add(j.slug); draw() } })))
-  }))
+  const fields = [...new Set(jobs.map((j) => j.field).filter(Boolean))].sort()
+  const q = find.q.trim().toLowerCase()
+  const list = jobs.filter((j) => (!find.field || j.field === find.field) && (!q || `${j.title} ${j.summary || ''} ${j.location || ''} ${j.field || ''}`.toLowerCase().includes(q)))
+  const search = h('input', { type: 'search', placeholder: 'Job title, skill or place', 'aria-label': 'Search vacancies', value: find.q })
+  let t
+  search.addEventListener('input', () => { clearTimeout(t); t = setTimeout(() => { find.q = search.value; const pos = search.selectionStart; draw(); const s = document.querySelector('.toolbar input[type=search]'); s?.focus(); s?.setSelectionRange(pos, pos) }, 250) })
+  return h('div', { class: 'stack-lg' },
+    pageHead('Find jobs', `${jobs.length} open vacanc${jobs.length === 1 ? 'y' : 'ies'}. Apply in a few clicks with your saved profile and CV.`),
+    jobs.length ? h('div', { class: 'toolbar' }, h('span', { class: 'search' }, svg(ICON.search, 18), search),
+      fields.length ? h('select', { 'aria-label': 'Field', onchange: (e) => { find.field = e.target.value; draw() } }, h('option', { value: '', text: 'All fields' }), ...fields.map((f) => h('option', { value: f, selected: find.field === f, text: f }))) : null) : null,
+    !jobs.length ? empty('search', 'No open vacancies right now', 'Switch on job alerts and we’ll email you when a new one is published.', h('button', { class: 'btn quiet', type: 'button', text: 'Job alerts', onclick: () => go('alerts') }))
+      : list.length ? h('div', { class: 'stack' }, ...list.map(jobCard))
+      : empty('search', 'No vacancies match', 'Try other words, or all fields.'))
+}
+
+function savedJobs() {
+  const list = saved().map((s) => jobs.find((j) => j.slug === s)).filter(Boolean)
+  return h('div', { class: 'stack-lg' }, pageHead('Saved jobs', 'Vacancies you saved for later. Closed ones drop off this list.'),
+    list.length ? h('div', { class: 'stack' }, ...list.map(jobCard))
+      : empty('bookmark', 'No saved jobs', 'Tap the bookmark on a vacancy to keep it here.', h('button', { class: 'btn primary', type: 'button', text: 'Find jobs', onclick: () => go('vacancies') })))
 }
 
 function jobDetails(j) {
@@ -152,7 +263,7 @@ function applyForm(j) {
     fd.set('job', j.slug)
     for (const [k, v] of [...fd.entries()]) if (v instanceof File && !v.size) fd.delete(k)
     const r = await busy(send, () => api('/applicant/apply', { method: 'POST', body: fd }))
-    if (r) { data = r; openApply.delete(j.slug); tab = 'applications'; history.replaceState(null, '', '#applications'); draw(); flash(`Thank you. Your application ${r.ref} has been sent, and we have emailed you a confirmation.`) }
+    if (r) { data = r; openApply.delete(j.slug); go('applications'); flash(`Thank you. Your application ${r.ref} has been sent, and we have emailed you a confirmation.`) }
   })
   return form
 }
@@ -251,5 +362,5 @@ function privacy() {
       h('div', { class: 'btns' }, close)))
 }
 
-window.addEventListener('hashchange', () => { const t = hashTab(); if (data && t !== tab) { tab = t; draw() } })
+window.addEventListener('hashchange', () => { const t = hashTab(); if (data && (t !== tab || applyTarget())) { tab = t; const w = applyTarget(); if (w && !data.applied.includes(w)) openApply.add(w); draw() } })
 start()

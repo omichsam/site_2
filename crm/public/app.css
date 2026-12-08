@@ -2726,3 +2726,10 @@ img.logo-mark { display: block; width: auto; height: 32px; border-radius: 0; bac
 .demo-pw { font-size: 15px !important; font-weight: 700; color: var(--indigo); }
 @media (max-width: 560px) { .demo-dl { grid-template-columns: 1fr; gap: 2px; } .demo-dl dd { margin-bottom: 8px; } }
 .tag.tag-ok { background: var(--okBg); color: #14522f; }
+
+/* Client portal: what the employer sees of the applicants */
+.client-portal .cp-access { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px; }
+.client-portal .cp-choice { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--hair); border-radius: 10px; cursor: pointer; }
+.client-portal .cp-choice.on { border-color: var(--accent, #0b5cff); background: color-mix(in srgb, var(--accent, #0b5cff) 6%, transparent); }
+.client-portal .cp-choice input { margin-top: 3px; }
+.client-portal .cp-choice > span { display: grid; gap: 2px; }

@@ -55,10 +55,22 @@ export function ogImageUrl(meta: PageMeta) {
 }
 
 const ORG_ID = `${SITE_URL}/#organization`
+/**
+ * Other ways people write the name. Tells search engines that "Avenyra" is this company (and not a
+ * misspelling of a similar word), and gives Google's site name a fallback.
+ */
+const ALT_NAMES = ['Avenyra', 'Avenyra Global Kenya', 'AvenyraGlobal', 'avenyraglobal.com'].filter((n) => n !== SITE_NAME)
+const KENYA = { '@type': 'Country', name: 'Kenya' }
+const AREA = [KENYA, { '@type': 'City', name: 'Nairobi' }]
+/** "HR Outsourcing" → "HR Outsourcing in Kenya", for page titles people search for. */
+const inKenya = (title: string) => (/kenya/i.test(title) ? title : `${title} in Kenya`)
+/** Adds where we work to a description that doesn't say it, within the ~160 characters search results show. */
+const withPlace = (d: string) => (/kenya|nairobi/i.test(d) ? d : `${d.replace(/\.?\s*$/, '.')} Serving employers across Kenya from Nairobi.`.slice(0, 300))
 const ORGANIZATION = {
   '@type': 'ProfessionalService',
   '@id': ORG_ID,
   name: SITE_NAME,
+  alternateName: ALT_NAMES,
   slogan: company.tagline,
   description: company.metaDescription,
   url: `${SITE_URL}/`,
@@ -66,8 +78,9 @@ const ORGANIZATION = {
   image: `${SITE_URL}/og/home.jpg`,
   telephone: CONTACT.phone,
   email: CONTACT.email,
-  address: { '@type': 'PostalAddress', addressLocality: CONTACT.city, addressCountry: CONTACT.countryCode },
-  areaServed: { '@type': 'Country', name: 'Kenya' },
+  address: { '@type': 'PostalAddress', addressLocality: CONTACT.city, addressRegion: CONTACT.city, addressCountry: CONTACT.countryCode },
+  areaServed: AREA,
+  ...(CONTACT.mapUrl ? { hasMap: CONTACT.mapUrl } : {}),
   ...(socialLinks.length ? { sameAs: socialLinks.map((l) => l.url) } : {}),
   knowsAbout: [...pillars.map((p) => p.title), ...services.map((s) => s.title)],
   contactPoint: {
@@ -78,10 +91,19 @@ const ORGANIZATION = {
     areaServed: CONTACT.countryCode,
     availableLanguage: ['English'],
   },
+  // Every service, grouped under the four solutions, so search engines and AI assistants can tell what we offer and where.
   hasOfferCatalog: {
     '@type': 'OfferCatalog',
-    name: 'Workforce solutions',
-    itemListElement: pillars.map((p) => ({ '@type': 'Offer', itemOffered: { '@type': 'Service', name: p.title, url: canonicalUrl(`/services/${p.slug}`) } })),
+    name: 'HR services in Kenya',
+    itemListElement: pillars.map((p) => ({
+      '@type': 'OfferCatalog',
+      name: p.title,
+      url: canonicalUrl(`/services/${p.slug}`),
+      itemListElement: [
+        ...services.filter((x) => pillarOf(x.slug)?.slug === p.slug).map((x) => ({ '@type': 'Offer', itemOffered: { '@type': 'Service', name: x.title, description: x.summary, url: canonicalUrl(`/services/${x.slug}`), areaServed: KENYA } })),
+        ...p.includes.map((name) => ({ '@type': 'Offer', itemOffered: { '@type': 'Service', name, areaServed: KENYA } })),
+      ],
+    })),
   },
 }
 const ORG_REF = { '@id': ORG_ID }
@@ -103,7 +125,7 @@ const STATIC: Record<string, PageMeta> = {
     og: 'home',
     jsonLd: [
       { '@context': 'https://schema.org', ...ORGANIZATION },
-      { '@context': 'https://schema.org', '@type': 'WebSite', '@id': WEBSITE_ID, name: SITE_NAME, url: `${SITE_URL}/`, description: company.metaDescription, inLanguage: 'en-KE', publisher: ORG_REF },
+      { '@context': 'https://schema.org', '@type': 'WebSite', '@id': WEBSITE_ID, name: SITE_NAME, alternateName: ALT_NAMES, url: `${SITE_URL}/`, description: company.metaDescription, inLanguage: 'en-KE', publisher: ORG_REF },
     ],
   },
   '/about': {
@@ -223,8 +245,8 @@ function pillarMeta(slug: string): PageMeta | undefined {
   if (!p) return undefined
   const path = `/services/${p.slug}`
   return {
-    title: p.title,
-    description: `${p.headline} ${p.summary}`,
+    title: inKenya(p.title),
+    description: withPlace(`${p.headline} ${p.summary}`),
     og: `pillar-${p.slug}`,
     photo: p.image,
     crumbs: [home, servicesCrumb, { name: p.title, path }],
@@ -236,7 +258,7 @@ function pillarMeta(slug: string): PageMeta | undefined {
       description: p.intro,
       url: canonicalUrl(path),
       image: `${SITE_URL}/og/pillar-${p.slug}.jpg`,
-      areaServed: { '@type': 'Country', name: 'Kenya' },
+      areaServed: AREA,
       provider: ORG_LINK,
       hasOfferCatalog: { '@type': 'OfferCatalog', name: p.title, itemListElement: p.includes.map((name) => ({ '@type': 'Offer', itemOffered: { '@type': 'Service', name } })) },
     }],
@@ -251,8 +273,8 @@ function serviceMeta(slug: string): PageMeta | undefined {
   const path = `/services/${s.slug}`
   const pillar = pillarOf(s.slug)
   return {
-    title: s.title,
-    description: s.summary,
+    title: inKenya(s.title),
+    description: withPlace(s.summary),
     og: `service-${s.slug}`,
     photo: s.image,
     crumbs: [home, servicesCrumb, ...(pillar ? [{ name: pillar.title, path: `/services/${pillar.slug}` }] : []), { name: s.title, path }],
@@ -264,7 +286,7 @@ function serviceMeta(slug: string): PageMeta | undefined {
       description: s.description,
       url: canonicalUrl(path),
       image: `${SITE_URL}/og/service-${s.slug}.jpg`,
-      areaServed: { '@type': 'Country', name: 'Kenya' },
+      areaServed: AREA,
       provider: ORG_LINK,
     }],
   }

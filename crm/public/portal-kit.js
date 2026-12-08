@@ -7,6 +7,8 @@ export const h = (tag, attrs = {}, ...kids) => {
     if (v === null || v === undefined || v === false) continue
     if (k === 'text') el.textContent = v
     else if (k === 'value') el.value = v
+    // Through the DOM: the page's security policy blocks style="" attributes.
+    else if (k === 'style') el.style.cssText = v
     else if (k.startsWith('on')) el.addEventListener(k.slice(2), v)
     else el.setAttribute(k, v === true ? '' : v)
   }
@@ -15,6 +17,21 @@ export const h = (tag, attrs = {}, ...kids) => {
 }
 
 export const when = (iso) => (iso ? new Date(iso.length === 10 ? `${iso}T12:00:00` : iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }) : '')
+export const initials = (s) => (s || '?').split(/[\s@.]+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('')
+/** "3 days ago", "in 2 days", "today". */
+export function ago(iso) {
+  if (!iso) return ''
+  const t = new Date(iso.length === 10 ? `${iso}T12:00:00` : iso).getTime()
+  const d = Math.round((t - Date.now()) / 86400e3)
+  if (Math.abs(t - Date.now()) < 3600e3 * 20 && new Date(t).toDateString() === new Date().toDateString()) return 'today'
+  if (d === 0) return t < Date.now() ? 'yesterday' : 'tomorrow'
+  if (d === -1) return 'yesterday'
+  if (d === 1) return 'tomorrow'
+  const n = Math.abs(d)
+  const u = n >= 60 ? `${Math.round(n / 30)} months` : n >= 14 ? `${Math.round(n / 7)} weeks` : `${n} days`
+  return d < 0 ? `${u} ago` : `in ${u}`
+}
+export const day = (iso) => (iso ? new Date(iso.length === 10 ? `${iso}T12:00:00` : iso).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }) : '')
 export const size = (n) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round((n || 0) / 1024))} KB`)
 
 /** Calls /api/p/…. body: an object (sent as JSON) or FormData. Throws with the server's message. */
@@ -83,6 +100,30 @@ export const ICON = {
   seeker: '<circle cx="12" cy="8" r="3.5" fill="none" stroke="currentColor" stroke-width="1.8"/>' + line('M5 20c.8-3.6 3.6-5.5 7-5.5s6.2 1.9 7 5.5'),
   employer: '<rect x="3.5" y="7.5" width="17" height="12" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/>' + line('M9 7.5V6a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v1.5M3.5 13h17'),
   clock: '<circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.8"/>' + line('M12 7.5V12l3 2'),
+  home: line('M4 10.5L12 4l8 6.5V19a1.5 1.5 0 0 1-1.5 1.5H15v-6H9v6H5.5A1.5 1.5 0 0 1 4 19z'),
+  grid: '<rect x="4" y="4" width="7" height="7" rx="1.8" fill="none" stroke="currentColor" stroke-width="1.8"/><rect x="13" y="4" width="7" height="7" rx="1.8" fill="none" stroke="currentColor" stroke-width="1.8"/><rect x="4" y="13" width="7" height="7" rx="1.8" fill="none" stroke="currentColor" stroke-width="1.8"/><rect x="13" y="13" width="7" height="7" rx="1.8" fill="none" stroke="currentColor" stroke-width="1.8"/>',
+  people: '<circle cx="9" cy="8.5" r="3.2" fill="none" stroke="currentColor" stroke-width="1.8"/>' + line('M3 19.5c.6-3.2 3-5 6-5s5.4 1.8 6 5M15.5 5.6a3.2 3.2 0 0 1 0 5.8M17.5 14.8c1.8.6 3 2.2 3.5 4.7'),
+  board: '<rect x="3.5" y="4" width="5" height="16" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.8"/><rect x="10" y="4" width="5" height="11" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.8"/><rect x="16.5" y="4" width="4" height="7" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.8"/>',
+  calendar: '<rect x="3.5" y="5" width="17" height="15.5" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/>' + line('M3.5 10h17M8 3v4M16 3v4'),
+  user: '<circle cx="12" cy="8.5" r="3.8" fill="none" stroke="currentColor" stroke-width="1.8"/>' + line('M4.5 20.5c.9-3.8 3.9-6 7.5-6s6.6 2.2 7.5 6'),
+  search: '<circle cx="10.5" cy="10.5" r="6" fill="none" stroke="currentColor" stroke-width="1.8"/>' + line('M15 15l5 5'),
+  bookmark: line('M6.5 4h11v16.5L12 16.5l-5.5 4z'),
+  bookmarkOn: '<path d="M6.5 4h11v16.5L12 16.5l-5.5 4z" fill="currentColor" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>',
+  bell: line('M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15zM10 20.5a2 2 0 0 0 4 0'),
+  shield: line('M12 3.5l7.5 3v5.5c0 4.5-3.2 7.6-7.5 8.5-4.3-.9-7.5-4-7.5-8.5V6.5z'),
+  file: line('M7 3.5h7l4.5 4.5v12.5H7zM14 3.5V8h4.5M9.5 12.5h6M9.5 16h6'),
+  plus: line('M12 5v14M5 12h14'),
+  more: '<circle cx="5.5" cy="12" r="1.7" fill="currentColor"/><circle cx="12" cy="12" r="1.7" fill="currentColor"/><circle cx="18.5" cy="12" r="1.7" fill="currentColor"/>',
+  menu: line('M4 7h16M4 12h16M4 17h16'),
+  close: line('M6 6l12 12M18 6L6 18'),
+  logout: line('M14.5 4.5h3a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2h-3M10 16.5L5.5 12 10 7.5M5.5 12h10'),
+  star: '<path d="M12 3.8l2.5 5.2 5.7.7-4.2 3.9 1.1 5.6L12 16.4l-5.1 2.8L8 13.6 3.8 9.7l5.7-.7z" fill="currentColor"/>',
+  pin: line('M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z') + '<circle cx="12" cy="10" r="2.3" fill="none" stroke="currentColor" stroke-width="1.8"/>',
+  video: '<rect x="3" y="6.5" width="12.5" height="11" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/>' + line('M15.5 10.5l5-3v9l-5-3'),
+  phone: line('M5 4.5h3.5l1.7 4.3-2.2 1.4a11 11 0 0 0 5.8 5.8l1.4-2.2 4.3 1.7V19a1.5 1.5 0 0 1-1.5 1.5A15.5 15.5 0 0 1 3.5 6 1.5 1.5 0 0 1 5 4.5z'),
+  download: line('M12 4v11M7.5 10.5L12 15l4.5-4.5M5 19.5h14'),
+  arrow: line('M5 12h14M13 6l6 6-6 6'),
+  spark: line('M12 3.5v4M12 16.5v4M3.5 12h4M16.5 12h4M6 6l2.6 2.6M15.4 15.4L18 18M6 18l2.6-2.6M15.4 8.6L18 6'),
 }
 
 /** What each side of the sign-in page says. */
@@ -428,3 +469,96 @@ export function tabs(list, current, onPick) {
     ...list.map(([key, label, badge]) => h('a', { href: `#${key}`, class: key === current ? 'on' : null, 'aria-current': key === current ? 'page' : null, onclick: (e) => { e.preventDefault(); history.replaceState(null, '', `#${key}`); onPick(key) } },
       label, badge ? h('span', { class: 'badge', text: String(badge) }) : null)))
 }
+
+
+// ---------------- the signed-in app: sidebar, phone tab bar, panels ----------------
+
+/**
+ * The frame of a signed-in portal. nav: [{ key, label, icon, badge, primary }]. Links go to #key;
+ * the page listens for hashchange. On phones the primary items sit in a bar at the bottom and the
+ * rest open from "More".
+ */
+export function appShell({ title, sub, nav, current, user, banner = '', main }) {
+  const root = h('div', { class: 'shell' })
+  const open = () => { root.classList.add('nav-open'); root.querySelector('.side-link.on, .side-link')?.focus() }
+  const close = () => root.classList.remove('nav-open')
+  const link = (n, cls) => h('a', { href: `#${n.key}`, class: `${cls}${n.key === current ? ' on' : ''}`, 'aria-current': n.key === current ? 'page' : null, onclick: close },
+    svg(ICON[n.icon] || ICON.grid, 20), h('span', { class: 'nav-lbl', text: cls === 'm-tab' ? n.short || n.label : n.label }), n.badge ? h('span', { class: 'badge', text: String(n.badge) }) : null)
+  const mark = () => h('img', { class: 'brand-mark', src: '/brand/avenyra-mark.png', alt: '', width: 26, height: 28 })
+  const side = h('aside', { class: 'side', 'aria-label': 'Main menu' },
+    h('div', { class: 'side-brand' }, mark(), h('span', {}, h('b', { text: title }), h('small', { text: sub })),
+      h('button', { class: 'icon-btn side-close', type: 'button', 'aria-label': 'Close menu', onclick: close }, svg(ICON.close, 20))),
+    h('nav', { class: 'side-nav' }, ...nav.map((n) => link(n, 'side-link'))),
+    h('div', { class: 'side-foot' }, profileSwitch('quiet small wide'),
+      h('div', { class: 'side-user' }, h('span', { class: 'avatar', text: initials(user.name || user.email) }),
+        h('span', { class: 'u' }, h('b', { text: user.name || user.email }), h('small', { text: user.line || user.email })),
+        h('button', { class: 'icon-btn', type: 'button', title: 'Sign out', 'aria-label': 'Sign out', onclick: signOut }, svg(ICON.logout, 19)))))
+  const primary = nav.filter((n) => n.primary).slice(0, 4)
+  const moreOn = !primary.some((n) => n.key === current)
+  const top = h('header', { class: 'm-top' },
+    h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Open menu', onclick: open }, svg(ICON.menu, 22)),
+    h('span', { class: 'm-brand' }, mark(), h('b', { text: title })),
+    h('a', { class: 'avatar sm', href: '#account', 'aria-label': 'Your account', text: initials(user.name || user.email) }))
+  const bottom = h('nav', { class: 'm-tabs', 'aria-label': 'Main' }, ...primary.map((n) => link(n, 'm-tab')),
+    h('button', { class: `m-tab${moreOn ? ' on' : ''}`, type: 'button', onclick: open }, svg(ICON.more, 20), h('span', { class: 'nav-lbl', text: 'More' })))
+  root.addEventListener('keydown', (e) => { if (e.key === 'Escape') close() })
+  root.append(side, h('div', { class: 'scrim', onclick: close }), h('div', { class: 'shell-main' }, top, banner, h('div', { id: 'flash', 'aria-live': 'polite' }), h('div', { class: 'page' }, main)), bottom)
+  return root
+}
+
+/** A page's title row, with optional actions on the right. */
+export const pageHead = (title, sub, ...actions) => h('div', { class: 'page-head' },
+  h('div', {}, h('h1', { text: title }), sub ? h('p', { class: 'muted', text: sub }) : null),
+  actions.filter(Boolean).length ? h('div', { class: 'page-acts' }, ...actions) : null)
+
+/** A figure on the dashboard. */
+export const kpi = (n, label, { icon, hot, href, note } = {}) => h(href ? 'a' : 'div', { class: `kpi${hot ? ' hot' : ''}`, href },
+  icon ? h('span', { class: 'kpi-ic' }, svg(ICON[icon], 20)) : null,
+  h('span', { class: 'kpi-t' }, h('b', { text: String(n) }), h('span', { text: label }), note ? h('small', { text: note }) : null))
+
+/** Read-only stars, e.g. 4.5 → ★★★★½ (rounded to whole stars). */
+export const stars = (n, sz = 14) => h('span', { class: 'stars', title: n ? `${n} out of 5` : 'Not rated', 'aria-label': n ? `Rated ${n} out of 5` : 'Not rated' },
+  ...[1, 2, 3, 4, 5].map((i) => h('span', { class: i <= Math.round(n || 0) ? 'on' : '' }, svg(ICON.star, sz))))
+
+/** Pick 1 to 5 stars. Returns { el, get value() }. */
+export function starPicker(name = 'Rating') {
+  let value = 0
+  const btns = [1, 2, 3, 4, 5].map((i) => h('button', { type: 'button', class: 'star-btn', 'aria-label': `${i} star${i > 1 ? 's' : ''}`, onclick: () => { value = value === i ? 0 : i; paint() } }, svg(ICON.star, 22)))
+  const paint = () => btns.forEach((b, i) => { b.classList.toggle('on', i < value); b.setAttribute('aria-pressed', String(i < value)) })
+  const el = h('span', { class: 'star-pick', role: 'group', 'aria-label': name }, ...btns)
+  return { el, get value() { return value }, reset() { value = 0; paint() } }
+}
+
+let openPanel = null
+/** A panel that slides in from the right (full screen on phones). Returns { el, close }. */
+export function panel(title, body, { onClose, wide } = {}) {
+  openPanel?.close(true)
+  const prev = document.activeElement
+  const close = (silent) => {
+    wrap.classList.remove('in')
+    setTimeout(() => wrap.remove(), 200)
+    document.removeEventListener('keydown', esc)
+    document.body.classList.remove('panel-open')
+    if (openPanel === api_) openPanel = null
+    if (!silent) { onClose?.(); prev?.focus?.() }
+  }
+  const esc = (e) => { if (e.key === 'Escape') close() }
+  const head = h('div', { class: 'panel-h' }, h('h2', { text: title }), h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Close', onclick: () => close() }, svg(ICON.close, 20)))
+  const box = h('div', { class: `panel${wide ? ' wide' : ''}`, role: 'dialog', 'aria-modal': 'true', 'aria-label': title }, head, h('div', { class: 'panel-b' }, body))
+  const wrap = h('div', { class: 'panel-wrap' }, h('div', { class: 'panel-scrim', onclick: () => close() }), box)
+  document.body.append(wrap)
+  document.body.classList.add('panel-open')
+  document.addEventListener('keydown', esc)
+  requestAnimationFrame(() => { wrap.classList.add('in'); head.querySelector('button').focus() })
+  const api_ = { el: box, body: box.querySelector('.panel-b'), close, setBody: (b) => box.querySelector('.panel-b').replaceChildren(b) }
+  openPanel = api_
+  return api_
+}
+export const closePanel = () => openPanel?.close(true)
+
+/** An empty state: icon, title, words, optional button. */
+export const empty = (icon, title, text, action = null) => h('div', { class: 'empty-state' },
+  h('span', { class: 'empty-ic' }, svg(ICON[icon] || ICON.spark, 26)), h('h3', { text: title }), text ? h('p', { class: 'muted', text }) : null, action)
+
+/** The demo account notice. */
+export const demoBanner = (on) => on ? h('div', { class: 'demo-banner', role: 'note' }, h('b', { text: 'Demo account. ' }), 'Look around freely: nothing you do here is saved, and the data is made up.') : ''

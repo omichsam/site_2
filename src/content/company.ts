@@ -12,7 +12,7 @@ const defaults = {
   description:
     "Avenyra Global is a human resource outsourcing, recruitment and workforce solutions company. The firm works with businesses, institutions, government organisations, NGOs and people seeking employment.",
   metaDescription:
-    "Avenyra Global provides human resource outsourcing, recruitment, payroll and workforce solutions for organisations in Kenya and internationally.",
+    "Avenyra Global is an HR services company in Nairobi, Kenya: HR outsourcing, recruitment, payroll, temporary staffing and HR compliance for employers in Kenya and abroad.",
   principles: [
     {
       title: "People First.",

@@ -9026,6 +9026,9 @@ function clientPortalPanel(companyId, company) {
       h('span', { class: 'avatar sm', text: initials(u.name || u.email) }),
       h('span', { class: 't' }, h('b', { text: u.name || u.email }), h('span', { text: [u.job_title, u.email, u.status === 'disabled' ? 'paused' : u.last_seen_at ? `last signed in ${ago(u.last_seen_at)}` : 'not signed in yet'].filter(Boolean).join(' · ') })),
       manage ? h('span', { class: 'r cp-acts' },
+        h('button', { class: 'link-btn', type: 'button', text: u.client_role === 'viewer' ? 'Viewer · make manager' : 'Manager · make viewer', title: 'Managers can move candidates, propose interviews, post vacancies and invite colleagues. Viewers only look.', onclick: async () => {
+          try { await call(`/api/clients/users/${u.id}`, { method: 'PATCH', body: JSON.stringify({ role: u.client_role === 'viewer' ? 'manager' : 'viewer' }) }); draw() } catch (x) { toast(x.message, true) }
+        } }),
         h('button', { class: 'link-btn', type: 'button', text: u.status === 'disabled' ? 'Restore' : 'Pause', onclick: async () => {
           try { await call(`/api/clients/users/${u.id}`, { method: 'PATCH', body: JSON.stringify({ status: u.status === 'disabled' ? 'active' : 'disabled' }) }); draw() } catch (x) { toast(x.message, true) }
         } }),
@@ -9038,7 +9041,18 @@ function clientPortalPanel(companyId, company) {
       h('div', { class: 'panel-h' }, h('h3', { text: 'Client portal' }),
         h('a', { class: 'btn btn-quiet btn-small', href: d.portal, target: '_blank', rel: 'noopener' }, 'Open the portal', h('span', { 'aria-hidden': 'true', text: ' ↗' }))),
       h('div', { class: 'pad cp-body' },
-        h('p', { class: 'fine cp-intro', text: `People at ${company.name} sign in with their email (a code each time) to follow their vacancies, review the candidates you share and give feedback. They only see what you share.` }),
+        h('p', { class: 'fine cp-intro', text: `People at ${company.name} sign in to follow their vacancies, move candidates through their own pipeline, rate them, propose interview times and post new vacancies (which wait for your review before they go live).` }),
+        h('div', { class: 'cp-sect' },
+          h('h4', { text: 'What they see of the applicants' }),
+          h('div', { class: 'cp-access' }, ...[
+            ['shortlist', 'Only the candidates we share', 'Our team picks who they see, and whether the CV goes with it. Contact details stay with us.'],
+            ['full', 'Every applicant', 'All applicants to their vacancies, with names, email, phone and CVs. Only choose this when the client is the data controller for these applications (for example, under your agreement with them).'],
+          ].map(([key, title, note]) => h('label', { class: `cp-choice${d.access === key ? ' on' : ''}` },
+            h('input', { type: 'radio', name: `cp-access-${companyId}`, value: key, checked: d.access === key, disabled: !manage, onchange: async () => {
+              if (key === 'full' && !confirm(`Give ${company.name} every applicant to their vacancies, with contact details and CVs?`)) { draw(); return }
+              try { await call(`/api/clients/company/${companyId}`, { method: 'PATCH', body: JSON.stringify({ access: key }) }); toast('Access changed'); draw() } catch (x) { toast(x.message, true); draw() }
+            } }),
+            h('span', {}, h('b', { text: title }), h('span', { class: 'fine', text: note })))))),
         h('div', { class: 'cp-sect' },
           h('h4', { text: `Who has access${d.users.length ? ` (${d.users.length})` : ''}` }),
           d.users.length ? h('ul', { class: 'todo' }, ...d.users.map(userRow)) : h('p', { class: 'cp-empty', text: manage ? 'No one has access yet. Invite someone below.' : 'No one has access yet.' })),
@@ -9080,7 +9094,8 @@ function clientCard(e) {
               h('button', { class: 'btn btn-quiet btn-small', type: 'button', text: 'Stop sharing', onclick: () => set(false, false) })]
             : [h('button', { class: 'btn btn-primary btn-small', type: 'button', text: 'Share with client', onclick: () => set(true, false) }),
               d.canShareCv && d.hasCv ? h('button', { class: 'btn btn-quiet btn-small', type: 'button', text: 'Share with the CV', onclick: () => set(true, true) }) : null]) : null,
-        d.shared ? h('p', { class: 'fine', text: 'They see the name, stage, location, experience, education, skills and summary: never contact details, notes or scores.' }) : null,
+        d.shared ? h('p', { class: 'fine', text: 'They see the name, location, experience, education, skills and summary: never your notes or scores, nor contact details unless the CV is shared or the company has full access.' }) : null,
+        d.clientStage ? h('p', { class: 'fine' }, 'In their pipeline: ', h('b', { text: d.clientStage })) : null,
         d.feedback.length ? h('ul', { class: 'client-fb' }, ...d.feedback.map((f) => h('li', {},
           h('span', { class: `tag fb-${f.decision}`, text: f.label }), h('span', { class: 'fine', text: ` ${f.author} · ${agoLong(f.created_at)}` }), f.note ? h('div', { class: 'fb-note', text: f.note }) : null))) : null)))
   }
