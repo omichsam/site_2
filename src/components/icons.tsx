@@ -118,6 +118,15 @@ export function TeamIcon({ size = 18 }: IconProps) {
   );
 }
 
+export function UserIcon({ size = 16 }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <circle cx="12" cy="8" r="3.75" stroke="currentColor" strokeWidth="1.8" />
+      <path d="M4.75 20c.85-3.7 3.7-5.75 7.25-5.75S18.4 16.3 19.25 20" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+    </svg>
+  );
+}
+
 export function CheckIcon({ size = 18 }: IconProps) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">

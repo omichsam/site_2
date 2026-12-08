@@ -10,7 +10,7 @@ button.small, .btn.small { padding: 5px 11px; font-size: 13.5px; }
 .btn.quiet { border-color: var(--line); color: var(--ink); font-weight: 500; }
 .btn:hover { background: var(--indigo); color: #fff; }
 .hello { display: grid; gap: 4px; }
-input[type="email"], input[type="password"], input[type="text"], input[type="tel"], input[type="url"], input[type="number"], input[type="date"] { font: inherit; font-weight: 400; width: 100%; padding: 9px 11px; border: 1px solid #D6D0E6; border-radius: 10px; background: #fff; color: var(--ink); }
+input:not([type]), input[type="email"], input[type="password"], input[type="text"], input[type="tel"], input[type="url"], input[type="number"], input[type="date"] { font: inherit; font-weight: 400; width: 100%; padding: 9px 11px; border: 1px solid #D6D0E6; border-radius: 10px; background: #fff; color: var(--ink); }
 input:focus, textarea:focus, select:focus { outline: none; border-color: var(--peri); box-shadow: 0 0 0 3px rgba(113, 73, 204, .15); }
 .msg[hidden] { display: none; }
 
@@ -111,7 +111,7 @@ body:has(.auth) { font-family: Inter, system-ui, -apple-system, "Segoe UI", Robo
 .signin-sub { margin-top: -10px; font-size: 15px; }
 .signin form { gap: 14px; }
 .signin label { gap: 7px; font-size: 13.5px; color: var(--ink); }
-.signin input[type="email"], .signin input[type="password"], .signin input[type="text"] { height: 48px; padding: 0 14px; border-radius: 12px; font-size: 15.5px; border-color: #DCD6EA; transition: border-color .15s, box-shadow .15s; }
+.signin input:not([type]), .signin input[type="email"], .signin input[type="password"], .signin input[type="text"], .signin input[type="tel"] { height: 48px; padding: 0 14px; border-radius: 12px; font-size: 15.5px; border-color: #DCD6EA; transition: border-color .15s, box-shadow .15s; }
 .signin input:hover { border-color: #C3BAD9; }
 .signin input:focus { border-color: var(--peri); box-shadow: 0 0 0 4px rgba(113, 73, 204, .14); }
 .signin input::placeholder { color: #A9A3BD; }
@@ -151,6 +151,43 @@ button.link:hover { background: none; color: var(--indigo); }
 .spinner { width: 34px; height: 34px; border-radius: 50%; border: 3px solid #ECE8F4; border-top-color: var(--orange); animation: spin .8s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
+/* Job seeker | Employer: the first choice on the card. */
+.roles { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: -6px -6px 2px; }
+.roles button { height: 46px; justify-content: center; gap: 8px; border: 1px solid var(--line); border-radius: 12px; background: #FBFAFD; color: var(--soft); font-size: 14.5px; transition: border-color .15s, background .15s, color .15s; }
+.roles button:hover { background: #fff; color: var(--indigo); border-color: #CFC7E3; }
+.roles button.on { background: #fff; color: var(--indigo); border-color: var(--orange); box-shadow: inset 0 0 0 1px var(--orange), 0 6px 16px -10px rgba(223, 110, 40, .7); }
+.roles button.on svg { color: var(--orange); }
+.signin-head { display: grid; gap: 6px; }
+.signin-head .signin-sub { margin-top: 0; }
+button.quiet.wide { box-shadow: none; }
+.signin textarea, .signin select { min-height: 48px; border-radius: 12px; border-color: #DCD6EA; font-size: 15px; padding: 11px 14px; }
+.signin textarea { min-height: 84px; resize: vertical; }
+.signin .grid2 { gap: 14px; }
+
+.label-row { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+button.link.small { font-size: 13px; }
+.signin .hint { font-size: 12.5px; font-weight: 400; color: #8C86A3; }
+.signin-note.center { text-align: center; }
+.alt-btns { display: grid; gap: 10px; }
+.alt-btns button svg { color: var(--orange); }
+.back-btn { justify-self: start; height: 32px; padding: 0 10px 0 6px; gap: 4px; border: 0; border-radius: 8px; background: none; color: var(--soft); font-size: 14px; font-weight: 500; margin: -8px 0 -6px -6px; }
+.back-btn:hover { background: #F0EDF7; color: var(--indigo); }
+.inline-form { display: flex; align-items: flex-end; gap: 10px; flex-wrap: wrap; }
+.inline-form label { flex: 1 1 220px; }
+
+/* Employer sign-up steps */
+.stepper { list-style: none; margin: 0 0 4px; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; counter-reset: s; }
+.stepper li { position: relative; display: grid; justify-items: center; gap: 6px; text-align: center; font-size: 12.5px; font-weight: 600; color: #8C86A3; }
+.stepper li:not(:last-child)::after { content: ''; position: absolute; top: 13px; left: calc(50% + 18px); right: calc(-50% + 18px); height: 2px; border-radius: 2px; background: var(--line); }
+.stepper li.done:not(:last-child)::after { background: var(--orange); }
+.stepper .dot { width: 28px; height: 28px; display: grid; place-items: center; border-radius: 50%; border: 2px solid var(--line); background: #fff; font-size: 12.5px; }
+.stepper li.done .dot { border-color: var(--orange); background: var(--orange); color: #fff; }
+.stepper li.now { color: var(--indigo); }
+.stepper li.now .dot { border-color: var(--orange); color: var(--orange); box-shadow: 0 0 0 4px #FDEEE4; }
+dl.summary { margin: 0; display: grid; grid-template-columns: max-content 1fr; gap: 8px 16px; padding: 14px 16px; border-radius: 12px; background: #FBFAFD; border: 1px solid var(--line); font-size: 14px; }
+dl.summary dt { color: var(--soft); font-weight: 600; }
+dl.summary dd { margin: 0; color: var(--ink); overflow-wrap: anywhere; }
+
 @media (max-width: 860px) {
   .auth { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
   .auth-side { gap: 18px; padding: 22px 22px 26px; }
@@ -165,5 +202,8 @@ button.link:hover { background: none; color: var(--indigo); }
   .signin { padding: 24px 20px; border-radius: 18px; }
   .signin h1 { font-size: 23px; }
 }
-@media (max-width: 380px) { .signin .oauth { grid-template-columns: 1fr; } }
+@media (max-width: 520px) { .signin .grid2 { grid-template-columns: 1fr; } }
+@media (max-width: 380px) { .signin .oauth { grid-template-columns: 1fr; } .roles button { font-size: 13.5px; } dl.summary { grid-template-columns: 1fr; gap: 2px; } dl.summary dd { margin-bottom: 6px; } }
 @media (prefers-reduced-motion: reduce) { .signin, .spinner { animation: none; } button.wide, .oauth-btn { transition: none; } }
+
+.demo-banner { padding: 10px 14px; border-radius: 12px; background: #FFF4DC; border: 1px solid #F3D9A4; color: #6B4300; font-size: 14px; }

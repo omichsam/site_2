@@ -383,18 +383,22 @@ function pwRules(input, confirm) {
 function authLayout(...formChildren) {
   clearInterval(state.timer)
   const form = h('form', { novalidate: false }, h('div', { class: 'logo' }, h('img', { class: 'logo-mark', src: '/brand/avenyra-mark.png', alt: '', width: 28, height: 30 }), h('span', { style: 'color: var(--indigo)', text: 'Avenyra Portal' })), ...formChildren)
+  const tick = '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M5 12.5l4.2 4.2L19 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>'
+  const point = (t) => { const li = h('li', {}, h('span', { class: 'tick' }), t); li.firstChild.innerHTML = tick; return li }
   app.replaceChildren(h('div', { class: 'login' },
     h('aside', { class: 'login-art' },
-      h('div', { class: 'logo' }, h('img', { class: 'logo-mark', src: '/brand/avenyra-mark-light.png', alt: '', width: 28, height: 30 }), 'Avenyra Global'),
+      h('img', { class: 'login-logo', src: '/brand/avenyra-logo-light.png', alt: 'Avenyra Global', width: 150, height: 50 }),
       h('div', {},
+        h('p', { class: 'login-eyebrow', text: 'Team portal' }),
         h('h2', { text: 'Every website form, answered on time.' }),
         h('p', { text: 'Contact enquiries and CVs arrive here, with the full email conversation, follow-up dates and numbers that show what is working.' }),
-        h('ul', {}, h('li', { text: 'Reply by email from here or from your mailbox' }), h('li', { text: 'Never miss a follow-up' }), h('li', { text: 'See where your enquiries come from' })),
+        h('ul', {}, point('Reply by email from here or from your mailbox'), point('Never miss a follow-up'), point('See where your enquiries come from')),
       ),
       h('p', { class: 'fine', style: 'color: rgba(255,255,255,.55)', text: 'New Avenues. Shared Growth.' }),
     ),
-    h('main', { class: 'login-main' }, form),
-  ))
+    h('main', { class: 'login-main' }, h('div', { class: 'login-inner' }, h('div', { class: 'login-card' }, form),
+      h('p', { class: 'login-other' }, 'Looking for a job, or hiring with us? ', h('a', { href: '/account', text: 'Sign in here' }))),
+  )))
   setTimeout(() => form.querySelector('input')?.focus(), 0)
   return form
 }
@@ -579,7 +583,7 @@ function parseHash() {
   if (settingsGroup) return { page: 'settings', group: settingsGroup[1] }
   if (path === 'settings') return { page: 'settings', group: null }
   if (path === 'tasks') return { page: 'tasks', kind: params.get('kind') || '' }
-  if (['users', 'roles', 'account', 'roadmap', 'jobs', 'analytics', 'website', 'media', 'publishing', 'contacts', 'companies', 'activity', 'talent', 'setup'].includes(path)) return { page: path }
+  if (['users', 'roles', 'account', 'roadmap', 'jobs', 'analytics', 'website', 'media', 'publishing', 'contacts', 'companies', 'activity', 'talent', 'setup', 'demo'].includes(path)) return { page: path }
   const doc = path.match(/^website\/([\w.]+)$/)
   if (doc) return { page: 'doc', key: doc[1] }
   const person = path.match(/^contacts\/(\d+)$/)
@@ -629,6 +633,7 @@ async function route() {
   if (r.page === 'contacts') { await renderContacts(); return }
   if (r.page === 'contact') { await renderContact(r.id); return }
   if (r.page === 'companies') { await renderCompanies(); return }
+  if (r.page === 'demo') { await renderDemo(); return }
   if (r.page === 'company') { await renderCompany(r.id); return }
   if (r.page === 'activity') { await renderActivity({ security: !!r.security }); return }
   if (r.page === 'reports') { await renderReports(); return }
@@ -674,7 +679,7 @@ const inboxHash = (form = state.form) => (form === 'enquiry' ? '#/contact' : for
 // ---------- frame: side menu, top bar, phone tabs ----------
 const PAGE_TITLES = { overview: 'Overview', users: 'Users', user: 'Users', roles: 'Roles and access', account: 'My account', settings: 'Settings', roadmap: 'Coming next', jobs: 'Vacancies', job: 'Vacancies', analytics: 'Analytics', tasks: 'Tasks', talent: 'Candidates', setup: 'Setup guide',
   recruit: 'Recruitment overview', screening: 'Screening and shortlisting', interviews: 'Interviews and assessments', offers: 'Offers and selection', pool: 'Talent pool', candidate: 'Candidates', 'recruit-reports': 'Recruitment analytics', reports: 'Reports and exports',
-  website: 'Website', doc: 'Website', media: 'Images', publishing: 'Publishing', contacts: 'Contacts', contact: 'Contacts', companies: 'Companies', company: 'Companies', activity: 'Activity log' }
+  website: 'Website', doc: 'Website', media: 'Images', publishing: 'Publishing', contacts: 'Contacts', contact: 'Contacts', companies: 'Companies', company: 'Companies', demo: 'Demo accounts', activity: 'Activity log' }
 const NAV_PARENT = { user: 'users', job: 'jobs', doc: 'website', contact: 'contacts', company: 'companies', candidate: 'talent' }
 
 function closeMenus() { document.querySelectorAll('.menu-pop').forEach((m) => { m.hidden = true }); document.querySelectorAll('[aria-expanded="true"].menu-btn').forEach((b) => b.setAttribute('aria-expanded', 'false')) }
@@ -4255,7 +4260,8 @@ async function renderCompanies() {
   const box = document.getElementById('content')
   const q = state.companyQ || ''
   let data
-  try { data = await call(`/api/companies?q=${encodeURIComponent(q)}`) } catch (e) { if (e.message !== 'signed out') fill(box, h('div', { class: 'card empty' }, h('span', { text: e.message }))); return }
+  let signups = null
+  try { [data, signups] = await Promise.all([call(`/api/companies?q=${encodeURIComponent(q)}`), q ? null : call('/api/clients/signups').catch(() => null)]) } catch (e) { if (e.message !== 'signed out') fill(box, h('div', { class: 'card empty' }, h('span', { text: e.message }))); return }
   if (state.page !== 'companies') return
   fill(box, h('div', { class: 'page' },
     pageHead('Companies', 'Organisations people have written from. New ones are added automatically from the forms.',
@@ -4265,6 +4271,7 @@ async function renderCompanies() {
         if (!name) return
         try { const r = await call('/api/companies', { method: 'POST', body: JSON.stringify({ name }) }); location.hash = `#/companies/${r.id}` } catch (x) { toast(x.message, true) }
       }, text: '+ Add company' })),
+    signups?.signups.length ? signupsPanel(signups) : null,
     h('input', { class: 'mini-search wide', type: 'search', placeholder: 'Search companies', value: q, oninput: (e) => {
       state.companyQ = e.target.value; clearTimeout(state.cT); state.cT = setTimeout(async () => { await renderCompanies(); const s = document.querySelector('.mini-search'); s?.focus(); s?.setSelectionRange(s.value.length, s.value.length) }, 250)
     } }),
@@ -4277,6 +4284,93 @@ async function renderCompanies() {
         h('td', { text: c.last_contact ? agoLong(c.last_contact) : '–' }))))))
       : h('div', { class: 'card empty' }, icon('briefcase'), h('span', { text: q ? 'No company matches.' : 'No companies yet.' })),
   ))
+}
+
+/** Settings → Demo accounts (admins only): switch the two test sign-ins on and off. */
+async function renderDemo(shown = null) {
+  const box = document.getElementById('content')
+  if (state.user?.role !== 'admin') { fill(box, emptyCard('Only admins can manage the demo accounts.')); return }
+  let d
+  try { d = await call('/api/demo') } catch (e) { if (e.message !== 'signed out') fill(box, emptyCard(e.message)); return }
+  if (state.page !== 'demo') return
+  const act = async (kind, body, msg) => {
+    try { const r = await call(`/api/demo/${kind}`, { method: 'POST', body: JSON.stringify(body) }); toast(msg); renderDemo(r.password ? { kind, ...r } : null) } catch (x) { toast(x.message, true) }
+  }
+  const copyBtn = (text, what) => h('button', { class: 'btn btn-small', type: 'button', onclick: async () => { try { await navigator.clipboard.writeText(text); toast(`${what} copied`) } catch { prompt(`Copy the ${what.toLowerCase()}:`, text) } }, text: 'Copy' })
+  const card = (a) => {
+    const on = a.status === 'active'
+    const label = a.kind === 'client' ? 'Employer (client portal)' : 'Applicant (applicant account)'
+    const page = `${d.portal}/${a.kind === 'client' ? 'client' : 'account'}`
+    const fresh = shown?.kind === a.kind ? shown : null
+    return h('section', { class: 'panel demo-card' },
+      h('div', { class: 'panel-h' }, h('h3', { text: label }), h('span', { class: `tag ${on ? 'tag-ok' : ''}`, text: on ? 'On' : 'Off' })),
+      h('div', { class: 'pad stack' },
+        h('dl', { class: 'demo-dl' },
+          h('dt', { text: 'Sign in at' }), h('dd', {}, h('a', { href: page, target: '_blank', rel: 'noopener', text: page })),
+          h('dt', { text: 'Username' }), h('dd', {}, h('code', { text: a.username }), ' ', copyBtn(a.username, 'Username')),
+          h('dt', { text: 'Password' }), h('dd', {}, fresh ? [h('code', { class: 'demo-pw', text: fresh.password }), ' ', copyBtn(fresh.password, 'Password')]
+            : h('span', { class: 'fine', text: on ? `Set ${agoLong(a.password_set_at)}. It is shown only once: make a new one if you need it again.` : 'Made when you switch the account on.' })),
+          h('dt', { text: 'Last used' }), h('dd', { text: a.last_seen_at ? agoLong(a.last_seen_at) : 'Never' })),
+        fresh ? h('p', { class: 'notice', text: 'Copy the password now. It won’t be shown again.' }) : null,
+        h('div', { class: 'btn-row' },
+          on ? h('button', { class: 'btn btn-quiet btn-small', type: 'button', text: 'Switch off', onclick: () => act(a.kind, { on: false }, 'Demo account switched off. Anyone using it is signed out.') })
+            : h('button', { class: 'btn btn-primary btn-small', type: 'button', text: 'Switch on', onclick: () => act(a.kind, { on: true }, 'Demo account switched on') }),
+          on ? h('button', { class: 'btn btn-quiet btn-small', type: 'button', text: 'New password', onclick: () => { if (confirm('Make a new password? The old one stops working and anyone using the account is signed out.')) act(a.kind, { on: true }, 'New password made') } }) : null)))
+  }
+  fill(box, h('div', { class: 'page narrow' },
+    h('a', { class: 'back-link', href: '#/settings' }, icon('back'), 'Settings'),
+    pageHead('Demo accounts', 'Test sign-ins for the applicant account and the client portal, on the live site. Only admins see this page.'),
+    h('div', { class: 'card demo-rules' }, h('b', { text: 'What a demo account can do' }),
+      h('ul', {}, h('li', { text: 'Look around: the applicant sees sample applications and the real open vacancies; the employer sees a made-up company with made-up candidates, never a real client’s.' }),
+        h('li', { text: 'Nothing else: every save, upload, application, feedback or request is refused. No emails are sent and nothing is added to the activity log.' }),
+        h('li', { text: 'Sign in with the username (or demo.…@demo.invalid address) and the password below. Email links, Google and LinkedIn don’t work for these accounts.' }))),
+    ...d.accounts.map(card)))
+}
+
+/** Employers who signed up on the client portal and wait for the team to link them to a company. */
+function signupsPanel(d) {
+  const row = (u) => {
+    const pick = h('select', { 'aria-label': `Company for ${u.name || u.email}` },
+      h('option', { value: 'new', text: `New company: ${u.company || '(no name given)'}` }),
+      ...u.matches.map((m) => h('option', { value: String(m.id), text: `Existing: ${m.name}`, selected: u.matches.length === 1 && m.name.toLowerCase() === (u.company || '').toLowerCase() })),
+      h('option', { value: 'other', text: 'Another existing company…' }))
+    pick.addEventListener('change', async () => {
+      if (pick.value !== 'other' || pick.dataset.loaded) return
+      pick.dataset.loaded = '1'
+      try {
+        const { companies } = await call('/api/clients/companies')
+        pick.querySelector('option[value=other]').remove()
+        pick.append(h('optgroup', { label: 'All companies' }, ...companies.map((c) => h('option', { value: String(c.id), text: c.name }))))
+        pick.value = String(companies[0]?.id ?? 'new')
+      } catch (x) { toast(x.message, true) }
+    })
+    const approve = h('button', { class: 'btn btn-primary btn-small', type: 'button', text: 'Approve', onclick: async () => {
+      if (pick.value === 'other') return toast('Choose the company first.', true)
+      approve.disabled = true
+      try {
+        const r = await call(`/api/clients/signups/${u.id}`, { method: 'POST', body: JSON.stringify(pick.value === 'new' ? {} : { companyId: Number(pick.value) }) })
+        toast(`${u.name || u.email} can now use the client portal. We emailed them.`)
+        location.hash = `#/companies/${r.companyId}`
+      } catch (x) { toast(x.message, true); approve.disabled = false }
+    } })
+    const decline = h('button', { class: 'link-btn danger', type: 'button', text: 'Decline', onclick: async () => {
+      if (!confirm(`Decline ${u.name || u.email}'s sign-up? Their account is deleted and they get a polite email.`)) return
+      try { await call(`/api/clients/signups/${u.id}`, { method: 'DELETE' }); toast('Sign-up declined'); renderCompanies() } catch (x) { toast(x.message, true) }
+    } })
+    const facts = [u.jobTitle, u.email, u.phone, u.website, u.size && `${u.size} people`].filter(Boolean).join(' · ')
+    return h('li', { class: 'su-row' },
+      h('span', { class: 'avatar sm', text: initials(u.name || u.email) }),
+      h('div', { class: 'su-main' },
+        h('b', { text: `${u.name || u.email}${u.company ? ` · ${u.company}` : ''}` }),
+        h('span', { class: 'fine', text: `${facts} · signed up ${ago(u.at)}` }),
+        u.needs ? h('p', { class: 'su-needs', text: `Hiring for: ${u.needs}` }) : null),
+      d.canManage ? h('div', { class: 'su-acts' }, pick, approve, decline) : null)
+  }
+  return h('section', { class: 'panel signups' },
+    h('div', { class: 'panel-h' }, h('h3', {}, 'Employer sign-ups ', h('span', { class: 'tag tag-due', text: String(d.signups.length) }))),
+    h('div', { class: 'pad' },
+      h('p', { class: 'fine', text: 'These people created an employer account on the client portal. Link each one to their company to give them access, or decline it. Until then they see nothing.' }),
+      h('ul', { class: 'su-list' }, ...d.signups.map(row))))
 }
 
 async function renderCompany(id) {
@@ -5538,6 +5632,7 @@ async function renderSettingsHome() {
     h('div', { class: 'set-grid' },
       can('users.manage') ? h('a', { class: 'set-card', href: '#/users' }, h('span', { class: 'set-ic' }, icon('users')), h('span', {}, h('b', { text: 'Users' }), h('span', { class: 'fine', text: 'Invite people and change their access.' })), h('span', { class: 'go', text: '›' })) : null,
       can('roles.manage') ? h('a', { class: 'set-card', href: '#/roles' }, h('span', { class: 'set-ic' }, icon('shield')), h('span', {}, h('b', { text: 'Roles and access' }), h('span', { class: 'fine', text: 'What each role can see and do.' })), h('span', { class: 'go', text: '›' })) : null,
+      state.user?.role === 'admin' ? h('a', { class: 'set-card', href: '#/demo' }, h('span', { class: 'set-ic' }, icon('shield')), h('span', {}, h('b', { text: 'Demo accounts' }), h('span', { class: 'fine', text: 'Test sign-ins for the applicant and employer portals. They can’t change anything.' })), h('span', { class: 'go', text: '›' })) : null,
       h('a', { class: 'set-card', href: '#/account' }, h('span', { class: 'set-ic' }, icon('users')), h('span', {}, h('b', { text: 'My account' }), h('span', { class: 'fine', text: 'Your profile, password and preferences.' })), h('span', { class: 'go', text: '›' }))),
   ))
 }

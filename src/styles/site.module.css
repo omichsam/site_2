@@ -199,6 +199,14 @@
 .page .navlinks a.navActive { color: var(--indigo); font-weight: 600; }
 .navlinks a.navActive::after { transform: scaleX(1); }
 .navcta { display: flex; align-items: center; gap: 10px; flex: none; }
+.page a.navSignIn {
+  display: inline-flex; align-items: center; gap: 7px;
+  padding: 10px 14px; border-radius: 999px;
+  color: var(--indigo); font-size: 14px; font-weight: 600; white-space: nowrap;
+  transition: background-color .2s ease, color .2s ease;
+}
+.page a.navSignIn:hover { background: #F3F0FA; color: var(--orange); }
+.page a.navSignIn:focus-visible { outline: 2px solid var(--orange); outline-offset: 2px; }
 .navBtnGhost {
   display: inline-flex;
   align-items: center;

@@ -94,7 +94,7 @@ const defaults = {
       title: 'Your portal with Avenyra',
       text: 'One place for candidates, clients and our team.',
       applicant: { title: 'Job seekers', text: 'Track applications and apply in a few clicks.', cta: 'Sign in or join', note: 'One-click sign-in by email.' },
-      client: { title: 'Employers', text: 'Follow vacancies and review shortlists.', cta: 'Client sign-in', note: 'By invitation from your Avenyra contact.' },
+      client: { title: 'Employers', text: 'Follow vacancies and review shortlists.', cta: 'Sign in or sign up', note: 'New employers are confirmed within a working day.' },
       recruiter: { title: 'Avenyra team', text: 'Vacancies, interviews and the inbox.', cta: 'Staff sign-in', note: 'For Avenyra staff accounts.' },
     },
     insights: { eyebrow: 'Insights', title: 'Practical notes on people and work.', link: 'All insights', count: 3 },

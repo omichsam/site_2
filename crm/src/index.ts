@@ -23,7 +23,7 @@ import { type Env, clean, clientIp, DONE, fail, FORMS, isEmail, json, list, nowI
 import { analyticsRoute, sendScheduledReports } from './analytics'
 import { publicHit } from './site-stats'
 import { deleteBlob, fileLimit, openBlob, putBlob, readBlob } from './blobs'
-import { clientsStaffRoute, jobAlerts, portalRoute, prunePortal } from './portals'
+import { clientsStaffRoute, demoStaffRoute, jobAlerts, portalRoute, prunePortal } from './portals'
 import { applicantRoute, atsRoute, candidateRetention, jobsFeed, readCv } from './ats'
 import { BOXES, boxWhere, conversationExtras, deleteMailData, mailRoute, searchWhere, sendDue, sweepSoon, trackOpen } from './mailbox'
 
@@ -328,6 +328,7 @@ async function api(req: Request, env: Env, url: URL, ctx: ExecutionContext): Pro
   if (account) return account
   if (path.startsWith('/api/roles')) return rolesRoute(req, env, path, me)
   if (path.startsWith('/api/clients/')) return clientsStaffRoute(req, env, path, me)
+  if (path === '/api/demo' || path.startsWith('/api/demo/')) return demoStaffRoute(req, env, path, me)
   if (path.startsWith('/api/integrations')) return integrationsRoute(req, env, path, me)
   if (path.startsWith('/api/settings/ai')) return aiSettingsRoute(req, env, path, me)
   if (path.startsWith('/api/settings')) return settingsRoute(req, env, path, me)

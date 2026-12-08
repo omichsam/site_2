@@ -1,9 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, NavLink, useLocation } from 'react-router-dom'
 import styles from '../styles/site.module.css'
-import { ArrowRightIcon, BrandLogo, EnvelopeIcon, PhoneIcon } from './icons'
+import { ArrowRightIcon, BrandLogo, EnvelopeIcon, PhoneIcon, UserIcon } from './icons'
 import { CONTACT, nav } from '../content/company'
 import { settings, telHref } from '../content/settings'
+import { CRM_API } from '../lib/portal'
+
+// One sign-in for job seekers and employers (they choose on the page); staff have a link there too.
+const SIGN_IN = CRM_API ? `${CRM_API}/account` : ''
 
 // Home is reached through the logo, so the desktop menu lists the other pages,
 // Contact Us included. The one button is Request a Consultation.
@@ -86,6 +90,12 @@ export default function Header() {
             </ul>
 
             <div className={styles.navcta}>
+              {SIGN_IN && (
+                <a href={SIGN_IN} className={styles.navSignIn}>
+                  <UserIcon size={16} />
+                  <span>Sign in</span>
+                </a>
+              )}
               {settings.navigation.ctaLabel && (
                 <Link to={settings.navigation.ctaHref} className={styles.navBtnPrimary}>
                   {settings.navigation.ctaLabel}
@@ -153,6 +163,11 @@ export default function Header() {
             <Link to={settings.navigation.ctaHref} onClick={close} className={`${styles.btn} ${styles.btnPrimary}`}>
               {settings.navigation.ctaLabel}
             </Link>
+          )}
+          {SIGN_IN && (
+            <a href={SIGN_IN} onClick={close} className={`${styles.btn} ${styles.btnGhost}`}>
+              <UserIcon size={16} /> Sign in or sign up
+            </a>
           )}
           <p className={styles.drawerLabel}>Talk to us</p>
           <div className={styles.drawerContact}>

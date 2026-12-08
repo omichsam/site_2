@@ -403,18 +403,20 @@ Most of these are set in **Settings → Recruitment → Stage emails** and **Can
 
 Two extra sign-in pages are served by the portal. The website home page links to both, plus the staff sign-in, in a "Your portal with Avenyra" section.
 
-**Ways to sign in** (staff keep their own email and password sign-in):
+**One sign-in page for both portals.** `/account` and `/client` show the same page. At the top, people choose *Job seeker* or *Employer*. The page then offers *Sign in* (the default) or *Create account*. Staff keep their own sign-in, which links to this page.
 
-| Method | Applicants | Clients |
+| Way in | Job seekers | Employers |
 |---|---|---|
-| Emailed **one-click link** and **6-digit code**, in the same email. Both work once, for 10 minutes. | yes | yes, if invited |
-| **Continue with Google** | yes | yes, if invited |
-| **Continue with LinkedIn** | yes | yes, if invited |
-| **Password**, which they set, change or remove under *Profile & CV* (at least 10 characters) | yes | no |
+| **Email or username + password**: the default. They choose both under *Create account*, and an emailed link confirms the address before the account exists. | yes | yes |
+| **Email me a sign-in link** (a one-click link and a 6-digit code). This is also the way back in after a forgotten password. | yes | yes |
+| **Continue with Google** / **Continue with LinkedIn** | yes | yes |
 
-- Google and LinkedIn match the person by the email address the provider has verified. An applicant account is made on first sign-in. A client must sign in with the exact address they were invited with.
-- The Google and LinkedIn buttons appear only once their keys are set (see below). Until then, the page shows the email and password options only.
-- The *Apply* button on the website's Jobs page opens `/account#apply=<role>`. That target is kept through every sign-in method, Google and LinkedIn included.
+- Any first sign-in creates the account. The username and password can be changed later under *Profile & CV* (job seekers) or *Account* (employers).
+- **Employers sign up themselves.** Their account starts *pending*. They send their company details (name, phone, website, size, hiring needs) and see "we're checking your details", but nothing else. Staff approve them under **Companies → Employer sign-ups**: link them to an existing company or create a new one, or decline. Either way the employer gets an email. Inviting someone from a company page still works, and it also approves a pending sign-up from that address.
+- Google and LinkedIn accept only an email address the provider has verified. Their buttons appear only once the keys are set (see below).
+- The *Apply* button on the website's Jobs page opens `/account#apply=<role>`. That target is kept through every way of signing in.
+
+**Demo accounts (for testing on the live site).** Under **Settings → Demo accounts** (admins only) there is one job seeker (`demo.applicant`) and one employer (`demo.employer`). They are **off** until an admin switches them on. Switching one on creates a fresh password, which is shown once; *New password* replaces it, and *Switch off* ends any session. A demo account can't change anything: every save, upload, application, feedback or request is refused before it runs, no email is sent, and nothing is written to the activity log. The employer sees a made-up company with made-up candidates, never a real client's. The job seeker sees sample applications next to the real open vacancies.
 
 **Setting up Google** (free):
 1. In [Google Cloud console](https://console.cloud.google.com/) go to *APIs & Services*, then *OAuth consent screen*. Choose *External*, and set the app name, logo and the support email.

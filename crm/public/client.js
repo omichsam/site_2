@@ -1,12 +1,15 @@
-// The client portal: /client. For people at a client company, invited by the team. They follow
-// their company's vacancies, see the candidates shared with them, give feedback and ask for a vacancy.
-import { api, busy, flash, h, signInPage, tabs, topBar, when } from './portal-kit.js'
+// The client portal: /client. For people at a client company. They follow their company's
+// vacancies, see the candidates shared with them, give feedback and ask for a vacancy.
+// New employers sign up here too: they send their company details, then wait for the team to
+// link their account to a company (until then they see only the sign-up steps).
+import { afterSignIn, api, authShell, busy, flash, h, ICON, passwordCard, signInPage, signOut, svg, tabs, topBar, when } from './portal-kit.js'
 
 const app = document.getElementById('app')
 let data = null
-const TABS = ['vacancies', 'candidates', 'request']
+const TABS = ['vacancies', 'candidates', 'request', 'account']
 const hashTab = () => { const t = location.hash.slice(1); return TABS.includes(t) ? t : 'vacancies' }
 let tab = hashTab()
+let editing = false
 const DECISIONS = [['interview', 'Interview'], ['maybe', 'Maybe'], ['decline', 'Not for us']]
 
 async function start() {
@@ -14,18 +17,11 @@ async function start() {
   try {
     const me = await api('/me')
     if (me.kind !== 'client') { const e = new Error('Please sign in.'); e.signedOut = true; throw e }
-    data = await api('/client'); draw()
+    data = await api('/client')
+    data.pending ? drawPending() : draw()
   } catch (e) {
     if (e.signedOut) {
-      app.replaceChildren(signInPage('client', {
-        eyebrow: 'Client portal',
-        headline: 'Your hiring, in clear view.',
-        lead: 'Follow the vacancies we are filling for you, from shortlist to hire.',
-        points: ['See progress on every vacancy', 'Review the candidates we put forward', 'Give feedback and ask for new roles'],
-        title: 'Sign in',
-        sub: 'Use the email address your Avenyra contact invited.',
-        note: 'Access is by invitation. No invitation yet? Ask your contact at Avenyra.',
-      }, start))
+      app.replaceChildren(signInPage('client', afterSignIn('client', start)))
     } else app.replaceChildren(h('section', { class: 'card' }, h('h1', { text: 'Something went wrong' }), h('p', { text: e.message })))
   }
 }
@@ -37,13 +33,14 @@ function draw() {
   const pick = (k) => { tab = k; draw() }
   app.replaceChildren(
     topBar(`${data.agency} · ${data.company.name}`, data.me.email),
+    data.demo ? h('div', { class: 'demo-banner', role: 'note' }, h('b', { text: 'Demo account. ' }), 'Look around freely: nothing you do here is saved, and the data is made up.') : null,
     h('div', { class: 'hello' }, h('h1', { text: data.company.name }),
       h('p', { class: 'muted', text: waiting ? `${waiting} candidate${waiting === 1 ? ' is' : 's are'} waiting for your feedback.` : 'Your vacancies and the candidates we have shared with you.' })),
     h('div', { class: 'tiles' },
       tile(open, 'Open vacancies'), tile(cands.length, 'Candidates shared'), tile(waiting, 'Waiting for your feedback', waiting > 0), tile(data.jobs.reduce((n, j) => n + j.counts.hired, 0), 'Hired')),
-    tabs([['vacancies', 'Vacancies'], ['candidates', 'Candidates', waiting || null], ['request', 'Ask for a vacancy']], tab, pick),
+    tabs([['vacancies', 'Vacancies'], ['candidates', 'Candidates', waiting || null], ['request', 'Ask for a vacancy'], ['account', 'Account']], tab, pick),
     h('div', { id: 'flash', 'aria-live': 'polite' }),
-    tab === 'candidates' ? candidates(cands) : tab === 'request' ? request() : vacancies(),
+    tab === 'candidates' ? candidates(cands) : tab === 'request' ? request() : tab === 'account' ? account() : vacancies(),
     h('p', { class: 'fine foot' }, `Your team: ${data.team.join(', ')} · Questions: `, h('a', { href: `mailto:${data.contactEmail}`, text: data.contactEmail })))
 }
 const tile = (n, label, hot = false) => h('div', { class: `tile${hot ? ' hot' : ''}` }, h('b', { text: String(n) }), h('span', { text: label }))
@@ -105,5 +102,66 @@ function request() {
     h('p', { class: 'muted', text: 'Tell us about the position. Our team prepares the advert with you before anything is published.' }), form)
 }
 
-window.addEventListener('hashchange', () => { const t = hashTab(); if (data && t !== tab) { tab = t; draw() } })
+function account() {
+  return h('div', { class: 'stack' },
+    h('section', { class: 'card' }, h('h2', { text: 'Your account' }),
+      h('p', {}, h('b', { text: data.me.name || data.me.email })), h('p', { class: 'fine', text: `${data.me.email} · ${data.company.name}` }),
+      h('div', { class: 'btns' }, h('button', { class: 'quiet', type: 'button', text: 'Sign out', onclick: signOut }))),
+    passwordCard(data.password, data.me.email, '/client/password', (r) => { data = r; draw() }))
+}
+
+// ---------------- new employers: sign-up steps ----------------
+
+const PENDING_SIDE = {
+  eyebrow: 'Employer sign-up', headline: 'Almost there.',
+  lead: 'Tell us about your company. We check every new employer account by hand, so only the right people see your candidates.',
+  points: ['Usually ready within one working day', 'We email you as soon as it is', 'No cost to sign up'],
+}
+
+function drawPending() {
+  const review = data.stage === 'review' && !editing
+  const stepper = h('ol', { class: 'stepper' },
+    ...[['Email confirmed', 'done'], ['Company details', review ? 'done' : 'now'], ['Our approval', review ? 'now' : '']].map(([t, st], i) =>
+      h('li', { class: st || null, 'aria-current': st === 'now' ? 'step' : null }, h('span', { class: 'dot' }, st === 'done' ? svg(ICON.check, 13) : String(i + 1)), h('span', { text: t }))))
+  const card = h('section', { class: 'card signin' }, stepper, ...(review ? reviewView() : detailsForm()))
+  app.replaceChildren(authShell(PENDING_SIDE, card, { back: false }))
+}
+
+function detailsForm() {
+  const d = data.signup
+  const f = (name, label, attrs = {}) => h('label', {}, label, h(attrs.rows ? 'textarea' : 'input', { name, value: attrs.value ?? d[name] ?? '', maxlength: attrs.max || 120, ...attrs }))
+  const size = h('select', { name: 'size' }, h('option', { value: '', text: 'Choose…' }), ...data.sizes.map((x) => h('option', { value: x, text: `${x} people`, selected: d.size === x })))
+  const send = h('button', { class: 'primary wide', type: 'submit', text: data.stage === 'review' ? 'Save changes' : 'Send for approval' })
+  const form = h('form', { class: 'stack' },
+    h('div', { class: 'grid2' }, f('name', 'Your full name', { required: true, autocomplete: 'name', value: data.me.name || '' }), f('jobTitle', 'Your job title', { autocomplete: 'organization-title', max: 80 })),
+    f('company', 'Company name', { required: true, autocomplete: 'organization', max: 160 }),
+    h('div', { class: 'grid2' }, f('phone', 'Phone number', { required: true, type: 'tel', autocomplete: 'tel', max: 40 }), f('website', 'Company website', { placeholder: 'company.com', max: 200, autocomplete: 'url' })),
+    h('label', {}, 'Company size', size),
+    f('needs', 'What are you hiring for? (optional)', { rows: 3, max: 2000, placeholder: 'e.g. 3 customer service agents in Nairobi, from March' }),
+    send,
+    data.stage === 'review' ? h('button', { class: 'quiet wide', type: 'button', text: 'Cancel', onclick: () => { editing = false; drawPending() } }) : null)
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault()
+    if (!form.reportValidity()) return
+    const r = await busy(send, () => api('/client/signup', { method: 'POST', body: Object.fromEntries(new FormData(form).entries()) }))
+    if (r) { data = r; editing = false; drawPending(); flash(r.stage === 'review' ? 'Thank you. Your details are with our team.' : 'Saved.') }
+  })
+  return [h('div', { class: 'signin-head' }, h('h1', { text: 'About your company' }), h('p', { class: 'muted signin-sub' }, 'Signed in as ', h('b', { text: data.me.email }), '.')), form,
+    h('p', { class: 'fine signin-note' }, 'Not you? ', h('button', { class: 'link', type: 'button', text: 'Sign out', onclick: signOut }), '.')]
+}
+
+function reviewView() {
+  const d = data.signup
+  const rows = [['Company', d.company], ['You', [data.me.name, d.jobTitle].filter(Boolean).join(', ')], ['Phone', d.phone], ['Website', d.website], ['Size', d.size && `${d.size} people`], ['Hiring for', d.needs]].filter(([, v]) => v)
+  return [
+    h('div', { class: 'mail-icon' }, svg(ICON.clock, 28)),
+    h('div', { class: 'signin-head' }, h('h1', { text: 'Thanks, we’re checking your details' }),
+      h('p', { class: 'muted signin-sub' }, 'We’ll email ', h('b', { text: data.me.email }), ' as soon as your client portal is ready, usually within one working day.')),
+    h('dl', { class: 'summary' }, ...rows.flatMap(([k, v]) => [h('dt', { text: k }), h('dd', { class: 'pre', text: v })])),
+    h('div', { class: 'btns' }, h('button', { class: 'quiet', type: 'button', text: 'Edit details', onclick: () => { editing = true; drawPending() } }), h('button', { class: 'quiet', type: 'button', text: 'Sign out', onclick: signOut })),
+    h('p', { class: 'fine signin-note' }, 'Questions in the meantime? Write to ', h('a', { href: `mailto:${data.contactEmail}`, text: data.contactEmail }), '.'),
+  ]
+}
+
+window.addEventListener('hashchange', () => { const t = hashTab(); if (data && !data.pending && t !== tab) { tab = t; draw() } })
 start()

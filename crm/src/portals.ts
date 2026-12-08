@@ -1,8 +1,14 @@
 // Portals for people outside the team (pages in public/: account.html, client.html).
 //
-// Ways to sign in (both portals): a 6-digit code by email, the one-click link in that same email,
-// Google or LinkedIn (matched by the provider's verified email address), and for applicants an
-// optional password they set under Profile. Clients still need an invitation for every method.
+// Ways in (both portals). The default is an email address or username with a password; people
+// create one with "Create account" (name, email, username, password), confirmed by a link we email.
+// Also: a one-click link and 6-digit code by email (also the way back in after a forgotten
+// password), and Google or LinkedIn (matched by the provider's verified email address).
+// Any first sign-in creates the account.
+//
+// Employers can sign up themselves: their client account starts with no company ("pending"). They
+// can only send their company details until the team links the account to a company
+// (Companies → Employer sign-ups), so nobody sees a company's candidates without the team's say.
 //
 //  - Applicants: anyone signs in with their email (a code, link, password, Google or LinkedIn). They see all
 //    their applications, keep a profile and a CV, apply to open vacancies with them, and choose job
@@ -32,6 +38,7 @@ interface Account {
   id: number; kind: Kind; email: string; name: string | null; contact_id: number | null; company_id: number | null; job_title: string | null
   status: string; prefs: string | null; alerts_sent_at: string | null; invited_by: string | null; created_at: string; last_seen_at: string | null
   password_hash: string | null; password_salt: string | null; password_iterations: number | null; password_set_at: string | null
+  signup: string | null; signup_at: string | null; username: string | null; demo: number
 }
 type Submit = (env: Env, ctx: ExecutionContext, data: FormData, opts: { savedCv?: { key: string; name: string; size: number; type: string } | null; source?: string }) =>
   Promise<{ ref: string; contactId: number | null } | { error: string; status: number }>
@@ -83,7 +90,7 @@ async function startSession(env: Env, a: Account, req: Request) {
 
 const codeHash = (kind: Kind, email: string, code: string) => sha256(`${kind}:${email}:${code}`)
 
-/** Emails a sign-in code. Clients only get one if they have an active account; the answer is the same either way. */
+/** Emails a sign-in code and a one-click link. Anyone may ask: signing in the first time creates the account. */
 async function sendCode(req: Request, env: Env, b: Record<string, unknown>) {
   const kind: Kind = b.kind === 'client' ? 'client' : 'applicant'
   const email = clean(b.email, 254).toLowerCase()
@@ -91,10 +98,7 @@ async function sendCode(req: Request, env: Env, b: Record<string, unknown>) {
   if (await overLimit(env, `pcode-ip:${clientIp(req)}`, 20, 3600)) return fail('Too many codes asked for from this connection. Please try again later.', 429)
   if (await overLimit(env, `pcode:${kind}:${email}`, 5, 900)) return fail('Several codes have already been sent to this address. Please check your email, or try again in 15 minutes.', 429)
   const done = json({ ok: true, sent: true })
-  if (kind === 'client') {
-    const a = await env.DB.prepare(`SELECT id FROM portal_accounts WHERE kind = 'client' AND email = ? AND status = 'active'`).bind(email).first()
-    if (!a) return done
-  }
+  if (isDemo(email)) return done
   const code = String(crypto.getRandomValues(new Uint32Array(1))[0] % 1_000_000).padStart(6, '0')
   await env.DB.batch([
     env.DB.prepare(`DELETE FROM portal_codes WHERE kind = ? AND email = ? AND id NOT IN (SELECT id FROM portal_codes WHERE kind = ? AND email = ? ORDER BY id DESC LIMIT 2)`).bind(kind, email, kind, email),
@@ -134,22 +138,25 @@ async function verifyCode(req: Request, env: Env, b: Record<string, unknown>) {
   return 'error' in r ? fail(r.error, r.status) : json({ ok: true, kind }, 200, { 'set-cookie': r.cookie })
 }
 
-const NO_CLIENT_ACCESS = 'This address doesn’t have access to the client portal. Ask your contact at Avenyra to invite you.'
+const PAUSED = 'Access for this address is paused. Please contact us if you think this is a mistake.'
 
 /**
- * The end of every sign-in method, once the email address is proven: applicants get an account
- * (linked to their contact record) on first sign-in; clients must already have an active one.
+ * The end of every sign-in method, once the email address is proven. The first sign-in creates the
+ * account: an applicant's is linked to their contact record; a new employer's starts pending.
  */
 async function finishSignIn(env: Env, req: Request, kind: Kind, email: string, method: string, name = ''): Promise<{ error: string; status: number } | { cookie: string; account: Account }> {
   if (kind === 'applicant') {
     await env.DB.prepare(`INSERT INTO portal_accounts (kind, email, contact_id, name) VALUES ('applicant', ?, (SELECT id FROM contacts WHERE email = ?), COALESCE((SELECT name FROM contacts WHERE email = ?), NULLIF(?, '')))
       ON CONFLICT(kind, email) DO UPDATE SET contact_id = COALESCE(portal_accounts.contact_id, excluded.contact_id), name = COALESCE(portal_accounts.name, excluded.name)`).bind(email, email, email, name).run()
+  } else {
+    await env.DB.prepare(`INSERT INTO portal_accounts (kind, email, name) VALUES ('client', ?, NULLIF(?, '')) ON CONFLICT(kind, email) DO NOTHING`).bind(email, name).run()
   }
   const a = await env.DB.prepare(`SELECT * FROM portal_accounts WHERE kind = ? AND email = ? AND status = 'active'`).bind(kind, email).first<Account>()
-  if (!a) return { error: NO_CLIENT_ACCESS, status: 403 }
+  if (!a) return { error: PAUSED, status: 403 }
   const cookie = await startSession(env, a, req)
+  if (a.demo) return { cookie, account: a }
   await logActivity(env, who(a), 'login', kind === 'client' ? 'company' : 'contact', kind === 'client' ? a.company_id : a.contact_id,
-    `Signed in to the ${kind === 'client' ? 'client portal' : 'applicant account'} with ${method}`, { source: 'website' })
+    `Signed in to the ${kind === 'client' ? (a.company_id ? 'client portal' : 'client portal (sign-up waiting for approval)') : 'applicant account'} with ${method}`, { source: 'website' })
   return { cookie, account: a }
 }
 
@@ -159,30 +166,89 @@ async function verifyLink(req: Request, env: Env, b: Record<string, unknown>) {
   if (!/^[a-f0-9]{64}$/.test(token)) return fail('This sign-in link is not complete. Please ask for a new one.')
   if (await overLimit(env, `plink-ip:${clientIp(req)}`, 30, 3600)) return fail('Too many tries from this connection. Please try again later.', 429)
   const hash = await sha256(token)
-  const row = await env.DB.prepare('SELECT kind, email FROM portal_links WHERE token_hash = ? AND used_at IS NULL AND expires_at > ?').bind(hash, nowIso()).first<{ kind: Kind; email: string }>()
-  if (!row) return fail('This sign-in link has expired or was already used. Please ask for a new one.')
+  const row = await env.DB.prepare('SELECT kind, email, data FROM portal_links WHERE token_hash = ? AND used_at IS NULL AND expires_at > ?').bind(hash, nowIso()).first<{ kind: Kind; email: string; data: string | null }>()
+  if (!row) return fail('This link has expired or was already used. Please sign in, or create your account again.')
   await env.DB.batch([
     env.DB.prepare('UPDATE portal_links SET used_at = ? WHERE token_hash = ?').bind(nowIso(), hash),
     // The code sent with it is spent too.
     env.DB.prepare('DELETE FROM portal_codes WHERE kind = ? AND email = ?').bind(row.kind, row.email),
   ])
-  const r = await finishSignIn(env, req, row.kind, row.email, 'an emailed link')
-  return 'error' in r ? fail(r.error, r.status) : json({ ok: true, kind: row.kind }, 200, { 'set-cookie': r.cookie })
+  const su = parse<SignupData | null>(row.data, null)
+  const r = await finishSignIn(env, req, row.kind, row.email, su ? 'the link confirming their new account' : 'an emailed link', su?.name ?? '')
+  if ('error' in r) return fail(r.error, r.status)
+  let usernameTaken = false
+  if (su) {
+    // The account now exists: give it the username and password chosen when signing up.
+    const a = r.account
+    usernameTaken = !!(await env.DB.prepare('SELECT 1 FROM portal_accounts WHERE kind = ? AND username = ? AND id <> ?').bind(a.kind, su.username, a.id).first())
+    await env.DB.prepare(`UPDATE portal_accounts SET name = COALESCE(name, NULLIF(?, '')), username = CASE WHEN ? THEN username ELSE ? END,
+      password_hash = ?, password_salt = ?, password_iterations = ?, password_set_at = ? WHERE id = ?`)
+      .bind(su.name, usernameTaken ? 1 : 0, su.username, su.hash, su.salt, su.iterations, nowIso(), a.id).run()
+  }
+  return json({ ok: true, kind: row.kind, created: !!su, usernameTaken }, 200, { 'set-cookie': r.cookie })
 }
 
-/** Applicants who set a password can use it instead of a code. Same answer for unknown addresses. */
-async function passwordSignIn(req: Request, env: Env, b: Record<string, unknown>) {
+// ---------------- create an account (username and password) ----------------
+
+interface SignupData { name: string; username: string; hash: string; salt: string; iterations: number }
+const SIGNUP_MINUTES = 60
+const USERNAME = /^[a-z0-9][a-z0-9._-]{2,29}$/
+const usernameProblem = (u: string) => !USERNAME.test(u) ? 'Choose a username of 3 to 30 letters or numbers (dots, dashes and underscores are fine too).' : null
+
+/**
+ * "Create account": checks the details, then emails a link to confirm the address. Nothing is
+ * created until the link is opened (verifyLink). The answer never says whether the address is
+ * already registered: that email simply signs them in and sets the new password.
+ */
+async function signUp(req: Request, env: Env, b: Record<string, unknown>) {
+  const kind: Kind = b.kind === 'client' ? 'client' : 'applicant'
+  const name = clean(b.name, 120)
   const email = clean(b.email, 254).toLowerCase()
+  const username = clean(b.username, 30).toLowerCase()
   const password = typeof b.password === 'string' ? b.password : ''
-  if (!isEmail(email) || !password) return fail('Enter your email address and password.')
+  if (!name) return fail('Enter your full name.')
+  if (!isEmail(email)) return fail('Enter a valid email address.')
+  if (isDemo(email) || username.startsWith('demo.')) return fail('Please choose another username and email address.')
+  const uProblem = usernameProblem(username)
+  if (uProblem) return fail(uProblem)
+  const problem = passwordProblem(password, email)
+  if (problem) return fail(problem)
+  if (await overLimit(env, `psignup-ip:${clientIp(req)}`, 10, 3600)) return fail('Too many sign-ups from this connection. Please try again later.', 429)
+  if (await overLimit(env, `psignup:${kind}:${email}`, 4, 3600)) return fail('We have already sent several emails to this address. Please check your inbox, or try again in an hour.', 429)
+  const taken = await env.DB.prepare('SELECT 1 FROM portal_accounts WHERE kind = ? AND username = ? AND email <> ?').bind(kind, username, email).first()
+  if (taken) return fail('That username is taken. Please choose another.')
+  const h = await hashPassword(password)
+  const data: SignupData = { name, username, hash: h.hash, salt: h.salt, iterations: h.iterations }
+  const token = randomHex(32)
+  await env.DB.prepare('INSERT INTO portal_links (token_hash, kind, email, expires_at, data) VALUES (?, ?, ?, ?, ?)')
+    .bind(await sha256(token), kind, email, new Date(Date.now() + SIGNUP_MINUTES * 60e3).toISOString(), JSON.stringify(data)).run()
+  const s = await settings(env)
+  const url = `${crm(env)}/${kind === 'client' ? 'client' : 'account'}#signin=${token}`
+  const page = kind === 'client' ? 'employer account' : 'applicant account'
+  await sendMail(env, {
+    to: email,
+    subject: `Confirm your email for ${s.senderName}`,
+    text: `Dear ${name.split(/\s+/)[0]},\n\nWelcome to ${s.senderName}. Please confirm your email address to finish creating your ${page}:\n\n${url}\n\nThe link works for ${SIGNUP_MINUTES} minutes, once. Afterwards you can sign in with your username (${username}) or this email address, and your password.${kind === 'client' ? ' We then ask a few questions about your company and confirm your access by hand.' : ''}\n\nIf you didn't create an account, you can ignore this email.\n\n${s.senderName}`,
+  }).catch((err) => console.error('portal signup', err))
+  return json({ ok: true, sent: true })
+}
+
+/** People who set a password can use it instead of a code. Same answer for unknown addresses. */
+async function passwordSignIn(req: Request, env: Env, b: Record<string, unknown>) {
+  const kind: Kind = b.kind === 'client' ? 'client' : 'applicant'
+  // An email address or a username.
+  const login = clean(b.login ?? b.email, 254).toLowerCase()
+  const password = typeof b.password === 'string' ? b.password : ''
+  if (!login || !password) return fail('Enter your email or username, and your password.')
   if (await overLimit(env, `ppw-ip:${clientIp(req)}`, 30, 3600)) return fail('Too many tries from this connection. Please try again later.', 429)
-  if (await overLimit(env, `ppw:${email}`, 8, 900)) return fail('Too many tries for this address. Sign in with an emailed code instead, or try again in 15 minutes.', 429)
-  const a = await env.DB.prepare(`SELECT * FROM portal_accounts WHERE kind = 'applicant' AND email = ? AND status = 'active'`).bind(email).first<Account>()
+  if (await overLimit(env, `ppw:${login}`, 8, 900)) return fail('Too many tries for this account. Use “Forgot password?” to get a sign-in link, or try again in 15 minutes.', 429)
+  const a = await env.DB.prepare(`SELECT * FROM portal_accounts WHERE kind = ? AND ${login.includes('@') ? 'email' : 'username'} = ? AND status = 'active'`).bind(kind, login).first<Account>()
+  const email = a?.email ?? ''
   // verifyPassword does the same work without a password, so timing doesn't reveal accounts.
   const ok = await verifyPassword((a?.password_hash ? a : null) as unknown as User | null, password)
-  if (!ok || !a) return fail('The email or password is not correct. You can also sign in with an emailed code.', 401)
-  const r = await finishSignIn(env, req, 'applicant', email, 'a password')
-  return 'error' in r ? fail(r.error, r.status) : json({ ok: true, kind: 'applicant' }, 200, { 'set-cookie': r.cookie })
+  if (!ok || !a) return fail('The email, username or password is not correct. Forgot your password? Get a sign-in link instead.', 401)
+  const r = await finishSignIn(env, req, kind, email, 'a password')
+  return 'error' in r ? fail(r.error, r.status) : json({ ok: true, kind }, 200, { 'set-cookie': r.cookie })
 }
 
 // ---------------- Google and LinkedIn ----------------
@@ -275,6 +341,7 @@ export async function portalRoute(req: Request, env: Env, url: URL, ctx: Executi
   if (path === '/api/p/verify' && req.method === 'POST') return verifyCode(req, env, await body())
   if (path === '/api/p/link' && req.method === 'POST') return verifyLink(req, env, await body())
   if (path === '/api/p/password' && req.method === 'POST') return passwordSignIn(req, env, await body())
+  if (path === '/api/p/signup' && req.method === 'POST') return signUp(req, env, await body())
   if (path === '/api/p/methods' && get) return json({ ok: true, ...signInMethods(env), site: site(env) })
   const oauth = path.match(/^\/api\/p\/oauth\/(google|linkedin)\/(start|callback)$/)
   if (oauth && get) return oauth[2] === 'start' ? oauthStart(req, env, oauth[1] as Provider, url) : oauthCallback(req, env, oauth[1] as Provider, url)
@@ -287,9 +354,49 @@ export async function portalRoute(req: Request, env: Env, url: URL, ctx: Executi
   // Who is signed in (kind null: nobody). Asked by the pages before anything else, so it never fails.
   if (path === '/api/p/me' && get) return json(a ? { ok: true, kind: a.kind, email: a.email, name: a.name } : { ok: true, kind: null })
   if (!a) return fail('Please sign in.', 401, { 'set-cookie': clearCookie() })
+  // Demo accounts look at things but never change anything.
+  if (a.demo) return demoRoute(req, env, path, a)
   if (a.kind === 'applicant' && path.startsWith('/api/p/applicant')) return applicantRoute(req, env, path, a, ctx, submit, body)
   if (a.kind === 'client' && path.startsWith('/api/p/client')) return clientRoute(req, env, path, a, body)
   return fail('Not found', 404)
+}
+
+/**
+ * An optional password, as another way in (POST sets or changes it, DELETE removes it). The other
+ * ways to sign in keep working either way. Returns an error response, or null when done.
+ */
+async function passwordChange(env: Env, req: Request, a: Account, body: () => Promise<Record<string, unknown>>, me: string): Promise<Response | null> {
+  const target = a.kind === 'client' ? 'company' : 'contact'
+  const id = a.kind === 'client' ? a.company_id : a.contact_id
+  if (req.method === 'DELETE') {
+    await env.DB.prepare('UPDATE portal_accounts SET password_hash = NULL, password_salt = NULL, password_iterations = NULL, password_set_at = NULL WHERE id = ?').bind(a.id).run()
+    a.password_hash = null; a.password_set_at = null
+    await logActivity(env, me, 'updated', target, id, 'Removed their portal password', { source: 'website' })
+    return null
+  }
+  const b = await body()
+  const password = typeof b.password === 'string' ? b.password : ''
+  const problem = passwordProblem(password, a.email)
+  if (problem) return fail(problem)
+  const h = await hashPassword(password)
+  const at = nowIso()
+  await env.DB.prepare('UPDATE portal_accounts SET password_hash = ?, password_salt = ?, password_iterations = ?, password_set_at = ? WHERE id = ?')
+    .bind(h.hash, h.salt, h.iterations, at, a.id).run()
+  a.password_hash = h.hash; a.password_set_at = at
+  await logActivity(env, me, 'updated', target, id, 'Set a portal password', { source: 'website' })
+  return null
+}
+const passwordInfo = (a: Account) => ({ set: !!a.password_hash, at: a.password_set_at, username: a.username })
+
+/** Choosing or changing the username they can sign in with. Returns an error response, or null. */
+async function usernameChange(env: Env, a: Account, body: () => Promise<Record<string, unknown>>): Promise<Response | null> {
+  const username = clean((await body()).username, 30).toLowerCase()
+  const problem = usernameProblem(username)
+  if (problem) return fail(problem)
+  if (await env.DB.prepare('SELECT 1 FROM portal_accounts WHERE kind = ? AND username = ? AND id <> ?').bind(a.kind, username, a.id).first()) return fail('That username is taken. Please choose another.')
+  await env.DB.prepare('UPDATE portal_accounts SET username = ? WHERE id = ?').bind(username, a.id).run()
+  a.username = username
+  return null
 }
 
 // ---------------- applicants ----------------
@@ -356,7 +463,7 @@ async function applicantData(env: Env, s: Settings, a: Account) {
     applications,
     applied: applications.filter((x) => x.job?.slug && !['withdrawn'].includes(x.step.key)).map((x) => x.job!.slug),
     alerts: { on: false, fields: [], words: '', ...(prefs.alerts ?? {}) }, fields,
-    password: { set: !!a.password_hash, at: a.password_set_at },
+    password: passwordInfo(a),
     privacy: { pool: !!cand?.pool_consent, keepUntil: cand?.keep_until ?? null, eraseRequested: !!cand?.erase_requested_at, poolMonths: s.recruitment.poolMonths },
     cvMaxMb: Math.floor(fileLimit(env, s.intake.cvMaxMb * 1024 * 1024) / 1048576),
   }
@@ -454,26 +561,10 @@ async function applicantRoute(req: Request, env: Env, path: string, a: Account, 
     return json({ ok: true, ...(await applicantData(env, s, a)) })
   }
 
-  // An optional password, as another way in. Signing in with a code still works either way.
   if (sub === '/password' && (req.method === 'POST' || req.method === 'DELETE')) {
-    if (req.method === 'DELETE') {
-      await env.DB.prepare('UPDATE portal_accounts SET password_hash = NULL, password_salt = NULL, password_iterations = NULL, password_set_at = NULL WHERE id = ?').bind(a.id).run()
-      a.password_hash = null; a.password_set_at = null
-      await logActivity(env, me, 'updated', 'contact', a.contact_id, 'The applicant removed their account password', { source: 'website' })
-      return json({ ok: true, ...(await applicantData(env, s, a)) })
-    }
-    const b = await body()
-    const password = typeof b.password === 'string' ? b.password : ''
-    const problem = passwordProblem(password, a.email)
-    if (problem) return fail(problem)
-    const h = await hashPassword(password)
-    const at = nowIso()
-    await env.DB.prepare('UPDATE portal_accounts SET password_hash = ?, password_salt = ?, password_iterations = ?, password_set_at = ? WHERE id = ?')
-      .bind(h.hash, h.salt, h.iterations, at, a.id).run()
-    a.password_hash = h.hash; a.password_set_at = at
-    await logActivity(env, me, 'updated', 'contact', a.contact_id, 'The applicant set a password for their account', { source: 'website' })
-    return json({ ok: true, ...(await applicantData(env, s, a)) })
+    return (await passwordChange(env, req, a, body, me)) ?? json({ ok: true, ...(await applicantData(env, s, a)) })
   }
+  if (sub === '/username' && req.method === 'POST') return (await usernameChange(env, a, body)) ?? json({ ok: true, ...(await applicantData(env, s, a)) })
 
   if (sub === '/privacy' && req.method === 'POST') {
     const b = await body()
@@ -512,7 +603,7 @@ async function applicantRoute(req: Request, env: Env, path: string, a: Account, 
 
 /** Every morning: new vacancies that match each applicant's alerts, in one email. */
 export async function jobAlerts(env: Env) {
-  const accounts = (await env.DB.prepare(`SELECT * FROM portal_accounts WHERE kind = 'applicant' AND status = 'active' AND prefs LIKE '%"on":true%' LIMIT 2000`).all<Account>()).results
+  const accounts = (await env.DB.prepare(`SELECT * FROM portal_accounts WHERE kind = 'applicant' AND status = 'active' AND demo = 0 AND prefs LIKE '%"on":true%' LIMIT 2000`).all<Account>()).results
   if (!accounts.length) return
   const today = new Date().toISOString().slice(0, 10)
   const jobs = (await env.DB.prepare(`SELECT slug, title, field, location, summary, employment_type, published_at, closing_date FROM jobs
@@ -608,10 +699,15 @@ async function sharedFor(env: Env, a: Account, ref: string) {
 async function clientRoute(req: Request, env: Env, path: string, a: Account, body: () => Promise<Record<string, unknown>>): Promise<Response> {
   const s = await settings(env)
   const sub = path.slice('/api/p/client'.length)
+  if (!a.company_id) return pendingRoute(req, env, s, sub, a, body)
   const company = (await env.DB.prepare('SELECT name FROM companies WHERE id = ?').bind(a.company_id).first<{ name: string }>())?.name ?? ''
   if (!company) return fail('Your company is no longer set up in the portal. Please contact us.', 403)
   const me = who(a, company)
-  if (sub === '' && req.method === 'GET') return json({ ok: true, ...(await clientData(env, s, a)) })
+  if (sub === '' && req.method === 'GET') return json({ ok: true, ...(await clientData(env, s, a)), password: passwordInfo(a) })
+  if (sub === '/password' && (req.method === 'POST' || req.method === 'DELETE')) {
+    return (await passwordChange(env, req, a, body, me)) ?? json({ ok: true, ...(await clientData(env, s, a)), password: passwordInfo(a) })
+  }
+  if (sub === '/username' && req.method === 'POST') return (await usernameChange(env, a, body)) ?? json({ ok: true, ...(await clientData(env, s, a)), password: passwordInfo(a) })
 
   const cv = sub.match(/^\/cv\/([A-Z]+-\d+)$/)
   if (cv && req.method === 'GET') {
@@ -660,6 +756,50 @@ async function clientRoute(req: Request, env: Env, path: string, a: Account, bod
   return fail('Not found', 404)
 }
 
+// ---------------- employer sign-up (pending client accounts) ----------------
+
+interface Signup { company: string; website: string; phone: string; jobTitle: string; size: string; needs: string }
+const SIZES = ['1–10', '11–50', '51–200', '201–1,000', 'More than 1,000']
+
+function pendingData(s: Settings, a: Account) {
+  return {
+    pending: true, stage: a.signup_at ? 'review' : 'details', sentAt: a.signup_at,
+    signup: { company: '', website: '', phone: '', jobTitle: a.job_title ?? '', size: '', needs: '', ...parse<Partial<Signup>>(a.signup, {}) },
+    sizes: SIZES, agency: s.senderName, contactEmail: s.senderEmail, me: { name: a.name, email: a.email }, password: passwordInfo(a),
+  }
+}
+
+/** A new employer, before the team approves them: they send their details and wait. */
+async function pendingRoute(req: Request, env: Env, s: Settings, sub: string, a: Account, body: () => Promise<Record<string, unknown>>): Promise<Response> {
+  const me = who(a, parse<Partial<Signup>>(a.signup, {}).company || 'new employer')
+  if (sub === '' && req.method === 'GET') return json({ ok: true, ...pendingData(s, a) })
+  if (sub === '/password' && (req.method === 'POST' || req.method === 'DELETE')) return (await passwordChange(env, req, a, body, me)) ?? json({ ok: true, ...pendingData(s, a) })
+  if (sub === '/username' && req.method === 'POST') return (await usernameChange(env, a, body)) ?? json({ ok: true, ...pendingData(s, a) })
+  if (sub === '/signup' && req.method === 'POST') {
+    const b = await body()
+    const name = clean(b.name, 120)
+    const d: Signup = { company: clean(b.company, 160), website: clean(b.website, 200), phone: clean(b.phone, 40), jobTitle: clean(b.jobTitle, 80), size: SIZES.includes(String(b.size)) ? String(b.size) : '', needs: clean(b.needs, 2000, true) }
+    if (!name) return fail('Enter your full name.')
+    if (!d.company) return fail('Enter your company’s name.')
+    if (!d.phone) return fail('Enter a phone number we can reach you on.')
+    if (d.website && !/^https?:\/\//i.test(d.website)) d.website = `https://${d.website}`
+    if (await overLimit(env, `psignup:${a.id}`, 10, 86400)) return fail('You have changed your details several times today. Please contact us directly.', 429)
+    const first = !a.signup_at
+    const at = a.signup_at ?? nowIso()
+    await env.DB.prepare('UPDATE portal_accounts SET name = ?, job_title = ?, signup = ?, signup_at = ? WHERE id = ?').bind(name, d.jobTitle || null, JSON.stringify(d), at, a.id).run()
+    Object.assign(a, { name, job_title: d.jobTitle || null, signup: JSON.stringify(d), signup_at: at })
+    const who2 = who(a, d.company)
+    await logActivity(env, who2, first ? 'created' : 'updated', 'company', null, `${first ? 'New employer sign-up' : 'Employer sign-up updated'}: ${name} at ${d.company}`, { source: 'website' })
+    if (first) {
+      await notify(env, { perm: 'jobs.manage' }, { kind: 'approval', title: `New employer sign-up: ${d.company}`, body: `${name}${d.jobTitle ? `, ${d.jobTitle}` : ''} · ${a.email}. Approve it under Companies.`, link: '#/companies' })
+      await sendMail(env, { to: a.email, subject: `${s.senderName}: we have your details`,
+        text: `Dear ${name.split(/\s+/)[0]},\n\nThank you for creating an employer account with ${s.senderName}. We check every new account by hand, so that only the right people at ${d.company} see your candidates. We'll email you as soon as your client portal is ready, usually within one working day.\n\nIn the meantime, you can reply to this email or write to ${s.senderEmail} with anything you'd like us to know about your hiring.\n\n${s.senderName}` }).catch((err) => console.error('signup email', err))
+    }
+    return json({ ok: true, ...pendingData(s, a) })
+  }
+  return fail('Your account is waiting for our approval. We’ll email you as soon as it’s ready.', 403)
+}
+
 // ---------------- the team's side (signed in) ----------------
 
 async function emailClient(env: Env, to: string, subject: string, text: string) {
@@ -678,6 +818,58 @@ export async function clientsStaffRoute(req: Request, env: Env, path: string, me
     return json({ ok: true, companies: rows.results })
   }
 
+  if (path === '/api/clients/signups' && req.method === 'GET') {
+    if (!(can(me, 'jobs.manage') || can(me, 'contacts.view'))) return denied('employer sign-ups')
+    const rows = (await env.DB.prepare(`SELECT id, email, name, job_title, signup, signup_at, created_at FROM portal_accounts
+      WHERE kind = 'client' AND company_id IS NULL AND signup_at IS NOT NULL AND status = 'active' ORDER BY signup_at DESC LIMIT 200`)
+      .all<{ id: number; email: string; name: string | null; job_title: string | null; signup: string | null; signup_at: string; created_at: string }>()).results
+    const out = []
+    for (const r of rows) {
+      const d = parse<Partial<Signup>>(r.signup, {})
+      // Companies it may belong to: the same name, or the same email domain among existing contacts.
+      const domain = r.email.split('@')[1] ?? ''
+      const match = (await env.DB.prepare(`SELECT id, name FROM companies WHERE name = ? COLLATE NOCASE
+        UNION SELECT co.id, co.name FROM companies co JOIN contacts c ON c.company_id = co.id WHERE c.email LIKE ? AND ? NOT IN ('gmail.com', 'yahoo.com', 'outlook.com', 'hotmail.com', 'icloud.com') LIMIT 3`)
+        .bind(d.company ?? '', `%@${domain}`, domain).all<{ id: number; name: string }>()).results
+      out.push({ id: r.id, email: r.email, name: r.name, at: r.signup_at, ...d, matches: match })
+    }
+    return json({ ok: true, signups: out, canManage: can(me, 'jobs.manage') })
+  }
+  const su = path.match(/^\/api\/clients\/signups\/(\d+)$/)
+  if (su) {
+    if (!can(me, 'jobs.manage')) return denied('approve employer sign-ups')
+    const u = await env.DB.prepare(`SELECT * FROM portal_accounts WHERE id = ? AND kind = 'client' AND company_id IS NULL`).bind(Number(su[1])).first<Account & { signup: string | null }>()
+    if (!u) return fail('This sign-up was already handled.', 404)
+    const d = parse<Partial<Signup>>(u.signup, {})
+    const name = u.name || u.email
+    if (req.method === 'POST') {
+      let companyId = Number(b.companyId) || 0
+      if (companyId) {
+        if (!(await env.DB.prepare('SELECT id FROM companies WHERE id = ?').bind(companyId).first())) return fail('Choose a company.')
+      } else {
+        const cname = clean(b.companyName, 160) || d.company
+        if (!cname) return fail('Enter the company name.')
+        await env.DB.prepare(`INSERT INTO companies (name, website, phone, notes) VALUES (?, ?, ?, ?) ON CONFLICT(name) DO NOTHING`)
+          .bind(cname, d.website || null, d.phone || null, [d.size ? `Size: ${d.size} people.` : '', d.needs ? `Hiring needs (from their sign-up): ${d.needs}` : ''].filter(Boolean).join('\n') || null).run()
+        companyId = (await env.DB.prepare('SELECT id FROM companies WHERE name = ? COLLATE NOCASE').bind(cname).first<{ id: number }>())!.id
+      }
+      const company = (await env.DB.prepare('SELECT name FROM companies WHERE id = ?').bind(companyId).first<{ name: string }>())!.name
+      await env.DB.prepare('UPDATE portal_accounts SET company_id = ?, invited_by = ? WHERE id = ?').bind(companyId, me.name, u.id).run()
+      await logActivity(env, me.name, 'updated', 'company', companyId, `Employer sign-up approved: ${name} now has client portal access for ${company}`)
+      await emailClient(env, u.email, `${s.senderName}: your client portal is ready`,
+        `Dear ${(u.name || '').split(/\s+/)[0] || 'there'},\n\nYour ${s.senderName} client portal for ${company} is ready. There you can follow your vacancies, see the candidates we put forward, tell us what you think of them, and ask for a new vacancy.\n\nSign in at ${crm(env)}/client with this email address.\n\n${s.senderName}`)
+      return json({ ok: true, companyId })
+    }
+    if (req.method === 'DELETE') {
+      await env.DB.batch([env.DB.prepare('DELETE FROM portal_sessions WHERE account_id = ?').bind(u.id), env.DB.prepare('DELETE FROM portal_accounts WHERE id = ?').bind(u.id)])
+      await logActivity(env, me.name, 'deleted', 'company', null, `Employer sign-up declined: ${name}${d.company ? ` (${d.company})` : ''}`)
+      if (b.notify !== false) await emailClient(env, u.email, `${s.senderName}: your employer account`,
+        `Dear ${(u.name || '').split(/\s+/)[0] || 'there'},\n\nThank you for your interest in ${s.senderName}. We were not able to set up a client portal for this address. If you'd like to work with us, please reply to this email or write to ${s.senderEmail}, and we'll be glad to talk.\n\n${s.senderName}`)
+      return json({ ok: true })
+    }
+    return fail('Not found', 404)
+  }
+
   const co = path.match(/^\/api\/clients\/company\/(\d+)(\/users)?$/)
   if (co) {
     const id = Number(co[1])
@@ -694,15 +886,16 @@ export async function clientsStaffRoute(req: Request, env: Env, path: string, me
       const email = clean(b.email, 254).toLowerCase()
       const name = clean(b.name, 120)
       if (!name) return fail('Enter their name.')
-      if (!isEmail(email)) return fail('Enter a valid email address.')
+      if (!isEmail(email) || isDemo(email)) return fail('Enter a valid email address.')
       const other = await env.DB.prepare(`SELECT company_id FROM portal_accounts WHERE kind = 'client' AND email = ?`).bind(email).first<{ company_id: number | null }>()
-      if (other && other.company_id !== id) return fail('This address already has client access for another company. Remove it there first.')
+      if (other?.company_id && other.company_id !== id) return fail('This address already has client access for another company. Remove it there first.')
+      // A pending employer sign-up from this address is approved by the invitation.
       await env.DB.prepare(`INSERT INTO portal_accounts (kind, email, name, company_id, job_title, status, invited_by) VALUES ('client', ?, ?, ?, ?, 'active', ?)
-        ON CONFLICT(kind, email) DO UPDATE SET name = excluded.name, job_title = excluded.job_title, status = 'active', invited_by = excluded.invited_by`)
+        ON CONFLICT(kind, email) DO UPDATE SET name = excluded.name, job_title = excluded.job_title, company_id = excluded.company_id, status = 'active', invited_by = excluded.invited_by`)
         .bind(email, name, id, clean(b.jobTitle, 80) || null, me.name).run()
       await logActivity(env, me.name, 'created', 'company', id, `Client portal access for ${name} at ${company.name}`)
       await emailClient(env, email, `${s.senderName}: your client portal`,
-        `Dear ${name.split(/\s+/)[0]},\n\n${me.name} has given you access to the ${s.senderName} client portal for ${company.name}. There you can follow your vacancies, see the candidates we put forward, tell us what you think of them, and ask for a new vacancy.\n\nOpen ${crm(env)}/client and sign in with this email address. We email you a code each time, so there is no password to remember.\n\n${s.senderName}`)
+        `Dear ${name.split(/\s+/)[0]},\n\n${me.name} has given you access to the ${s.senderName} client portal for ${company.name}. There you can follow your vacancies, see the candidates we put forward, tell us what you think of them, and ask for a new vacancy.\n\nOpen ${crm(env)}/client and sign in with this email address: with a link we email you, with Google or LinkedIn, or with a password you set once you are in.\n\n${s.senderName}`)
       return json({ ok: true })
     }
     return fail('Not found', 404)
@@ -764,4 +957,90 @@ export async function clientsStaffRoute(req: Request, env: Env, path: string, me
     }
   }
   return fail('Not found', 404)
+}
+
+// ---------------- demo accounts ----------------
+// One applicant and one employer for trying the portals, switched on and off by an admin
+// (Settings → Demo accounts). They are read-only: every change is refused before anything runs,
+// nothing is emailed or logged, and the employer sees the sample company below, never real data.
+
+const DEMO_DOMAIN = '@demo.invalid'
+const isDemo = (email: string) => email.toLowerCase().endsWith(DEMO_DOMAIN)
+const DEMO_NO = 'This is a demo account, so nothing is saved. Create your own account to do this for real.'
+
+async function demoRoute(req: Request, env: Env, path: string, a: Account): Promise<Response> {
+  if (req.method !== 'GET') return fail(DEMO_NO, 403)
+  const s = await settings(env)
+  if (a.kind === 'applicant' && path === '/api/p/applicant') return json({ ok: true, ...demoApplicant(await applicantData(env, s, a)), demo: true })
+  if (a.kind === 'client' && path === '/api/p/client') return json({ ok: true, ...demoClient(s, a), demo: true })
+  return fail('Files are not available in the demo.', 404)
+}
+
+const daysAgo = (n: number) => new Date(Date.now() - n * 86400e3).toISOString()
+
+function demoApplicant(d: Awaited<ReturnType<typeof applicantData>>) {
+  return {
+    ...d,
+    profile: { ...d.profile, name: 'Demo Applicant', phone: '+254 700 000 000', location: 'Nairobi', education: 'BCom, University of Nairobi', experience: '4 years in customer operations', skills: 'Customer service, Excel, CRM tools', linkedin: '', summary: 'A sample profile for trying the applicant account.', cv: { name: 'Demo-CV.pdf', size: 184320, at: daysAgo(12) } },
+    applications: [
+      { ref: 'DEMO-1', applied: daysAgo(9), step: { key: 'interview', label: 'Interview', final: false }, todo: ['Choose an interview time'], job: { title: 'Customer Success Lead (sample)', ref: 'DEMO-J1', slug: null, location: 'Nairobi' }, link: null },
+      { ref: 'DEMO-2', applied: daysAgo(21), step: { key: 'review', label: 'Under review', final: false }, todo: [], job: { title: 'Operations Analyst (sample)', ref: 'DEMO-J2', slug: null, location: 'Remote' }, link: null },
+      { ref: 'DEMO-3', applied: daysAgo(60), step: { key: 'unsuccessful', label: 'Not successful', final: true }, todo: [], job: { title: 'Payroll Officer (sample)', ref: 'DEMO-J3', slug: null, location: 'Mombasa' }, link: null },
+    ],
+    applied: [],
+  }
+}
+
+function demoClient(s: Settings, a: Account) {
+  const cand = (ref: string, name: string, stage: string, days: number, extra: Record<string, string>, feedback: { decision: string; note: string }[] = []) => ({
+    ref, name, stage, sharedAt: daysAgo(days), cv: false, location: extra.location, experience: extra.experience, education: extra.education, skills: extra.skills, summary: extra.summary,
+    feedback: feedback.map((f) => ({ author: 'Demo Employer', decision: f.decision, label: DECISIONS[f.decision] ?? f.decision, note: f.note, at: daysAgo(days - 1) })),
+  })
+  return {
+    company: { name: 'Sample Company Ltd' }, agency: s.senderName, contactEmail: s.senderEmail, me: { name: a.name, email: a.email },
+    team: ['Demo Employer'], password: { set: true, at: null, username: a.username },
+    jobs: [
+      { id: 0, ref: 'DEMO-J1', title: 'Customer Success Lead', location: 'Nairobi', status: 'Open', statusKey: 'open', openings: 2, type: 'Permanent', published: daysAgo(18), closing: null, created: daysAgo(20), requested: false,
+        counts: { applications: 46, shared: 3, active: 12, hired: 0 },
+        candidates: [
+          cand('DEMO-101', 'Sample Candidate A', 'Shortlisted', 4, { location: 'Nairobi', experience: '6 years leading support teams', education: 'BSc, Strathmore University', skills: 'Team leadership, Zendesk, reporting', summary: 'Made-up candidate for the demo.' }),
+          cand('DEMO-102', 'Sample Candidate B', 'Interview', 7, { location: 'Kiambu', experience: '4 years in customer success', education: 'BCom', skills: 'Onboarding, renewals', summary: 'Made-up candidate for the demo.' }, [{ decision: 'interview', note: 'Strong fit. Happy to meet next week.' }]),
+          cand('DEMO-103', 'Sample Candidate C', 'Shortlisted', 9, { location: 'Remote', experience: '3 years', education: 'Diploma', skills: 'Customer care, Excel', summary: 'Made-up candidate for the demo.' }, [{ decision: 'maybe', note: '' }]),
+        ] },
+      { id: 0, ref: 'DEMO-J2', title: 'Warehouse Supervisor', location: 'Mombasa', status: 'Requested', statusKey: 'draft', openings: 1, type: 'Contract', published: null, closing: null, created: daysAgo(2), requested: true,
+        counts: { applications: 0, shared: 0, active: 0, hired: 0 }, candidates: [] },
+    ],
+  }
+}
+
+/** /api/demo: the admin switch for the demo accounts. Switching on (or a new password) shows a fresh password once. */
+export async function demoStaffRoute(req: Request, env: Env, path: string, me: User): Promise<Response> {
+  if (me.role !== 'admin') return denied('demo accounts')
+  const list = async () => (await env.DB.prepare(`SELECT id, kind, email, username, status, password_set_at, last_seen_at FROM portal_accounts WHERE demo = 1 ORDER BY kind`).all()).results
+  if (path === '/api/demo' && req.method === 'GET') return json({ ok: true, accounts: await list(), portal: crm(env) })
+  const m = path.match(/^\/api\/demo\/(applicant|client)$/)
+  if (!m || req.method !== 'POST') return fail('Not found', 404)
+  const b = (await req.json().catch(() => ({}))) as Record<string, unknown>
+  const a = await env.DB.prepare('SELECT * FROM portal_accounts WHERE demo = 1 AND kind = ?').bind(m[1]).first<Account>()
+  if (!a) return fail('The demo accounts are missing. Apply the database migrations (0019).', 404)
+  const label = m[1] === 'client' ? 'employer' : 'applicant'
+  if (b.on === false) {
+    await env.DB.batch([
+      env.DB.prepare(`UPDATE portal_accounts SET status = 'disabled', password_hash = NULL, password_salt = NULL, password_iterations = NULL, password_set_at = NULL WHERE id = ?`).bind(a.id),
+      env.DB.prepare('DELETE FROM portal_sessions WHERE account_id = ?').bind(a.id),
+    ])
+    await logActivity(env, me.name, 'updated', 'settings', null, `Demo ${label} account switched off`, { category: 'security' })
+    return json({ ok: true, accounts: await list() })
+  }
+  // On, or a new password: readable, random, shown once. Old sessions end.
+  const abc = 'abcdefghjkmnpqrstuvwxyz23456789'
+  const pick = (n: number) => Array.from(crypto.getRandomValues(new Uint8Array(n)), (x) => abc[x % abc.length]).join('')
+  const password = `demo-${pick(4)}-${pick(4)}-${pick(4)}`
+  const h = await hashPassword(password)
+  await env.DB.batch([
+    env.DB.prepare(`UPDATE portal_accounts SET status = 'active', password_hash = ?, password_salt = ?, password_iterations = ?, password_set_at = ? WHERE id = ?`).bind(h.hash, h.salt, h.iterations, nowIso(), a.id),
+    env.DB.prepare('DELETE FROM portal_sessions WHERE account_id = ?').bind(a.id),
+  ])
+  await logActivity(env, me.name, 'updated', 'settings', null, `Demo ${label} account ${a.status === 'active' ? 'given a new password' : 'switched on'}`, { category: 'security' })
+  return json({ ok: true, accounts: await list(), password, username: a.username, page: `${crm(env)}/${m[1] === 'client' ? 'client' : 'account'}` })
 }

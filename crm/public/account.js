@@ -1,6 +1,6 @@
-// The applicant account: /account. Sign in with an emailed code, then: my applications,
+// The applicant account: /account. Sign in or sign up (see portal-kit.js), then: my applications,
 // open vacancies (apply with the saved profile and CV), profile and CV, job alerts, privacy.
-import { api, busy, flash, h, signInPage, size, tabs, topBar, when } from './portal-kit.js'
+import { afterSignIn, api, busy, flash, h, passwordCard, signInPage, size, tabs, topBar, when } from './portal-kit.js'
 
 const app = document.getElementById('app')
 let data = null
@@ -34,15 +34,7 @@ async function start() {
     if (scrollTo) { document.getElementById(`job-${scrollTo}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); scrollTo = '' }
   } catch (e) {
     if (e.signedOut) {
-      app.replaceChildren(signInPage('applicant', {
-        eyebrow: 'Applicant account',
-        headline: 'Your next role, all in one place.',
-        lead: 'One account for every application you send to Avenyra Global.',
-        points: ['Follow each application, step by step', 'Keep your CV ready and apply in a few clicks', 'Get new vacancies that match you by email'],
-        title: 'Sign in or join',
-        sub: 'New here? Just sign in: your account is made the first time.',
-        note: 'Applications you already sent from this address appear in your account. You can add a password later under Profile & CV.',
-      }, start))
+      app.replaceChildren(signInPage('applicant', afterSignIn('applicant', start)))
     } else app.replaceChildren(h('section', { class: 'card' }, h('h1', { text: 'Something went wrong' }), h('p', { text: e.message })))
   }
 }
@@ -53,6 +45,7 @@ function draw() {
   const pick = (k) => { tab = k; draw() }
   app.replaceChildren(
     topBar(`${data.company} careers`, data.email),
+    data.demo ? h('div', { class: 'demo-banner', role: 'note' }, h('b', { text: 'Demo account. ' }), 'Look around freely: nothing you do here is saved, and the data is made up.') : null,
     h('div', { class: 'hello' }, h('h1', { text: data.profile.name ? `Hello, ${data.profile.name.split(/\s+/)[0]}` : 'Welcome' }),
       h('p', { class: 'muted', text: todo ? `You have ${todo} thing${todo === 1 ? '' : 's'} to do on your applications.` : 'Here you can follow your applications and apply for open vacancies.' })),
     tabs([['applications', 'My applications', todo || null], ['vacancies', 'Vacancies', open || null], ['profile', 'Profile & CV'], ['alerts', 'Job alerts'], ['privacy', 'Privacy']], tab, pick),
@@ -203,38 +196,9 @@ function profile() {
         p.cv ? h('button', { class: 'quiet', type: 'button', text: 'Remove', onclick: async (e) => { if (!confirm('Remove the CV from your account? Applications you already sent keep their CV.')) return; const r = await busy(e.target, () => api('/applicant/cv', { method: 'DELETE' })); if (r) { data = r; draw(); flash('The CV is removed from your account.') } } }) : null),
       h('p', { class: 'fine', text: 'Applications you have already sent keep the CV they were sent with.' })),
     h('section', { class: 'card' }, h('h2', { text: 'Your profile' }), h('p', { class: 'fine', text: 'Used to fill in your applications. Our recruitment team sees it with your applications.' }), form),
-    passwordCard())
+    passwordCard(data.password, data.email, '/applicant/password', (r) => { data = r; draw() }))
 }
 
-/** An optional password: another way to sign in besides the emailed link, Google or LinkedIn. */
-function passwordCard() {
-  const set = data.password?.set
-  const pw = h('input', { type: 'password', autocomplete: 'new-password', minlength: 10, maxlength: 200, required: true, 'aria-label': 'New password' })
-  const again = h('input', { type: 'password', autocomplete: 'new-password', required: true, 'aria-label': 'New password again' })
-  const save = h('button', { class: 'primary', type: 'submit', text: set ? 'Change password' : 'Set password' })
-  const form = h('form', { class: 'stack' },
-    h('input', { type: 'email', autocomplete: 'username', value: data.email, hidden: true, readonly: true }),
-    h('div', { class: 'grid2' }, h('label', {}, set ? 'New password' : 'Password', pw), h('label', {}, 'Type it again', again)),
-    h('div', { class: 'btns' }, save,
-      set ? h('button', { class: 'quiet', type: 'button', text: 'Remove password', onclick: async (e) => {
-        if (!confirm('Remove your password? You can still sign in with an emailed link, Google or LinkedIn.')) return
-        const r = await busy(e.target, () => api('/applicant/password', { method: 'DELETE' }))
-        if (r) { data = r; draw(); flash('Your password is removed.') }
-      } }) : null))
-  form.addEventListener('submit', async (e) => {
-    e.preventDefault()
-    again.setCustomValidity(pw.value === again.value ? '' : 'The two passwords are not the same.')
-    if (!form.reportValidity()) return
-    const r = await busy(save, () => api('/applicant/password', { method: 'POST', body: { password: pw.value } }))
-    if (r) { data = r; draw(); flash(set ? 'Your password is changed.' : 'Your password is set. You can now sign in with it.') }
-  })
-  again.addEventListener('input', () => again.setCustomValidity(''))
-  return h('section', { class: 'card' }, h('h2', { text: 'Password' }),
-    h('p', { class: 'fine', text: set
-      ? `You can sign in with your password (set ${when(data.password.at)}), an emailed link, Google or LinkedIn.`
-      : 'Optional. Set one to sign in without waiting for an email. At least 10 characters.' }),
-    form)
-}
 
 // ---------------- job alerts ----------------
 
