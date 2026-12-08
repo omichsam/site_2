@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Link, NavLink, useLocation } from 'react-router-dom'
 import styles from '../styles/site.module.css'
 import { ArrowRightIcon, BrandLogo, EnvelopeIcon, PhoneIcon, UserIcon } from './icons'
-import { CONTACT, nav } from '../content/company'
+import { CONTACT, menuTree, type MenuItem } from '../content/company'
 import { settings, telHref } from '../content/settings'
 import { CRM_API } from '../lib/portal'
 
@@ -11,9 +11,49 @@ const SIGN_IN = CRM_API ? `${CRM_API}/account` : ''
 
 // Home is reached through the logo, so the desktop menu lists the other pages,
 // Contact Us included. The one button is Request a Consultation.
-const LINKS = nav.filter((link) => link.href !== '/')
+const LINKS = menuTree.filter((link) => link.href !== '/')
 // The drawer lists every page, Home included.
-const DRAWER_LINKS = nav
+const DRAWER_LINKS = menuTree
+const under = (pathname: string, href: string) => (href === '/' ? pathname === '/' : pathname === href || pathname.startsWith(`${href}/`))
+const groupActive = (pathname: string, link: MenuItem) => under(pathname, link.href) || !!link.children?.some((c) => under(pathname, c.href))
+
+/** A menu entry with pages underneath: opens on hover, on focus, or with its arrow button. */
+function NavGroup({ link }: { link: MenuItem }) {
+  const { pathname } = useLocation()
+  const [open, setOpen] = useState(false)
+  const ref = useRef<HTMLLIElement>(null)
+  useEffect(() => { setOpen(false) }, [pathname])
+  useEffect(() => {
+    if (!open) return
+    const onDown = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false) }
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { setOpen(false); ref.current?.querySelector('button')?.focus() } }
+    document.addEventListener('mousedown', onDown)
+    document.addEventListener('keydown', onKey)
+    return () => { document.removeEventListener('mousedown', onDown); document.removeEventListener('keydown', onKey) }
+  }, [open])
+  const active = groupActive(pathname, link)
+  return (
+    <li ref={ref} className={`${styles.navGroup} ${open ? styles.navGroupOpen : ''}`} onMouseLeave={() => setOpen(false)}
+      onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setOpen(false) }}>
+      <Link to={link.href} className={active ? styles.navActive : undefined} aria-current={pathname === link.href ? 'page' : undefined}>{link.label}</Link>
+      <button type="button" className={styles.navCaret} aria-expanded={open} aria-label={`${link.label} pages`} onClick={() => setOpen((o) => !o)}>
+        <svg width="10" height="10" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="M3 4.5l3 3 3-3" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" /></svg>
+      </button>
+      <div className={styles.navMenu}>
+        <ul>
+          {link.children!.map((c) => (
+            <li key={c.href}>
+              <NavLink to={c.href} className={({ isActive }) => (isActive ? styles.navMenuActive : undefined)}>
+                <b>{c.label}</b>
+                {c.note && <small>{c.note}</small>}
+              </NavLink>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </li>
+  )
+}
 
 export default function Header() {
   const [menuOpen, setMenuOpen] = useState(false)
@@ -80,7 +120,7 @@ export default function Header() {
             </Link>
 
             <ul className={styles.navlinks}>
-              {LINKS.map((link) => (
+              {LINKS.map((link) => link.children ? <NavGroup key={link.href} link={link} /> : (
                 <li key={link.href}>
                   <NavLink to={link.href} className={({ isActive }) => (isActive ? styles.navActive : undefined)}>
                     {link.label}
@@ -146,15 +186,22 @@ export default function Header() {
         <p className={styles.drawerLabel}>Menu</p>
         <nav className={styles.drawerNav} aria-label="Main">
           {DRAWER_LINKS.map((link) => (
-            <Link
-              key={link.href}
-              to={link.href}
-              onClick={close}
-              aria-current={(link.href === '/' ? pathname === '/' : pathname.startsWith(link.href)) ? 'page' : undefined}
-            >
-              {link.label}
-              <ArrowRightIcon size={14} />
-            </Link>
+            <div key={link.href} className={link.children ? styles.drawerGroup : undefined}>
+              <Link
+                to={link.href}
+                onClick={close}
+                aria-current={(link.children ? pathname === link.href : under(pathname, link.href)) ? 'page' : undefined}
+              >
+                {link.label}
+                <ArrowRightIcon size={14} />
+              </Link>
+              {link.children?.map((c) => (
+                <Link key={c.href} to={c.href} onClick={close} className={styles.drawerSub} aria-current={under(pathname, c.href) ? 'page' : undefined}>
+                  <span>{c.label}{c.note && <small>{c.note}</small>}</span>
+                  <ArrowRightIcon size={14} />
+                </Link>
+              ))}
+            </div>
           ))}
         </nav>
 

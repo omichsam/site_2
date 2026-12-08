@@ -2159,3 +2159,48 @@
   .formField option:checked, .page [id="contact"] option:checked { background: rgba(223, 110, 40, .1); color: var(--indigo); font-weight: 600; }
   .formField option::checkmark, .page [id="contact"] option::checkmark { content: "\2713"; color: var(--orange); order: 1; margin-left: auto; }
 }
+
+/* Header: a menu entry with pages underneath (Careers → Jobs, Talent Pool). */
+.navGroup { position: relative; display: inline-flex; align-items: center; gap: 2px; }
+.page .navCaret {
+  display: inline-grid; place-items: center; width: 22px; height: 22px; margin: 0; padding: 0;
+  border: 0; border-radius: 6px; background: none; color: rgba(39, 30, 96, .6); cursor: pointer;
+  transition: transform .2s ease, color .2s ease, background .2s ease;
+}
+.page .navCaret:hover { color: var(--indigo); background: rgba(113, 73, 204, .08); }
+.navGroup:hover .navCaret, .navGroupOpen .navCaret { transform: rotate(180deg); color: var(--indigo); }
+.navMenu {
+  position: absolute; top: 100%; left: 50%; z-index: 60;
+  padding-top: 12px; min-width: 270px;
+  transform: translate(-50%, 6px); opacity: 0; visibility: hidden; pointer-events: none;
+  transition: opacity .18s ease, transform .18s ease, visibility .18s;
+}
+.navGroup:hover .navMenu, .navGroupOpen .navMenu, .navGroup:focus-within .navMenu {
+  transform: translate(-50%, 0); opacity: 1; visibility: visible; pointer-events: auto;
+}
+.navMenu ul {
+  list-style: none; margin: 0; padding: 8px;
+  border: 1px solid rgba(39, 30, 96, .1); border-radius: 16px; background: #fff;
+  box-shadow: 0 22px 48px -20px rgba(29, 22, 80, .35);
+}
+.navMenu ul::before {
+  content: ""; position: absolute; top: 7px; left: 50%; width: 12px; height: 12px;
+  border-top: 1px solid rgba(39, 30, 96, .1); border-left: 1px solid rgba(39, 30, 96, .1);
+  background: #fff; transform: translateX(-50%) rotate(45deg);
+}
+.page .navMenu a {
+  display: grid; gap: 2px; padding: 10px 14px; border-radius: 10px;
+  color: var(--indigo); white-space: normal; text-decoration: none;
+}
+.navMenu a::after { display: none; }
+.navMenu a b { font-size: 14.5px; font-weight: 600; }
+.navMenu a small { font-size: 12.5px; font-weight: 400; color: var(--inkSoft); line-height: 1.4; }
+.page .navMenu a:hover, .page .navMenu a:focus-visible { background: rgba(113, 73, 204, .07); outline: none; }
+.page .navMenu a.navMenuActive { background: rgba(223, 110, 40, .08); box-shadow: inset 3px 0 0 var(--orange); }
+
+/* Phone menu: the group's pages, indented under it. */
+.drawerGroup { display: flex; flex-direction: column; gap: 2px; }
+.page .drawerNav a.drawerSub { min-height: 46px; margin-left: 16px; padding-left: 14px; border-left: 2px solid rgba(113, 73, 204, .15); border-radius: 0 12px 12px 0; font-size: 15px; }
+.drawerSub span { display: grid; gap: 1px; }
+.drawerSub small { font-size: 12.5px; font-weight: 400; color: var(--inkSoft); }
+@media (prefers-reduced-motion: reduce) { .navMenu, .page .navCaret { transition: none; } }

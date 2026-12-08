@@ -2,7 +2,7 @@
 // Company; contact details, menus and form options live in settings.ts.
 import { fromCms } from './cms'
 import { customPages } from './blocks'
-import { pageEnabled, settings, telHref, visible } from './settings'
+import { pageEnabled, settings, telHref, visible, type NavItem } from './settings'
 
 const defaults = {
   eyebrow: "Human Capital · Workforce · Technology Advisory · Kenya",
@@ -140,3 +140,30 @@ export const jobCategories = settings.forms.careerFields
 export const employmentTypes = settings.forms.employmentTypes
 export const qualifications = settings.forms.qualifications
 export const experienceBands = settings.forms.experienceBands
+
+/** A menu entry; a group (Careers) has its pages underneath. */
+export interface MenuItem extends NavItem { children?: (NavItem & { note?: string })[] }
+const CAREER_PAGES: Record<string, string> = { '/jobs': 'Open vacancies you can apply for', '/talent-pool': 'Share your CV for future roles' }
+
+/**
+ * The header menu. Jobs and the Talent Pool sit under one "Careers" entry (which opens the
+ * Careers page when it is switched on), wherever the menu settings place them.
+ */
+export const menuTree: MenuItem[] = (() => {
+  const kids = nav.filter((item) => item.href in CAREER_PAGES)
+  if (kids.length < 2) return nav
+  const careers = settings.navigation.items.find((item) => item.href === '/careers')
+  const group: MenuItem = {
+    label: careers?.label || 'Careers',
+    href: pageEnabled('/careers') ? '/careers' : kids[0].href,
+    visible: true,
+    children: kids.map((k) => ({ ...k, note: CAREER_PAGES[k.href] })),
+  }
+  const out: MenuItem[] = []
+  for (const item of nav) {
+    if (item.href === '/careers') continue
+    if (item.href in CAREER_PAGES) { if (item === kids[0]) out.push(group); continue }
+    out.push(item)
+  }
+  return out
+})()
