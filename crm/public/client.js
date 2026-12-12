@@ -16,10 +16,13 @@ import {
 import { openQuickPost, openSheetImport, postJob } from './job-posting.js'
 import { calendarLinks, calendarSync, openPlanner, reportSchedule } from './scheduling.js'
 import { previewSections } from './settings-preview.js'
+import { stageMover } from './stage-move.js'
 
 const app = document.getElementById('app')
 let data = null
 let editing = false
+/** Pages our team switched off or renamed for this company (Admin → Portals → Portal pages). */
+let pageCfg = { hidden: [], labels: {} }
 const PAGES = ['dashboard', 'jobs', 'candidates', 'interviews', 'reports', 'team', 'plan', 'settings']
 const SIZES = [25, 50, 100]
 /** The candidates workspace: what's shown, and the last answer from the server. */
@@ -53,6 +56,7 @@ async function start() {
   try {
     const me = await api('/me')
     if (me.kind !== 'client') { const e = new Error('Please sign in.'); e.signedOut = true; throw e }
+    if (me.pages) pageCfg = me.pages
     data = await api('/client')
     if (!data.pending) startPrefs()
     data.pending ? drawPending() : render()
@@ -90,7 +94,7 @@ function render() {
   const offers = (data.counts.byStage.offer || 0)
   // The sidebar mirrors the hiring process; tools outside the plan show a lock.
   const navKey = page === 'candidates' && !arg ? ({ shortlisted: 'shortlist', offer: 'offers', hired: 'offers', new: data.company.access === 'full' ? 'screening' : 'candidates' }[view.stage] || 'candidates') : page
-  const nav = [
+  const allNav = [
     { key: 'dashboard', label: 'Recruitment overview', short: 'Overview', icon: 'grid', primary: true },
     { key: 'jobs', label: 'Vacancies', icon: 'employer', primary: true, section: 'Recruitment', badge: data.jobs.filter((j) => ['pending', 'draft'].includes(j.status)).length || null },
     { key: 'candidates', href: '#candidates', label: 'All candidates', short: 'Candidates', icon: 'people', primary: true, section: 'Recruitment' },
@@ -103,9 +107,12 @@ function render() {
     { key: 'plan', label: 'Plan & subscription', short: 'Plan', icon: 'shield', section: 'Company' },
     { key: 'settings', label: 'Settings', icon: 'gear', section: 'Company' },
   ]
+  // Pages switched off by our team are left out (and lead back to the overview); renamed ones get their new name.
+  const nav = allNav.filter((n) => !pageCfg.hidden.includes(n.key)).map((n) => pageCfg.labels[n.key] ? { ...n, label: pageCfg.labels[n.key], short: pageCfg.labels[n.key] } : n)
+  if (pageCfg.hidden.includes(navKey) || (page !== 'dashboard' && pageCfg.hidden.includes(page))) { go('dashboard'); return }
   const main = page === 'jobs' ? jobs()
     : page === 'candidates' ? candidates() : page === 'interviews' ? interviews() : page === 'reports' ? reports() : page === 'team' ? team()
-    : page === 'plan' ? planPage() : page === 'settings' ? settingsPage(arg) : dashboard()
+    : page === 'plan' ? planPage(arg) : page === 'settings' ? settingsPage(arg) : dashboard()
   const here = nav.find((n) => n.key === navKey)
   app.replaceChildren(appShell({
     title: data.company.name, sub: `Hiring with ${data.agency}`, nav, current: navKey,
@@ -467,8 +474,9 @@ function candCard(c) {
       c.interview ? h('span', { class: `pill ${c.interview.booked ? 'ok' : 'wait'} xs` }, svg(ICON.calendar, 12), `${day(c.interview.date)}`) : null,
       !view.job && c.location ? h('span', { class: 'fine', text: c.location }) : null),
     h('div', { class: 'cc-foot' }, h('span', { class: 'fine', text: `${c.stage === 'new' ? 'Applied' : 'Updated'} ${ago(c.stageAt || c.shared || c.applied)}` }),
-      mgr('pipeline') ? stageSelect(c, 'mini') : null))
-  card.addEventListener('click', (e) => { if (!e.target.closest('select')) go(`candidates/${c.ref}`) })
+      mgr('pipeline') ? stageMover({ name: c.name, current: c.stage, onMove: (k) => moveTo(c, k),
+        stages: data.stages.map((s) => ({ key: s.key, label: s.label, tone: s.key === 'hired' ? 'good' : s.key === 'declined' ? 'bad' : '' })) }) : null))
+  card.addEventListener('click', (e) => { if (!e.target.closest('select, .sm')) go(`candidates/${c.ref}`) })
   card.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target === card) go(`candidates/${c.ref}`) })
   card.addEventListener('dragstart', (e) => { e.dataTransfer.setData('text/plain', `${c.ref}|${c.name}|${c.stage}`); e.dataTransfer.effectAllowed = 'move'; card.classList.add('dragging') })
   card.addEventListener('dragend', () => card.classList.remove('dragging'))
@@ -477,7 +485,7 @@ function candCard(c) {
 
 function stageSelect(c, cls = '') {
   const sel = h('select', { class: `stage-sel ${cls}`, 'aria-label': `Move ${c.name} to`, disabled: !mgr('pipeline') },
-    ...data.stages.map((s) => h('option', { value: s.key, selected: s.key === c.stage, text: cls === 'mini' ? (s.key === c.stage ? 'Move to…' : s.label) : s.label })))
+    ...data.stages.map((s) => h('option', { value: s.key, selected: s.key === c.stage, text: s.label })))
   sel.addEventListener('click', (e) => e.stopPropagation())
   sel.addEventListener('change', async () => { await moveTo(c, sel.value) })
   return sel
@@ -575,7 +583,7 @@ function candidateDetail(d, p) {
     d.answers?.length ? sec('Application answers', h('dl', { class: 'facts' }, ...d.answers.flatMap(([k, v]) => [h('dt', { text: k }), h('dd', { class: 'pre', text: String(v) })]))) : null,
     d.message ? sec('Cover letter', h('p', { class: 'pre', text: d.message })) : null,
     sec('Interview', interviewBox(c, d)),
-    manager() ? sec('Message', can('messages') ? messageBox(c) : locked('Messaging candidates')) : null,
+    manager() && data.policy?.messages?.on !== false ? sec('Message', can('messages') ? messageBox(c) : locked('Messaging candidates')) : null,
     sec(`Notes and ratings${d.notes.length ? ` (${d.notes.length})` : ''}`, notesBox(c, d)))
 }
 
@@ -711,14 +719,14 @@ const FEATURE_NAMES = {
   export: ['Export to a spreadsheet', 'Download candidate lists as CSV.'], team: ['Team members', 'Invite colleagues as managers or viewers.'],
 }
 
-function planPage() {
+function planPage(arg = '') {
   const p = data.plan
   const used = data.team.filter((t) => t.status === 'active').length
   const on = Object.keys(FEATURE_NAMES).filter((k) => p.features[k]).length
   const plans = data.plans || []
   return h('div', { class: 'stack-lg' },
     pageHead('Plan & subscription', `What ${data.company.name} can do in this portal. ${data.agency} sets it up with you.`,
-      h('a', { class: 'btn primary', href: mailUs(p.expired ? 'renewing our plan' : 'changing our plan') }, svg(ICON.mail, 17), p.expired ? 'Renew' : 'Talk to us about your plan')),
+      h('a', { class: 'btn quiet', href: mailUs(p.expired ? 'renewing our plan' : 'changing our plan') }, svg(ICON.mail, 17), 'Talk to us about your plan')),
     h('div', { class: 'plan-hero card' },
       h('div', { class: 'ph-main' },
         h('span', { class: `pill ${p.expired ? 'bad' : p.custom ? 'custom' : 'ok'}`, text: p.expired ? 'Ended' : p.custom ? 'Custom agreement' : 'Standard subscription' }),
@@ -730,6 +738,7 @@ function planPage() {
         h('div', {}, h('b', { text: `${used}/${p.seats}` }), h('small', { text: 'team places used' }), h('span', { class: 'mini-track' }, h('span', { style: `width:${Math.min(100, (used / Math.max(1, p.seats)) * 100)}%` }))),
         h('div', {}, h('b', { text: `${on}/${Object.keys(FEATURE_NAMES).length}` }), h('small', { text: 'tools included' })),
         h('div', {}, h('b', { text: data.company.access === 'full' ? 'All' : 'Shortlist' }), h('small', { text: 'applicants you see' })))),
+    billingSection(arg),
     h('section', { class: 'card' }, h('h2', { text: 'Your tools' }),
       h('ul', { class: 'feat-grid' }, ...Object.entries(FEATURE_NAMES).map(([k, [l, d]]) => h('li', { class: p.features[k] ? 'on' : 'off' },
         h('span', { class: 'fi' }, svg(p.features[k] ? ICON.check : ICON.lock, 15)), h('span', {}, h('b', { text: l }), h('small', { text: p.features[k] ? d : `Not in your plan. ${d}` })))))),
@@ -742,6 +751,149 @@ function planPage() {
 }
 
 // ---------------- reports and export ----------------
+
+// ---------------- billing: invoices, renewing the plan, paying by M-Pesa or card ----------------
+
+const kes = (n, cur = 'KES') => `${cur} ${Math.round(Number(n) || 0).toLocaleString('en-GB')}`
+const INV_LABEL = { open: ['Waiting for payment', 'warn'], paid: ['Paid', 'ok'], void: ['Cancelled', 'muted'], refunded: ['Refunded', 'muted'] }
+
+/** Invoices and paying them, on Plan & subscription. Loads by itself; arg "paid=<ref>" is the way back from the card page. */
+function billingSection(arg = '') {
+  const head = () => h('div', { class: 'card-h' }, h('h2', { text: 'Invoices and payments' }))
+  const box = h('section', { class: 'card bill', id: 'billing' }, head(), h('p', { class: 'fine', text: 'Loading…' }))
+  let b = null
+  const load = async () => {
+    try { b = await api('/client/billing') } catch (x) { box.replaceChildren(head(), h('p', { class: 'fine', text: x.message })); return }
+    draw()
+  }
+  const methodsReady = () => b.methods.mpesa || b.methods.card
+  const draw = () => {
+    const open = b.invoices.filter((i) => i.status === 'open')
+    const past = b.invoices.filter((i) => i.status !== 'open')
+    const row = (i) => h('li', { class: `inv${i.overdue ? ' late' : ''}` },
+      h('div', { class: 'inv-t' }, h('b', { text: i.description }), h('small', { text: `${i.number} · ${i.status === 'paid' ? `Paid ${when(i.paid_at)}` : i.due_on ? `${i.overdue ? 'Was due' : 'Due'} ${when(i.due_on)}` : ''}` })),
+      h('div', { class: 'inv-a' }, h('b', { text: kes(i.status === 'open' ? i.due : i.amount, i.currency) }),
+        i.overdue ? h('span', { class: 'pill bad xs', text: 'Overdue' }) : h('span', { class: `pill ${INV_LABEL[i.status]?.[1] || ''} xs`, text: INV_LABEL[i.status]?.[0] || i.status })),
+      h('div', { class: 'inv-act' },
+        h('a', { class: 'btn quiet small', href: `/api/p/client/billing/${i.id}/pdf`, download: '', title: 'Download as PDF' }, svg(ICON.download, 15), i.status === 'paid' || i.status === 'refunded' ? 'Receipt' : 'PDF'),
+        i.status === 'open' && b.canPay && methodsReady() ? h('button', { class: 'btn primary small', type: 'button', text: 'Pay now', onclick: () => payPanel(i) }) : null))
+    // Nothing set up and nothing billed yet: no section at all.
+    box.hidden = !methodsReady() && !b.invoices.length
+    box.replaceChildren(...[
+      h('div', { class: 'card-h' }, h('h2', { text: 'Invoices and payments' }),
+        b.canPay && b.plans.length && methodsReady() ? h('button', { class: 'btn primary small', type: 'button', onclick: renewPanel }, svg(ICON.check, 16), data.plan.expired ? 'Renew your plan' : 'Renew or change plan') : null),
+      b.methods.test ? h('p', { class: 'msg', text: 'Payments are in test mode: no real money moves.' }) : null,
+      !methodsReady() ? h('p', { class: 'fine', text: `Paying online isn’t set up yet. ${b.note || `Contact ${data.agency} to pay by bank transfer.`}` }) : null,
+      open.length ? h('ul', { class: 'inv-list' }, ...open.map(row)) : h('p', { class: 'fine', text: 'Nothing to pay right now.' }),
+      past.length ? h('details', { class: 'inv-past' }, h('summary', { text: `Past invoices (${past.length})` }), h('ul', { class: 'inv-list' }, ...past.map(row))) : null,
+      b.note && methodsReady() ? h('p', { class: 'fine inv-note', text: b.note }) : null].filter(Boolean))
+  }
+
+  // Renew or change plan: choose the plan and months, then pay.
+  const renewPanel = () => {
+    let plan = b.plans.find((x) => x.key === data.plan.key) || b.plans[0]
+    let months = b.terms.includes(12) ? 12 : b.terms[b.terms.length - 1]
+    const total = h('b', { class: 'renew-total' })
+    // Changing plan while the current one has time left: that time carries over (same sum as the server's carryOver).
+    const carry = h('p', { class: 'msg renew-carry', hidden: true })
+    const carryText = () => {
+      const c = b.current
+      if (!c?.until || c.until <= c.today || c.key === plan.key || !c.monthly || !plan.monthly) return ''
+      const left = Math.round((Date.parse(`${c.until}T12:00:00Z`) - Date.parse(`${c.today}T12:00:00Z`)) / 864e5)
+      const days = Math.floor((left * c.monthly) / plan.monthly)
+      const was = b.plans.find((x) => x.key === c.key)?.name || data.plan.name
+      return days ? `Your ${left} unused day${left === 1 ? '' : 's'} of ${was} become${left === 1 ? 's' : ''} ${days} day${days === 1 ? '' : 's'} of ${plan.name}, added after the months you buy. Nothing paid is lost.` : ''
+    }
+    const planList = h('div', { class: 'renew-plans' })
+    const monthList = h('div', { class: 'seg renew-months', role: 'group', 'aria-label': 'How many months' })
+    const redraw = () => {
+      planList.replaceChildren(...b.plans.map((x) => h('button', { type: 'button', class: `renew-plan${x.key === plan.key ? ' on' : ''}`, 'aria-pressed': String(x.key === plan.key), onclick: () => { plan = x; redraw() } },
+        h('b', { text: x.name }), h('span', { text: `${kes(x.monthly, b.currency)} a month` }), h('small', { text: `${x.seats} team place${x.seats === 1 ? '' : 's'}${x.key === data.plan.key ? ' · your plan' : ''}` }))))
+      monthList.style.gridTemplateColumns = `repeat(${b.terms.length}, 1fr)`
+      monthList.replaceChildren(...b.terms.map((m) => h('button', { type: 'button', class: m === months ? 'on' : null, 'aria-pressed': String(m === months), text: `${m} month${m === 1 ? '' : 's'}`, onclick: () => { months = m; redraw() } })))
+      total.textContent = kes(plan.monthly * months, b.currency)
+      carry.textContent = carryText()
+      carry.hidden = !carry.textContent
+    }
+    redraw()
+    const go = h('button', { class: 'btn primary wide', type: 'button', text: 'Continue to payment' })
+    const pnl = panel('Renew or change plan', h('div', { class: 'stack' },
+      h('p', { class: 'fine', text: data.plan.until && !data.plan.expired ? `Your current plan runs until ${when(data.plan.until)}. Renewing the same plan adds the months after that date; a different plan starts when paid, and the time left on this one carries over.` : 'Your plan starts as soon as the payment goes through.' }),
+      h('div', { class: 'field-l', text: 'Plan' }), planList,
+      h('div', { class: 'field-l', text: 'How long' }), monthList,
+      h('div', { class: 'renew-sum' }, h('span', { text: 'Total, including VAT' }), total),
+      carry,
+      go))
+    go.addEventListener('click', async () => {
+      const r = await busy(go, () => api('/client/billing/plan', { method: 'POST', body: { plan: plan.key, months }, checked: true }))
+      if (!r) return
+      pnl.close(true)
+      await load()
+      payPanel(r.invoice)
+    })
+  }
+
+  // Paying one invoice.
+  const payPanel = (i) => {
+    let method = b.methods.mpesa ? 'mpesa' : 'card'
+    const pnl = panel(`Pay ${i.number}`, h('div'))
+    const show = () => {
+      const phone = h('input', { type: 'tel', inputmode: 'tel', autocomplete: 'tel', placeholder: '0712 345 678', value: localStorage.getItem('avg-mpesa') || '' })
+      const go = h('button', { class: 'btn primary wide', type: 'button', text: method === 'mpesa' ? 'Send the prompt to my phone' : 'Continue to the card page' })
+      go.addEventListener('click', async () => {
+        if (method === 'card') { const r = await busy(go, () => api(`/client/billing/${i.id}/card`, { method: 'POST', body: {}, checked: true })); if (r) location.assign(r.url); return }
+        if (!phone.value.trim()) { phone.focus(); return }
+        localStorage.setItem('avg-mpesa', phone.value.trim())
+        const r = await busy(go, () => api(`/client/billing/${i.id}/mpesa`, { method: 'POST', body: { phone: phone.value }, checked: true }))
+        if (r) waitFor(r.reference, phone.value.trim())
+      })
+      pnl.setBody(h('div', { class: 'stack' },
+        h('div', { class: 'pay-sum' }, h('span', { text: i.description }), h('b', { text: kes(i.due, i.currency) })),
+        b.methods.mpesa && b.methods.card ? h('div', { class: 'pay-methods' }, ...[['mpesa', 'M-Pesa', 'A prompt on your phone'], ['card', 'Card', 'Visa or Mastercard']].map(([k, t, sub]) =>
+          h('button', { type: 'button', class: `pay-m${method === k ? ' on' : ''}`, 'aria-pressed': String(method === k), onclick: () => { method = k; show() } }, h('b', { text: t }), h('small', { text: sub })))) : null,
+        method === 'mpesa' ? h('label', {}, 'M-Pesa number', phone, h('span', { class: 'hint', text: 'You’ll get a prompt on this phone. Enter your M-Pesa PIN to pay.' })) : h('p', { class: 'fine', text: 'You’ll pay on Paystack’s secure page, then come back here.' }),
+        go))
+    }
+    // Waiting for the PIN: the server hears from Safaricom, and the page asks every few seconds.
+    const waitFor = (ref, phone) => {
+      let stop = false
+      const status = h('p', { class: 'fine center', text: 'Waiting for your PIN…' })
+      pnl.setBody(h('div', { class: 'stack pay-wait' }, h('span', { class: 'spinner', 'aria-hidden': 'true' }), h('h3', { text: 'Check your phone' }),
+        h('p', { class: 'center', text: `We sent a payment prompt to ${phone}. Enter your M-Pesa PIN to pay ${kes(i.due, i.currency)}.` }), status,
+        h('button', { class: 'btn quiet wide', type: 'button', text: 'Close', onclick: () => { stop = true; pnl.close() } })))
+      const started = Date.now()
+      const tick = async () => {
+        if (stop || !document.body.contains(pnl.el)) return
+        const r = await api(`/client/billing/payment/${ref}`).catch(() => null)
+        const st = r?.payment?.status
+        if (st === 'paid') { done(r); return }
+        if (st === 'failed') { pnl.setBody(h('div', { class: 'stack pay-wait' }, h('h3', { text: 'The payment didn’t go through' }), h('p', { class: 'center', text: r.payment.failure || 'It was cancelled or timed out.' }), h('button', { class: 'btn primary wide', type: 'button', text: 'Try again', onclick: show }))); return }
+        if (Date.now() - started > 150000) { status.textContent = 'Still waiting. If you paid, it will show here shortly, and you’ll get a receipt by email.'; return }
+        setTimeout(tick, 4000)
+      }
+      setTimeout(tick, 5000)
+    }
+    const done = (r) => {
+      pnl.setBody(h('div', { class: 'stack pay-wait ok' }, h('span', { class: 'pay-ok' }, svg(ICON.check, 30)), h('h3', { text: 'Thank you. Payment received.' }),
+        h('p', { class: 'center', text: `${kes(r.payment.amount, r.payment.currency)}${r.payment.receipt ? ` · receipt ${r.payment.receipt}` : ''}. A receipt is on its way by email.` }),
+        h('button', { class: 'btn primary wide', type: 'button', text: 'Done', onclick: () => { pnl.close(); location.reload() } })))
+    }
+    show()
+  }
+
+  // Back from the card page: confirm with the server.
+  const back = arg.match(/^paid=([A-Za-z0-9-]{6,40})$/)
+  if (back) {
+    history.replaceState(null, '', '#plan')
+    api(`/client/billing/payment/${back[1]}`).then((r) => {
+      if (r.payment.status === 'paid') flash(`Thank you. ${kes(r.payment.amount, r.payment.currency)} received for ${r.invoice.number}.`)
+      else if (r.payment.status === 'failed') flash(`The card payment didn’t go through: ${r.payment.failure || 'please try again'}.`, true)
+      else flash('Your card payment is being confirmed. It will show here shortly.')
+    }).catch(() => {})
+  }
+  load()
+  return box
+}
 
 function reports() {
   if (!can('reports')) return h('div', { class: 'stack-lg' }, pageHead('Reports', ''), locked('Hiring reports'))
@@ -827,7 +979,7 @@ function settingsPage(arg) {
     { group: tools, ...pre.ai },
     { group: more, ...pre.integrations },
     { group: more, ...pre.soon },
-  ]
+  ].filter((t) => !data.policy?.previews || data.policy.previews[t.key] !== false) // previews the team switched off
   return settingsLayout({ tabs, current: arg || 'profile', sub: `Your own settings, and ${data.company.name}’s. Changes save as you make them. Sections with a blue dot are previews, still being built.` })
 }
 

@@ -34,6 +34,17 @@ const P = {
   ai: { mode: {}, approve: true, limit: '50', tone: 'warm' },
 }
 
+/**
+ * The team's rules for this portal (Settings → Portals → AI & messaging on the team's side): what is
+ * switched on, and the limits the choices here stay within. Set by previewSections.
+ */
+let POL = null
+let AGENCY = ''
+let polSeen = false
+const MODE_ORDER = ['off', 'suggest', 'approve', 'auto']
+/** A card saying the team switched this off. */
+const offByTeam = (what, agency) => setCard(what, '', h('p', { class: 'fine', text: `${agency || 'Our team'} has switched this off for the employer portal. Ask them if you need it.` }))
+
 const fmt = (d) => d.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })
 const plus = (n) => new Date(Date.now() + n * 864e5)
 const pick = (value, options, label, set) => choice(value, options, label, (v) => { set(v); return true })
@@ -54,6 +65,16 @@ const hours = [...Array(24)].map((_, i) => { const t = `${String(i).padStart(2, 
  */
 export function previewSections(ctx) {
   const { data } = ctx
+  POL = data.policy || null
+  AGENCY = data.agency
+  // Start from the team's defaults, once per visit.
+  if (POL && !polSeen) {
+    polSeen = true
+    P.digest = POL.summary.freq; P.digestAt = POL.summary.at
+    P.quiet = POL.quiet.on; P.quietFrom = POL.quiet.from; P.quietTo = POL.quiet.to; P.weekends = POL.quiet.weekends
+    P.ai.tone = POL.ai.tone; P.ai.approve = true; P.ai.limit = String(Math.min(Number(P.ai.limit), POL.ai.dailyLimit))
+    P.channel = POL.phone.whatsapp ? 'whatsapp' : 'sms'
+  }
   const live = (data.jobs || []).filter((j) => j.status === 'open')
   const jobs = live.length ? live : [{ id: 0, title: 'Customer Success Lead', location: 'Nairobi', workMode: 'Hybrid', type: 'Permanent', salary: 'KES 120,000 – 150,000', closing: null }]
   const tabs = (section, items, current) => subTabs(items, current, (k) => ctx.href(section, k))
@@ -100,6 +121,7 @@ export function previewSections(ctx) {
 // ---------- notifications ----------
 
 function summaryTab(data) {
+  if (POL && !POL.summary.on) return offByTeam('Daily summary', AGENCY)
   const box = h('div', { class: 'preview-box' })
   const draw = () => {
     const rows = [
@@ -132,18 +154,25 @@ function summaryTab(data) {
 }
 
 function phoneTab() {
-  const ev = (k, label) => setRow(label, '', sw(P.phoneEvents[k], label, (v) => { P.phoneEvents[k] = v }))
+  if (POL && (!POL.phone.on || (!POL.phone.whatsapp && !POL.phone.sms))) return offByTeam('Phone & WhatsApp alerts', AGENCY)
+  const ev = (k, label) => POL && !POL.phone.events[k] ? null : setRow(label, '', sw(P.phoneEvents[k], label, (v) => { P.phoneEvents[k] = v }))
+  const channels = [['whatsapp', 'WhatsApp'], ['sms', 'SMS']].filter(([k]) => !POL || POL.phone[k])
   const num = h('input', { type: 'tel', value: P.phone, placeholder: '+254 7…', 'aria-label': 'Mobile number', oninput: (e) => { P.phone = e.target.value } })
   return h('div', { class: 'stack' }, devNote('Short alerts on your phone, by WhatsApp or SMS.'),
     setCard('Your phone', 'We send short alerts only, never candidates’ personal details.',
       setRow('Mobile number', 'With the country code.', num),
-      setRow('Send by', '', pick(P.channel, [['whatsapp', 'WhatsApp'], ['sms', 'SMS']], 'Send by', (v) => { P.channel = v })),
+      setRow('Send by', '', pick(P.channel, channels, 'Send by', (v) => { P.channel = v })),
       setRow('Check it works', 'One message to the number above.', h('button', { class: 'btn quiet small', type: 'button', disabled: true }, svg(ICON.phone, 15), 'Send a test'))),
     setCard('Alert me about', '', ev('shared', 'A candidate shared with you'), ev('booking', 'An interview booked'), ev('reply', 'A candidate’s reply'), ev('offer', 'An offer accepted or declined')),
     devSave('Save phone alerts'))
 }
 
 function quietTab() {
+  if (POL && !POL.quiet.ownHours) {
+    return setCard('Quiet hours', `Set by ${AGENCY || 'our team'} for everyone.`,
+      setRow('Pause alerts at night', '', h('span', { class: 'pill xs', text: POL.quiet.on ? `${POL.quiet.from} – ${POL.quiet.to}` : 'Off' })),
+      setRow('Weekends too', '', h('span', { class: 'pill xs', text: POL.quiet.on && POL.quiet.weekends ? 'Yes' : 'No' })))
+  }
   return h('div', { class: 'stack' }, devNote('No emails or phone alerts in the hours you choose; they wait until the morning.'),
     setCard('Quiet hours', 'Applies to emails and phone alerts. Reports and calendar invitations still arrive.',
       setRow('Pause alerts at night', '', sw(P.quiet, 'Quiet hours', (v) => { P.quiet = v })),
@@ -325,6 +354,7 @@ const AI_TASKS = [
 ]
 
 function aiOverview() {
+  if (POL && !POL.ai.on) return offByTeam('AI assistant', AGENCY)
   return h('div', { class: 'stack' },
     h('div', { class: 'ai-hero' }, h('span', { class: 'ai-orb' }, svg(ICON.spark, 26)),
       h('div', {}, h('h3', {}, 'Agentic AI for your hiring ', h('span', { class: 'pill soon xs', text: 'Coming soon' })),
@@ -337,18 +367,27 @@ function aiOverview() {
 }
 
 function aiTasks() {
+  if (POL && !POL.ai.on) return offByTeam('AI assistant', AGENCY)
+  // Each task goes only as far as the team allows: a task they switched off isn't listed.
+  const allowed = (k) => { const max = POL ? MODE_ORDER.indexOf(POL.ai.tasks[k]) : 3; return [['off', 'Off'], ['suggest', 'Suggest'], ['approve', 'With my OK'], ['auto', 'On its own']].filter(([m]) => MODE_ORDER.indexOf(m) <= max) }
   return h('div', { class: 'stack' }, devNote('Choose, for each task, whether the assistant only suggests, acts after your OK, or acts on its own.'),
-    setCard('What it can do', '', ...AI_TASKS.map(([k, t, d]) => setRow(t, d,
-      pick(P.ai.mode[k] || 'off', [['off', 'Off'], ['suggest', 'Suggest'], ['approve', 'With my OK'], ['auto', 'On its own']], t, (v) => { P.ai.mode[k] = v })))),
+    setCard('What it can do', POL ? `${AGENCY || 'Our team'} sets how far each task can go.` : '', ...AI_TASKS.filter(([k]) => !POL || POL.ai.tasks[k] !== 'off').map(([k, t, d]) => setRow(t, d,
+      pick(allowed(k).some(([m]) => m === P.ai.mode[k]) ? P.ai.mode[k] : 'off', allowed(k), t, (v) => { P.ai.mode[k] = v })))),
     devSave('Save'))
 }
 
 function aiControls() {
+  if (POL && !POL.ai.on) return offByTeam('AI assistant', AGENCY)
+  const lockedPill = (t) => h('span', { class: 'pill xs', text: t })
+  const cap = POL ? POL.ai.dailyLimit : 250
+  const TONES = { warm: 'Warm', formal: 'Formal', brief: 'Brief' }
   return h('div', { class: 'stack' }, devNote(),
-    setCard('Limits', 'The assistant never goes beyond these.',
-      setRow('Ask me before emailing candidates', 'Recommended.', sw(P.ai.approve, 'Ask before emailing', (v) => { P.ai.approve = v })),
-      setRow('Most actions a day', '', sel(P.ai.limit, [['20', '20'], ['50', '50'], ['100', '100'], ['250', '250']], (v) => { P.ai.limit = v }, 'Daily limit')),
-      setRow('Tone of messages', '', pick(P.ai.tone, [['warm', 'Warm'], ['formal', 'Formal'], ['brief', 'Brief']], 'Tone', (v) => { P.ai.tone = v }))),
+    setCard('Limits', POL ? `The assistant never goes beyond these. ${AGENCY || 'Our team'} sets the outer limits.` : 'The assistant never goes beyond these.',
+      setRow('Ask me before emailing candidates', POL?.ai.approveEmails ? `Always on: set by ${AGENCY || 'our team'}.` : 'Recommended.',
+        POL?.ai.approveEmails ? lockedPill('Always on') : sw(P.ai.approve, 'Ask before emailing', (v) => { P.ai.approve = v })),
+      setRow('Most actions a day', POL ? `Up to ${cap}.` : '', sel(P.ai.limit, [['20', '20'], ['50', '50'], ['100', '100'], ['250', '250']].filter(([n]) => Number(n) <= cap), (v) => { P.ai.limit = v }, 'Daily limit')),
+      setRow('Tone of messages', POL && !POL.ai.ownTone ? `Set by ${AGENCY || 'our team'}.` : '',
+        POL && !POL.ai.ownTone ? lockedPill(TONES[POL.ai.tone]) : pick(P.ai.tone, [['warm', 'Warm'], ['formal', 'Formal'], ['brief', 'Brief']], 'Tone', (v) => { P.ai.tone = v }))),
     setCard('Privacy', '', setRow('Candidates’ data', 'Used only for your vacancies, never to train AI models.', h('span', { class: 'pill xs', text: 'Always on' }))),
     devSave('Save'))
 }
@@ -391,8 +430,11 @@ function soonTab(ctx) {
     ['bell', 'Daily summary', 'One email a day with everything new.', 'notifications/summary'],
     ['plug', 'API and integrations', 'Connect your HR system, Gmail or Outlook.', 'integrations'],
   ]
-  const list = comingSoon(items.map(([i, t, d]) => [i, t, d]))
-  ;[...list.children].forEach((li, i) => li.querySelector('span:last-child')?.append(go(items[i][3])))
+  const pv = POL?.previews
+  const off = (k) => POL && ((k === 'ai' && !POL.ai.on) || (k.startsWith('notifications/phone') && !POL.phone.on) || (k === 'notifications/summary' && !POL.summary.on) || (pv && pv[k] === false))
+  const shown = items.filter((x) => !off(x[3]))
+  const list = comingSoon(shown.map(([i, t, d]) => [i, t, d]))
+  ;[...list.children].forEach((li, i) => li.querySelector('span:last-child')?.append(go(shown[i][3])))
   return setCard('On the way', 'We’re building these next. Each has a preview you can look around. Tell us which matter most to you.', list,
     h('div', { class: 'set-foot' }, h('a', { class: 'btn quiet small', href: `mailto:${ctx.data.contactEmail}?subject=${encodeURIComponent(`${ctx.data.company.name}: features we would like`)}`, text: 'Tell us what you need' })))
 }

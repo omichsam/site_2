@@ -54,3 +54,9 @@ MAIL_PROVIDER = "log"
 #   SETTINGS_KEY     encrypts email keys and passwords saved on Settings → Email
 #   RESEND_API_KEY   or BREVO_API_KEY, matching MAIL_PROVIDER
 #   TURNSTILE_SECRET optional: Cloudflare Turnstile spam check for the form
+
+# CHANGELOG.md is bundled as text for System → Changes (src/system.ts).
+[[rules]]
+type = "Text"
+globs = ["**/*.md"]
+fallthrough = true

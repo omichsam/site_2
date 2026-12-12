@@ -127,6 +127,31 @@ export async function publicAccountRoute(req: Request, env: Env, path: string): 
     return json({ ok: true, user: publicUser(user) }, 201, { 'set-cookie': await createSession(env, user, req) })
   }
 
+  // One sign-in form for everyone: which sides (team, employer, job seeker) this email or username
+  // and password open. Nothing is signed in here: the page then signs in to the side chosen through
+  // that side's own sign-in, with its own limits and records. A wrong password, or no account,
+  // gets the same answer, and the work is the same either way.
+  if (path === '/api/login/which' && req.method === 'POST') {
+    const b = await body(req)
+    const login = str(b.login ?? b.email, 254).toLowerCase()
+    const password = pw(b.password)
+    if (!login || !password) return fail('Enter your email or username, and your password.')
+    if (await overLimit(env, `which:${ip}`, 30, 900)) return fail('Too many attempts. Try again in 15 minutes.', 429)
+    if (await overLimit(env, `which-account:${login}`, 10, 900)) return fail('Too many attempts for this account. Try again in 15 minutes, or use “Forgot password?”.', 429)
+    const sides: string[] = []
+    const staff = login.includes('@') ? await userByEmail(env, login) : null
+    if (await verifyPassword(staff && accountOpen(staff) ? staff : null, password)) sides.push('team')
+    const col = login.includes('@') ? 'email' : 'username'
+    const portal = (await env.DB.prepare(`SELECT kind, password_hash, password_salt, password_iterations FROM portal_accounts WHERE ${col} = ? AND status = 'active' AND password_hash IS NOT NULL`).bind(login)
+      .all<{ kind: string; password_hash: string; password_salt: string; password_iterations: number | null }>()).results
+    for (const kind of ['client', 'applicant']) {
+      const a = portal.find((x) => x.kind === kind)
+      if (await verifyPassword((a ?? null) as unknown as User | null, password)) sides.push(kind)
+    }
+    if (!sides.length) return fail('The email, username or password is not correct.', 401)
+    return json({ ok: true, sides })
+  }
+
   if (path === '/api/login' && req.method === 'POST') {
     const b = await body(req)
     const sec = await rules(env)

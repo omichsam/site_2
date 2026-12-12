@@ -6,7 +6,84 @@ Each release is also named after a place in Kenya, in alphabetical order (see [d
 
 ## [Unreleased]
 
+## [1.6.0] "Gede" - 2026-12-12
+
+### Added
+- **Payments (Admin → Billing):** invoices to employers for plan subscriptions and placement fees, paid by M-Pesa (a prompt on the payer's phone, through Safaricom Daraja) or by card (Paystack's secure page). The team can also record a bank transfer or cheque.
+  - Overview: collected this month and year, waiting to be paid, overdue, and a month-by-month chart.
+  - *Hired, not invoiced* lists hired candidates on an employer's vacancy with no placement invoice, with the fee suggested from the offer.
+  - *Payment settings* (admins): connect M-Pesa and Paystack (keys are tested, stored encrypted and never shown again), plan prices, the months employers can pay for, the placement fee, days to pay, VAT and a note for every invoice.
+  - Employers see their invoices on *Plan & subscription*, pay them, and can renew or change their plan; a paid plan invoice updates the plan and its end date. Receipts are emailed, and the team is told.
+  - Nothing counts as paid on the page's word: only when M-Pesa or Paystack confirm it to the server.
+- **System (Admin → System, admins only):**
+  - *Maintenance* takes down one part (the website, applications, the enquiry form, the employer portal, the job seeker portal, payments or the team portal) or everything while it is updated, with a message and an optional time it comes back by itself. People see the message; admins can still get in. Payments already sent are always recorded.
+  - *Check before changes*: for each portal (team, employer, job seeker), an admin chooses whether the confirmation box is up to each person, always shown before important actions, or shown before every change. When required, nobody can switch it off, and the box says so. The box now also names what is being changed (for example *Changes: General, Templates*). Changing this rule is recorded as a security event.
+  - *In progress*: a board of changes being worked on (planned, in progress, testing, done).
+  - *Recent changes* made in the portal, and *Released*: every version from this changelog.
+- **Invoices and receipts as PDF:** download any invoice from Billing or from the employer's *Plan & subscription*; once paid it becomes a receipt.
+- **Payment reminders:** employers are emailed 3 days before an invoice is due, on the day, then 7, 14 and 30 days after (and every 30 days from then). The team is told when an invoice is a week overdue. Can be switched off in Payment settings.
+- **Refunds:** refund a payment from the invoice. Card payments are refunded through Paystack; M-Pesa and bank refunds are recorded once the money is sent back. The employer is emailed, and a fully refunded invoice shows as *Refunded*.
+- **Changing plan keeps what was paid:** time left on the current plan carries over as days of the new plan (by the two monthly prices), on top of the months bought. The renew panel shows how many days carry over.
+- **Placement fee without an offer salary:** the suggestion falls back to the vacancy's salary range, and a minimum placement fee can be set. Each suggestion says where it came from.
+- **Check before changes is enforced by the server:** when an admin requires it, a change sent without the confirmation is refused, and the page asks and sends it again. Pages opened before the rule changed, and the application page, now follow it too.
+- **Drop-downs in Firefox and Safari:** the open list now looks the same as in Chrome and Edge on computers (phones keep their own picker), in the portals and on the website.
+- **Switch profile:** the team menu links to your employer or job seeker profile when you're signed in to one, and the employer and job seeker menus link back to the team portal.
+
+### Fixed
+- Inbox submissions whose reference has letters in it (such as `AVG-S0040`) open again instead of going back to the overview.
+
 ### Changed
+- **The "Changes:" line in the confirmation box** uses plain names (for example *Employer*, *Stage emails*, *Lowest salary*) instead of field names.
+- **Team links open the shared sign-in page** and come back to the page asked for after signing in. Google, LinkedIn and emailed links remember the account type used last time (with *Change*).
+- **Board buttons on phones** are 44 points high.
+- **One sign-in page for everyone:** no more Job seeker / Employer / Team tabs. Signing in finds every profile the sign-in opens and asks which to open when there are several. The account type is asked only when it matters: *Create account* (Find a job / Hire people) and the emailed sign-in link. Google and LinkedIn ask which account first. Signed-out visitors, and links such as *Create a job seeker account*, open this page.
+- **Moving candidates on the boards:** the *Move to…* drop-down on each card (the team's vacancy pipeline and the employer's candidate board) is replaced by a **Next · Shortlisted →** button that moves the candidate one step along (from an offer, to Hired), and a **⋯** menu of every stage, coloured like the board, with the current one marked and Hired, Not suitable and Withdrawn set apart. Dragging cards still works.
+- **Drop-downs:** every drop-down in the portals and on the website has the same look; in Chrome and Edge the open list is a rounded card with roomy rows and a tick on the chosen option.
+- **Settings without overlaps:** each setting now has one home.
+  - The reply-time target sits with *Follow-ups & reply times* (Inbox & forms), which uses it; *Team alerts* is only who gets alerts.
+  - *Privacy & data → Keeping data* holds every retention period: submissions, CV files, the activity log, and candidates in and out of the talent pool.
+  - *AI assistant* holds all AI: *Team assistant* (the Claude connection) and *For employers*.
+  - *Email & phone* (was Email connection) holds every channel: sender, sending, receiving, and the WhatsApp & SMS connection.
+  - *Portals → Messaging & alerts* (was AI & messaging) is what employers may use for messages, alerts and previews.
+  - A company's portal pages are set only in *Portals → Employer settings*; the company page links there.
+  - The confirmations signature is labelled *Company signature*, with where it is used next to each person's own signature.
+- **How we're doing (Overview):** a new first section of the Overview with the company's results so far: clients won and people placed (this year against the same part of last year), enquiry win rate, applications to hire, employers and vacancies; a few plain-language notes; month-by-month charts of demand (applications and enquiries) and results (people placed and clients won), with hover details and a table view; the hiring funnel; where applications come from; and the busiest vacancies.
+- **Check before you do it:** in the team portal, the employer portal, the job seeker portal and the applicant page, a short box now says what is about to happen (send, delete, publish, approve, move, withdraw and similar), with Continue and Cancel. Deleting is shown in red, with Cancel focused. Each person chooses in the box how often it asks: before important actions (the default), before every change, or never. Pages that already ask (their own confirmation, the website's "Check your changes", the move-stage email) don't ask twice.
+- **Who changes settings:** Settings → Users & security → Who changes settings lets an admin set each group to Admins only, Settings managers (the default) or Whole team. Team members see the groups they can't change locked, with a note; the server refuses changes to them. Saving settings now sends only what was changed.
+- **Inbox reading pane:** one card with a header bar; the stage sits at the top right beside the name; each person keeps the same avatar colour; list rows show a small CV mark and the stage instead of "Application:".
+- **Website page editor made simple:** a page's text (Home page, About Us, Company, Search & sharing and the other page texts) opens with the parts of the page on the left, only the chosen part's fields in the middle, and a live preview on the right. Click anything in the preview to go straight to its field; the field you are typing in lights up in the preview. Search & sharing previews as a Google result, with a character count.
+- **Harder to change the wrong thing:** changed fields are marked in orange with their own *Undo*, and parts with changes get a dot. Links, phone versions and photo descriptions sit under *More options*. *Save draft* and *Save and publish* first show **Check your changes**: every change as before → after, each with *Show me*. This applies to every website document, collections included.
+- **Overview without the long scroll:** under the numbers and quick actions, the cards (Needs you now, Recruitment, Submissions, Pipeline, Topics, Team) are a short list on the left, each with its count, and the one you pick shows on the right. The Overview remembers your choice; on phones the list becomes a row of chips.
+- **Emails & templates is one screen.** Confirmations, reply templates, candidate emails and stage emails share one editor. The list on the left folds by kind, so only one kind is open at a time; the email you pick opens on the right. Every email has **Edit / Preview**: the preview shows the finished email with sample details, the sender and the company signature. The offer letter (Hiring process → Offers & onboarding) uses the same editor.
+- **Fill-ins in plain words:** under each email, buttons such as *+ First name*, *+ Vacancy* or *+ Their application page* put the right fill-in where the cursor is.
+- **As many emails as you need:** up to 50 reply templates for each form (was 15), and up to 10 extra versions of each stage email (*+ Another version of this email*). When you move an application, you choose which version to send.
+- **Settings are grouped by what you come to do**, and the home page, the list down the side of the Settings page and the menu search all use the same groups:
+  - *Everyday:* General · Inbox & forms (website forms, assignment, follow-ups, team alerts) · Emails & templates (confirmations, reply templates, candidate and stage emails) · Hiring process (stages, job options, approval, application form, screening, interviews, scorecard, offers).
+  - *AI and portals:* AI assistant · Employer & job seeker portals.
+  - *Technical:* Email connection · Users & security · API & integrations · Privacy & data (candidates' privacy, data retention, system).
+  - *Find a setting* searches every part by name and common words (for example "password", "WhatsApp", "rejection email") and opens it directly. Addresses can name a part: `#/settings/emails/stagemails`.
+  - Old addresses (`#/settings/recruitment`, `/messages`, `/workflow`) still open the right group, and every "Settings → …" hint in the portal uses the new names.
+- **One sign-in for everyone.** The sign-in page has one form: email or username, and password. If they open more than one side (team, employer, job seeker), a *Continue as* popup asks which. The employer and job seeker sign-in card works the same way. Each side still signs in through its own checks, lock-outs and records.
+- **Settings → Portals → AI & messaging** (admins): what every employer may use, and how far.
+  - AI: on or off; reading job adverts; how far each assistant task may go; always asking before emailing candidates; a daily limit; the tone, and whether employers may choose their own.
+  - Messages to candidates, WhatsApp and SMS alerts (which channels and events), the daily summary, quiet hours (and whether employers set their own), and which preview sections employers see.
+  - The WhatsApp (Business Cloud API) and SMS (Africa's Talking or Twilio) connection, with keys stored encrypted and a test message.
+  - The employer portal follows these: switched-off parts say so or disappear, and choices stay inside the limits. Reading adverts with AI and messaging candidates are refused by the server when switched off.
+- Menu groups open one at a time by default: opening one closes the others, and going to a page opens its group.
+- The team's menu is simpler: 5 groups instead of 7, and no link repeated.
+  - **Reports** has two links: *Reports & analytics* (website, enquiries, recruitment, team performance and exports are tabs at the top of that page) and *Activity log* (with a switch to *Security events*). The Audit group is gone.
+  - **Settings** is one link. Its groups are the cards and tabs on the Settings page. Employer plans and demo accounts are under *Admin → Portals* only.
+  - **Contacts** is one link; Companies opens from the Contacts page.
+  - **Portal pages** is part of *Portal settings*; old links land there.
+  - Shorter names in Recruitment: *Pipeline*, *Screening*, *Interviews*, *Offers*.
+- One portal at one address for the team, employers and job seekers. Every sign-in screen offers the same three choices (Job seeker, Employer, Team), and the old `/client` and `/account` links still work.
+- Admins have a new Portals section:
+  - **Accounts:** every job seeker and employer account, with Open as them, Send sign-in link, Pause and Delete.
+  - **Portal pages:** switch pages off or rename them, for everyone or for one company.
+  - **Employer plans** and **Demo accounts**.
+- **Settings → Portals** (admins) manages, from one place, the settings employers and job seekers have under Settings in their own portal: each company's logo, details, email signature, hiring inbox, report emails and pages; what each employer person is emailed about; job seekers' job alerts; and the portal pages.
+- *Open as them* lets an admin see and use someone's portal as they do. A banner shows it, everything done is logged with the admin's name, and the person's password and account stay theirs.
+- On phones, the team sign-in uses the full width.
 - Portal Settings is split into tabs: Email, Alerts, Messages, Templates, Assignment, Website, Data & privacy, and System.
   - **Email:** choose how mail is sent, with a test email. The options are your own mailbox over SMTP (such as a cPanel mailbox), Resend, Brevo or test mode. Keys and passwords are stored encrypted.
   - **Receiving:** checks the reply domain's mail records, shows the last reply, and lets you set where unknown mail is forwarded.

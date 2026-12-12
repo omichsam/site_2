@@ -292,7 +292,7 @@ export async function publicApi(req: Request, env: Env, url: URL, handlers: V1Ha
     return v1json({ ok: true, items, next: items.length === limit ? items[items.length - 1].id : null })
   }
 
-  const sub = path.match(/^\/api\/v1\/submissions\/((?:AVG|CV)-\d+)$/)
+  const sub = path.match(/^\/api\/v1\/submissions\/((?:AVG|CV)-[A-Z0-9]+)$/)
   if (sub && get) {
     const no = need('submissions:read'); if (no) return no
     const e = await env.DB.prepare(`SELECT e.id, e.ref, e.form, e.status, e.owner, e.follow_up_on, e.enquiry_type, e.solution, e.roles, e.headcount, e.team_location, e.start_date,

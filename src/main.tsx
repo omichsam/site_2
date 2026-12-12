@@ -11,6 +11,10 @@ import '@fontsource-variable/plus-jakarta-sans/wght.css'
 // Playfair Display: page and section headings, matching the serif of the Avenyra wordmark.
 import '@fontsource-variable/playfair-display/wght.css'
 import './index.css'
+import { niceSelects } from './lib/niceSelect'
+
+// Drop-down lists styled the same in Firefox and Safari as in Chrome and Edge (lib/niceSelect.ts).
+niceSelects()
 
 const app = (
   <StrictMode>

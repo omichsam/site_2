@@ -28,11 +28,13 @@ import { deleteBlob, fileLimit, openBlob, putBlob } from './blobs'
 import { getEnquiry, logEvent, stageOf, type EnquiryRow } from './enquiries'
 import { publicStep, wantedDocs } from './ats'
 import { MAIL_EVENTS, PERSON_DEFAULTS, tellEmployer, type MailPrefs } from './employer-mail'
-import { CLIENT_STAGES, companyPlan, demoCandidate, demoEmployer, demoEmployerList, employerData, employerRoute } from './employer'
+import { clientBilling } from './payments'
+import { CLIENT_STAGES, companyPlan, companySettings, saveCompanySettings, demoCandidate, demoEmployer, demoEmployerList, employerData, employerRoute } from './employer'
 import { sendMail } from './mail'
+import { phoneRoute, phoneStatus } from './phone'
 import { notify } from './notify'
 import { can, denied } from './permissions'
-import { PLAN_FEATURES, save as saveSettings, settings, type EmployerPlan, type PlanFeature, type Settings } from './settings'
+import { AI_LIMITS, cleanPageSet, employerPolicy, PLAN_FEATURES, PORTAL_PAGES, save as saveSettings, settings, type EmployerPlan, type PlanFeature, type PortalPageSet, type Settings } from './settings'
 import { type Env, clean, clientIp, fail, isEmail, json, nowIso, overLimit, randomHex } from './util'
 
 type Kind = 'applicant' | 'client'
@@ -42,6 +44,8 @@ export interface Account {
   password_hash: string | null; password_salt: string | null; password_iterations: number | null; password_set_at: string | null
   signup: string | null; signup_at: string | null; username: string | null; demo: number; client_role: string
   photo: string | null; photo_at: string | null
+  /** Set when a team member opened this portal as the person ("Open as"): who they are. */
+  staff_id?: number | null; staff_name?: string | null
 }
 type Submit = (env: Env, ctx: ExecutionContext, data: FormData, opts: { savedCv?: { key: string; name: string; size: number; type: string } | null; source?: string }) =>
   Promise<{ ref: string; contactId: number | null } | { error: string; status: number }>
@@ -61,7 +65,21 @@ const fileHeaders = (name: string, type: string) => ({
   'content-type': type, 'content-disposition': `attachment; filename="${name.replace(/["\\\r\n]/g, '_')}"`, 'x-content-type-options': 'nosniff', 'cache-control': 'private, no-store',
 })
 /** How a person outside the team is named in the log and on the conversation. */
-const who = (a: Account, company = '') => `${a.name || a.email} (${a.kind === 'client' ? company || 'client' : 'applicant'})`
+const who = (a: Account, company = '') => `${a.name || a.email} (${a.kind === 'client' ? company || 'client' : 'applicant'})${a.staff_name ? `, by ${a.staff_name} (team)` : ''}`
+
+/**
+ * The pages this person's portal shows (Admin → Portals → Portal pages). Employers: their company's own
+ * choice when the team made one (which pages; names add to the defaults), otherwise the defaults.
+ */
+async function pagesFor(env: Env, s: Settings, a: Account): Promise<PortalPageSet> {
+  const base = cleanPageSet(a.kind, s.portalPages?.[a.kind])
+  if (a.kind !== 'client' || !a.company_id) return base
+  const row = await env.DB.prepare('SELECT portal_pages FROM companies WHERE id = ?').bind(a.company_id).first<{ portal_pages: string | null }>()
+  if (!row?.portal_pages) return base
+  let own: PortalPageSet
+  try { own = cleanPageSet('client', JSON.parse(row.portal_pages)) } catch { return base }
+  return { hidden: own.hidden, labels: { ...base.labels, ...own.labels } }
+}
 
 // ---------------- sessions ----------------
 
@@ -72,9 +90,10 @@ const clearCookie = () => `${COOKIE}=; Path=/; HttpOnly; Secure; SameSite=Lax; M
 async function currentAccount(env: Env, req: Request): Promise<Account | null> {
   const token = cookieValue(req)
   if (!/^[a-f0-9]{64}$/.test(token)) return null
-  const a = await env.DB.prepare(`SELECT a.* FROM portal_sessions s JOIN portal_accounts a ON a.id = s.account_id
+  const a = await env.DB.prepare(`SELECT a.*, s.staff_id, s.staff_name FROM portal_sessions s JOIN portal_accounts a ON a.id = s.account_id
     WHERE s.token_hash = ? AND s.expires_at > ? AND a.status = 'active'`).bind(await sha256(token), nowIso()).first<Account>()
-  if (a && (!a.last_seen_at || Date.now() - Date.parse(a.last_seen_at) > 3600e3)) await env.DB.prepare('UPDATE portal_accounts SET last_seen_at = ? WHERE id = ?').bind(nowIso(), a.id).run()
+  // A team member looking in ("Open as") doesn't count as the person being active.
+  if (a && !a.staff_id && (!a.last_seen_at || Date.now() - Date.parse(a.last_seen_at) > 3600e3)) await env.DB.prepare('UPDATE portal_accounts SET last_seen_at = ? WHERE id = ?').bind(nowIso(), a.id).run()
   return a
 }
 
@@ -357,13 +376,20 @@ export async function portalRoute(req: Request, env: Env, url: URL, ctx: Executi
   // Who is signed in (kind null: nobody). Asked by the pages before anything else, so it never fails.
   if (path === '/api/p/me' && get) {
     if (!a) return json({ ok: true, kind: null })
-    const dual = !a.demo && (await settings(env)).portalAccess.dualProfiles
+    const s = await settings(env)
+    const dual = !a.demo && s.portalAccess.dualProfiles
     const o = dual ? await otherProfile(env, a) : null
-    return json({ ok: true, kind: a.kind, email: a.email, name: a.name, dual, other: o ? { kind: o.kind, pending: o.kind === 'client' && !o.company_id, paused: o.status !== 'active' } : null, ...meSettings(a) })
+    return json({ ok: true, kind: a.kind, email: a.email, name: a.name, dual, other: o ? { kind: o.kind, pending: o.kind === 'client' && !o.company_id, paused: o.status !== 'active' } : null,
+      staff: a.staff_name || null, pages: await pagesFor(env, s, a), ...meSettings(a) })
   }
   if (!a) return fail('Please sign in.', 401, { 'set-cookie': clearCookie() })
   // Demo accounts look at things but never change anything.
   if (a.demo) return demoRoute(req, env, path, a)
+  // A team member using "Open as" acts for the person, but can't change how they sign in, close
+  // their account or switch them to another profile: those stay the person's own.
+  if (a.staff_id && (/\/password$/.test(path) || (path === '/api/p/applicant' && req.method === 'DELETE') || path === '/api/p/switch')) {
+    return fail('Only the person can do this themselves. You opened this portal as them from the team portal.', 403)
+  }
   if (path === '/api/p/switch' && req.method === 'POST') return switchProfile(req, env, a, await body())
   const mine = await settingsRoute(req, env, path, a, body)
   if (mine) return mine
@@ -705,6 +731,8 @@ async function clientRoute(req: Request, env: Env, path: string, a: Account, bod
     return (await passwordChange(env, req, a, body, me)) ?? json({ ok: true, ...(await employerData(env, s, a)) })
   }
   if (sub === '/username' && req.method === 'POST') return (await usernameChange(env, a, body)) ?? json({ ok: true, ...(await employerData(env, s, a)) })
+  const paid = await clientBilling(req, env, sub, a, body)
+  if (paid) return paid
   const r = await employerRoute(req, env, s, sub, a, body)
   if (r) return r
 
@@ -762,9 +790,179 @@ async function emailClient(env: Env, to: string, subject: string, text: string) 
 }
 
 /** /api/clients/…: client portal access per company, and sharing candidates with clients. */
+/** A portal person's email choices, with defaults. */
+function personMail(prefs: string | null) {
+  const p = parse<Prefs>(prefs, {})
+  return { to: p.mail?.to ?? '', copyMe: !!p.mail?.copyMe, notify: Object.fromEntries(MAIL_EVENTS.map((k) => [k, p.mail?.notify?.[k] ?? PERSON_DEFAULTS[k]])) }
+}
+
 export async function clientsStaffRoute(req: Request, env: Env, path: string, me: User): Promise<Response> {
   const s = await settings(env)
   const b = req.method === 'GET' ? {} : ((await req.json().catch(() => ({}))) as Record<string, unknown>)
+
+  // "Open as": an admin opens an employer's or job seeker's portal as them, in this browser, to see
+  // exactly what they see and act for them. Lasts 2 hours; the portal shows a banner, and the log
+  // names the admin on everything done there.
+  const openAs = path.match(/^\/api\/clients\/open-as\/(\d+)$/)
+  if (openAs && req.method === 'POST') {
+    if (me.role !== 'admin') return denied('opening portals as someone')
+    const a = await env.DB.prepare('SELECT * FROM portal_accounts WHERE id = ?').bind(Number(openAs[1])).first<Account>()
+    if (!a) return fail('That account no longer exists.', 404)
+    if (a.status !== 'active') return fail('This account is paused. Reactivate it first.', 409)
+    const token = randomHex(32)
+    await env.DB.prepare('INSERT INTO portal_sessions (token_hash, account_id, expires_at, user_agent, staff_id, staff_name) VALUES (?, ?, ?, ?, ?, ?)')
+      .bind(await sha256(token), a.id, new Date(Date.now() + 2 * 3600e3).toISOString(), (req.headers.get('user-agent') ?? '').slice(0, 200), me.id, me.name).run()
+    await logActivity(env, me.name, 'portal.open_as', 'user', a.id, `Opened the ${a.kind === 'client' ? 'employer' : 'job seeker'} portal as ${a.name || a.email}`, { category: 'security' })
+    return json({ ok: true, side: a.kind }, 200, { 'set-cookie': `${COOKIE}=${token}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${2 * 3600}` })
+  }
+
+  // Portal pages (admins): which pages the employer portal and job seeker accounts show, and their
+  // names, for everyone; and for one company (null: back to the defaults).
+  if (path === '/api/clients/portal-pages') {
+    if (me.role !== 'admin') return denied('portal pages')
+    if (req.method === 'PUT') {
+      const next = { client: cleanPageSet('client', (b.portalPages as Record<string, unknown>)?.client), applicant: cleanPageSet('applicant', (b.portalPages as Record<string, unknown>)?.applicant) }
+      await saveSettings(env, { portalPages: next }, me.name)
+      await logActivity(env, me.name, 'updated', 'settings', 'portalPages', 'Changed the portal pages', { category: 'settings' })
+    }
+    const fresh = await settings(env)
+    const own = (await env.DB.prepare('SELECT id, name, portal_pages FROM companies WHERE portal_pages IS NOT NULL ORDER BY name COLLATE NOCASE').all<{ id: number; name: string; portal_pages: string }>()).results
+    return json({ ok: true, catalogue: PORTAL_PAGES, portalPages: { client: cleanPageSet('client', fresh.portalPages?.client), applicant: cleanPageSet('applicant', fresh.portalPages?.applicant) },
+      companies: own.map((c) => { let v: PortalPageSet = { hidden: [], labels: {} }; try { v = cleanPageSet('client', JSON.parse(c.portal_pages)) } catch {} return { id: c.id, name: c.name, ...v } }) })
+  }
+  const coPages = path.match(/^\/api\/clients\/company\/(\d+)\/pages$/)
+  if (coPages && req.method === 'PUT') {
+    if (me.role !== 'admin') return denied('portal pages')
+    const co = await env.DB.prepare('SELECT id, name FROM companies WHERE id = ?').bind(Number(coPages[1])).first<{ id: number; name: string }>()
+    if (!co) return fail('Not found', 404)
+    const v = b.pages === null ? null : cleanPageSet('client', b.pages)
+    await env.DB.prepare('UPDATE companies SET portal_pages = ? WHERE id = ?').bind(v ? JSON.stringify(v) : null, co.id).run()
+    await logActivity(env, me.name, 'updated', 'company', co.id, v ? `Set ${co.name}'s own employer portal pages` : `${co.name}'s employer portal pages are back to the defaults`)
+    return json({ ok: true, pages: v })
+  }
+
+  // Settings → Portals → AI & messaging (admins): what employers may use, and the WhatsApp / SMS connection.
+  if (path === '/api/clients/employer-features') {
+    if (me.role !== 'admin') return denied('employer portal features')
+    if (req.method === 'PUT') {
+      const next = employerPolicy(b.policy)
+      await saveSettings(env, { employerPortal: next }, me.name)
+      await logActivity(env, me.name, 'updated', 'settings', 'employerPortal', 'Changed what employers can use (AI and messaging)', { category: 'settings' })
+    }
+    const fresh = await settings(env)
+    return json({ ok: true, policy: employerPolicy(fresh.employerPortal), phone: await phoneStatus(env), aiKey: !!env.ANTHROPIC_API_KEY || !!(await env.DB.prepare(`SELECT 1 AS x FROM settings WHERE key = 'aiConnection'`).first().catch(() => null)), limits: AI_LIMITS })
+  }
+  if (path.startsWith('/api/clients/phone')) {
+    if (me.role !== 'admin') return denied('WhatsApp and SMS settings')
+    return phoneRoute(req, env, path, me, b)
+  }
+
+  // Settings → Portals (admins): a company's employer portal settings — the same ones its hiring
+  // managers change under Settings in their portal — and each portal person's email choices.
+  const coSet = path.match(/^\/api\/clients\/company\/(\d+)\/(settings|logo)$/)
+  if (coSet) {
+    if (me.role !== 'admin') return denied('employer portal settings')
+    const co = await env.DB.prepare('SELECT id, name, portal_access, plan, plan_until, plan_features, plan_seats, logo, logo_at, portal_settings FROM companies WHERE id = ?').bind(Number(coSet[1]))
+      .first<{ id: number; name: string; portal_access: string; plan: string; plan_until: string | null; plan_features: string | null; plan_seats: number | null; logo: string | null; logo_at: string | null; portal_settings: string | null }>()
+    if (!co) return fail('Not found', 404)
+    if (coSet[2] === 'logo') return req.method === 'GET' ? servePicture(co.logo) : fail('Not found', 404)
+    if (req.method === 'PUT') {
+      const err = await saveCompanySettings(env, co, b)
+      if (err) return fail(err)
+      if ('logo' in b) co.logo_at = b.logo ? nowIso() : null
+      await logActivity(env, me.name, 'updated', 'company', co.id, `Changed ${co.name}'s employer portal settings`, { category: 'settings' })
+    }
+    const plan = companyPlan(s, co)
+    const people = (await env.DB.prepare(`SELECT id, name, email, client_role, status, prefs, last_seen_at FROM portal_accounts WHERE kind = 'client' AND company_id = ? AND demo = 0 ORDER BY status, name COLLATE NOCASE`).bind(co.id)
+      .all<{ id: number; name: string | null; email: string; client_role: string | null; status: string; prefs: string | null; last_seen_at: string | null }>()).results
+    return json({ ok: true, company: { id: co.id, name: co.name, logo: co.logo_at, plan: plan.name, reports: plan.features.reports },
+      settings: companySettings(co), events: MAIL_EVENTS,
+      people: people.map(({ prefs, ...p }) => ({ ...p, mail: personMail(prefs) })) })
+  }
+  if (path === '/api/clients/portal-companies' && req.method === 'GET') {
+    if (me.role !== 'admin') return denied('employer portal settings')
+    const rows = (await env.DB.prepare(`SELECT co.id, co.name, co.portal_access, (SELECT COUNT(*) FROM portal_accounts a WHERE a.company_id = co.id AND a.kind = 'client' AND a.demo = 0) AS people
+      FROM companies co WHERE co.portal_access IN ('full', 'shortlist') OR EXISTS (SELECT 1 FROM portal_accounts a WHERE a.company_id = co.id AND a.kind = 'client' AND a.demo = 0)
+      ORDER BY co.name COLLATE NOCASE LIMIT 500`).all()).results
+    return json({ ok: true, companies: rows })
+  }
+  const acctSet = path.match(/^\/api\/clients\/accounts\/(\d+)\/settings$/)
+  if (acctSet) {
+    if (me.role !== 'admin') return denied('portal accounts')
+    const a = await env.DB.prepare('SELECT * FROM portal_accounts WHERE id = ?').bind(Number(acctSet[1])).first<Account>()
+    if (!a) return fail('That account no longer exists.', 404)
+    const p = parse<Record<string, unknown> & Prefs & { alerts?: Alerts }>(a.prefs, {})
+    if (req.method === 'PUT') {
+      if (a.kind === 'client' && b.mail && typeof b.mail === 'object') {
+        const m = b.mail as Record<string, unknown>
+        const to = clean(m.to, 254).toLowerCase()
+        if (to && !isEmail(to)) return fail('Enter a valid email address, or leave it empty to use their sign-in address.')
+        const n = (m.notify && typeof m.notify === 'object' ? m.notify : {}) as Record<string, unknown>
+        p.mail = { to, copyMe: m.copyMe === true, notify: Object.fromEntries(MAIL_EVENTS.map((k) => [k, typeof n[k] === 'boolean' ? n[k] : (p.mail?.notify?.[k] ?? PERSON_DEFAULTS[k])])) }
+      }
+      if (a.kind === 'applicant' && b.alerts && typeof b.alerts === 'object') {
+        const al = b.alerts as Record<string, unknown>
+        const fields = Array.isArray(al.fields) ? [...new Set(al.fields.map((x) => clean(x, 80)).filter(Boolean))].slice(0, 20) : []
+        p.alerts = { on: al.on === true, fields, words: clean(al.words, 200) }
+      }
+      await env.DB.prepare('UPDATE portal_accounts SET prefs = ?, alerts_sent_at = CASE WHEN ? THEN COALESCE(alerts_sent_at, ?) ELSE alerts_sent_at END WHERE id = ?')
+        .bind(JSON.stringify(p), p.alerts?.on ? 1 : 0, nowIso(), a.id).run()
+      await logActivity(env, me.name, 'updated', 'user', a.id, `Changed the portal email settings of ${a.name || a.email}`, { category: 'settings' })
+    }
+    const fields = a.kind === 'applicant' ? (await env.DB.prepare(`SELECT DISTINCT field FROM jobs WHERE field IS NOT NULL AND field <> '' AND status IN ('open', 'closed', 'paused') ORDER BY field LIMIT 60`).all<{ field: string }>()).results.map((r) => r.field) : []
+    return json({ ok: true, kind: a.kind, mail: personMail(a.prefs === null ? null : JSON.stringify(p)), alerts: { on: false, fields: [], words: '', ...(p.alerts ?? {}) }, fields })
+  }
+
+  // Portal accounts (admins): every job seeker and employer account, with what the team can do to
+  // them — pause or restore, send a sign-in link, delete. Employers are managed per company too.
+  if (path === '/api/clients/accounts' && req.method === 'GET') {
+    if (me.role !== 'admin') return denied('portal accounts')
+    const u = new URL(req.url)
+    const kind = u.searchParams.get('kind') === 'client' ? 'client' : 'applicant'
+    const q = clean(u.searchParams.get('q'), 120).toLowerCase()
+    const status = u.searchParams.get('status') || ''
+    const offset = Math.max(0, Number(u.searchParams.get('offset')) || 0)
+    const where = ['a.kind = ?', 'a.demo = 0']
+    const args: unknown[] = [kind]
+    if (q) { where.push('(LOWER(a.email) LIKE ? OR LOWER(COALESCE(a.name, \'\')) LIKE ? OR LOWER(COALESCE(a.username, \'\')) LIKE ? OR LOWER(COALESCE(co.name, \'\')) LIKE ?)'); args.push(...Array(4).fill(`%${q}%`)) }
+    if (status === 'active' || status === 'disabled') { where.push('a.status = ?'); args.push(status) }
+    if (status === 'pending') where.push('a.company_id IS NULL')
+    if (status === 'recent') { where.push('a.last_seen_at > ?'); args.push(new Date(Date.now() - 30 * 86400e3).toISOString()) }
+    const from = `FROM portal_accounts a LEFT JOIN companies co ON co.id = a.company_id WHERE ${where.join(' AND ')}`
+    const total = (await env.DB.prepare(`SELECT COUNT(*) AS n ${from}`).bind(...args).first<{ n: number }>())?.n ?? 0
+    const rows = (await env.DB.prepare(`SELECT a.id, a.kind, a.email, a.name, a.username, a.status, a.client_role, a.company_id, co.name AS company, a.job_title,
+        a.created_at, a.last_seen_at, a.password_set_at, a.contact_id,
+        (SELECT COUNT(*) FROM enquiries e WHERE a.contact_id IS NOT NULL AND e.contact_id = a.contact_id AND e.form = 'cv') AS applications
+      ${from} ORDER BY COALESCE(a.last_seen_at, a.created_at) DESC LIMIT 50 OFFSET ?`).bind(...args, offset).all()).results
+    const counts = (await env.DB.prepare(`SELECT kind, COUNT(*) AS n, SUM(status = 'disabled') AS paused FROM portal_accounts WHERE demo = 0 GROUP BY kind`).all<{ kind: string; n: number; paused: number }>()).results
+    return json({ ok: true, kind, total, offset, accounts: rows, counts: Object.fromEntries(counts.map((c) => [c.kind, { total: c.n, paused: c.paused }])) })
+  }
+  const acct = path.match(/^\/api\/clients\/accounts\/(\d+)(\/link)?$/)
+  if (acct) {
+    if (me.role !== 'admin') return denied('portal accounts')
+    const a = await env.DB.prepare('SELECT * FROM portal_accounts WHERE id = ? AND demo = 0').bind(Number(acct[1])).first<Account>()
+    if (!a) return fail('That account no longer exists.', 404)
+    const label = `${a.name || a.email} (${a.kind === 'client' ? 'employer' : 'job seeker'} portal)`
+    if (acct[2] && req.method === 'POST') {
+      if (a.status !== 'active') return fail('This account is paused. Reactivate it first.', 409)
+      const r = await sendCode(req, env, { kind: a.kind, email: a.email })
+      if (r.status === 200) await logActivity(env, me.name, 'updated', 'user', a.id, `Sent a sign-in link to ${label}`, { category: 'security' })
+      return r
+    }
+    if (!acct[2] && req.method === 'PATCH') {
+      const status = b.status === 'disabled' ? 'disabled' : 'active'
+      await env.DB.prepare('UPDATE portal_accounts SET status = ? WHERE id = ?').bind(status, a.id).run()
+      if (status === 'disabled') await env.DB.prepare('DELETE FROM portal_sessions WHERE account_id = ?').bind(a.id).run()
+      await logActivity(env, me.name, 'updated', 'user', a.id, `${status === 'disabled' ? 'Paused' : 'Reactivated'} ${label}`, { category: 'security' })
+      return json({ ok: true })
+    }
+    if (!acct[2] && req.method === 'DELETE') {
+      // Like the person closing it themselves: the sign-in goes; applications stay with the team.
+      await env.DB.batch([env.DB.prepare('DELETE FROM portal_sessions WHERE account_id = ?').bind(a.id), env.DB.prepare('DELETE FROM portal_accounts WHERE id = ?').bind(a.id)])
+      await logActivity(env, me.name, 'deleted', 'user', a.id, `Deleted ${label}. Their applications stay with the team.`, { category: 'security' })
+      return json({ ok: true })
+    }
+  }
 
   if (path === '/api/clients/companies' && req.method === 'GET') {
     if (!(can(me, 'jobs.view') || can(me, 'jobs.manage') || can(me, 'contacts.view'))) return denied('client companies')

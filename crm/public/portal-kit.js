@@ -1,6 +1,9 @@
 // Shared by the applicant account (account.js) and the client portal (client.js):
 // building elements, calling the API, and the sign-in / sign-up screen.
 
+import { chooseSide, signInAnywhere } from './side-pick.js'
+import { CANCELLED, confirmAndSend } from './check-first.js'
+
 export const h = (tag, attrs = {}, ...kids) => {
   const el = document.createElement(tag)
   for (const [k, v] of Object.entries(attrs || {})) {
@@ -35,11 +38,12 @@ export const day = (iso) => (iso ? new Date(iso.length === 10 ? `${iso}T12:00:00
 export const size = (n) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round((n || 0) / 1024))} KB`)
 
 /** Calls /api/p/…. body: an object (sent as JSON) or FormData. Throws with the server's message. */
-export async function api(path, { method = 'GET', body = null } = {}) {
+export async function api(path, { method = 'GET', body = null, checked = false } = {}) {
+  // Check before you do it (check-first.js): a short box before sending, deleting, approving and the like.
   const opts = { method, headers: { 'x-portal': '1' }, credentials: 'same-origin' }
   if (body instanceof FormData) opts.body = body
   else if (body) { opts.body = JSON.stringify(body); opts.headers['content-type'] = 'application/json' }
-  const res = await fetch(`/api/p${path}`, opts)
+  const res = await confirmAndSend(method, `/api/p${path}`, body, (extra) => fetch(`/api/p${path}`, { ...opts, headers: { ...opts.headers, ...extra } }), { checked })
   const data = await res.json().catch(() => ({}))
   if (res.status === 401) { const e = new Error(data.error || 'Please sign in.'); e.signedOut = true; throw e }
   if (!res.ok || !data.ok) throw new Error(data.error || 'Something went wrong. Please try again.')
@@ -48,6 +52,7 @@ export async function api(path, { method = 'GET', body = null } = {}) {
 
 /** A short message at the top of the page. */
 export function flash(text, err = false) {
+  if (text === CANCELLED) return
   const box = document.getElementById('flash')
   if (!box) return
   box.replaceChildren(h('div', { class: `msg${err ? ' err' : ''}`, role: err ? 'alert' : 'status', text }))
@@ -72,10 +77,12 @@ function providerButton(getKind, p, label, svg) {
   const a = h('a', { class: 'oauth-btn', href: '#' })
   a.innerHTML = svg
   a.append(h('span', { text: label }))
-  a.addEventListener('click', (e) => {
+  a.addEventListener('click', async (e) => {
     e.preventDefault()
+    // On the shared sign-in, the account type is asked first (Google and LinkedIn sign in one side).
+    const kind = await getKind()
+    if (!kind) return
     a.classList.add('going')
-    const kind = getKind()
     // Come back to the same place, e.g. #apply=<role> from the Jobs page.
     const back = kind === 'applicant' ? location.hash.slice(1).replace(/^signin(-error)?=.*$/, '') : ''
     location.href = `/api/p/oauth/${p}/start?${new URLSearchParams({ kind, back })}`
@@ -137,6 +144,12 @@ export const ICON = {
 
 /** What each side of the sign-in page says. */
 export const AUDIENCE = {
+  all: {
+    label: 'Everyone', page: '/', title: 'Sign in · Avenyra Global',
+    eyebrow: 'Avenyra Global portal', headline: 'One sign-in for everyone.',
+    lead: 'Job seekers, employers and our team all sign in here. If your sign-in opens more than one, you choose where to go.',
+    points: ['Job seekers: follow every application', 'Employers: vacancies, candidates and interviews', 'Switch between your profiles at any time'],
+  },
   applicant: {
     label: 'Job seeker', page: '/account', title: 'Your applicant account',
     eyebrow: 'For job seekers', headline: 'Your next role, all in one place.',
@@ -181,18 +194,23 @@ export function authShell(side, card, { back = true } = {}) {
 }
 
 /**
- * The signed-out screen, shared by both portals: choose Job seeker or Employer, then sign in or
+ * The signed-out screen for job seekers and employers: choose Job seeker, Employer or Team (which opens the team sign-in), then sign in or
  * sign up in one step (Google, LinkedIn, an emailed link and code, or a password).
  * onDone(kind) runs once signed in; the page sends people to the other portal when needed.
  */
 export function signInPage(kind, onDone) {
   let shell
+  // The sign-in itself is the same for everyone; the side panel follows the account type only
+  // while creating an account (onKind(null): back to the shared panel).
   const card = signInCard(kind, (k) => {
-    shell.setSide(AUDIENCE[k])
-    document.title = AUDIENCE[k].title
-    history.replaceState(null, '', AUDIENCE[k].page + (k === 'applicant' ? location.hash : ''))
+    shell.setSide(AUDIENCE[k || 'all'])
+    document.title = AUDIENCE[k || 'all'].title
+    // One address for the whole portal: a reload shows this sign-in again (see boot.js).
+    if (k) try { sessionStorage.setItem('avg-side', k) } catch {}
   }, onDone)
-  shell = authShell(AUDIENCE[kind], card)
+  const first = card.startsCreating ? card.kind : 'all'
+  shell = authShell(AUDIENCE[first], card)
+  document.title = AUDIENCE[first].title
   return shell
 }
 
@@ -230,6 +248,11 @@ let meCache = null
  */
 export function profileSwitch(className = 'quiet small') {
   const box = h('span', { class: 'profile-switch' })
+  // Also signed in to the team portal in this browser: a way back to it.
+  fetch('/api/session', { credentials: 'same-origin' }).then((r) => (r.ok ? r.json() : {})).catch(() => ({})).then((st) => {
+    if (!st?.user) return
+    box.prepend(h('a', { class: `${className} profile-team`, href: '/?as=team' }, svg(ICON.people, 16), 'Open the team portal'))
+  })
   ;(meCache ??= api('/me').catch(() => null)).then((me) => {
     if (!me?.dual || !me.kind) return
     const k = me.kind === 'client' ? 'applicant' : 'client'
@@ -244,7 +267,7 @@ export function profileSwitch(className = 'quiet small') {
       const r = await busy(btn, () => api('/switch', { method: 'POST', body: { kind: k, create: !has } }))
       if (r) location.assign(AUDIENCE[k].page)
     })
-    box.replaceChildren(btn)
+    box.append(btn)
   })
   return box
 }
@@ -252,17 +275,28 @@ export function profileSwitch(className = 'quiet small') {
 export function signInCard(startKind, onKind, onDone) {
   let kind = startKind
   let login = ''
-  let tab = 'signin' // signin | create
+  // #signup or #signup=client (links from the website and the team sign-in) opens "Create account".
+  const signupHash = location.hash.match(/^#signup(?:=(applicant|client))?$/)
+  if (signupHash) { if (signupHash[1]) kind = signupHash[1]; history.replaceState(null, '', location.pathname + location.search) }
+  if (kind !== 'client') kind = 'applicant'
+  let tab = signupHash ? 'create' : 'signin' // signin | create
   let draft = null // what they typed into "Create account", for "Send it again"
   const card = h('section', { class: 'card signin' })
   const err = h('p', { class: 'msg err', role: 'alert', hidden: true })
   const show = (m) => { err.textContent = m; err.hidden = !m }
   const put = (...kids) => card.replaceChildren(...kids.flat().filter(Boolean))
   const quick = h('div', { class: 'oauth', hidden: true })
+  // The account type last used in this browser (job seeker or employer), so it isn't asked every time.
+  const lastKind = () => { try { const k = localStorage.getItem('avg-last-kind'); return k === 'client' || k === 'applicant' ? k : '' } catch { return '' } }
+  const keepKind = (k) => { try { if (k === 'client' || k === 'applicant') localStorage.setItem('avg-last-kind', k) } catch { /* private mode */ } }
+  const askKind = async () => { const k = await chooseSide(['applicant', 'client'], '', { title: 'Which account?', sub: 'Choose the account to open with this sign-in. New here? One is made for you.' }); if (k) { keepKind(k); kind = k } return k }
+  // Creating an account: the type chosen above. Signing in: the one used last time, else ask (Google is one sign-in per side).
+  const oauthKind = () => (tab === 'create' ? kind : lastKind() || askKind())
+  if (lastKind() && !location.hash.startsWith('#signup')) kind = lastKind()
   signInMethods().then((m) => {
     quick.replaceChildren(
-      m.google ? providerButton(() => kind, 'google', 'Google', GOOGLE_SVG) : '',
-      m.linkedin ? providerButton(() => kind, 'linkedin', 'LinkedIn', LINKEDIN_SVG) : '')
+      m.google ? providerButton(oauthKind, 'google', 'Google', GOOGLE_SVG) : '',
+      m.linkedin ? providerButton(oauthKind, 'linkedin', 'LinkedIn', LINKEDIN_SVG) : '')
     quick.classList.toggle('one', !(m.google && m.linkedin))
     if (m.google || m.linkedin) quick.hidden = false
   })
@@ -270,39 +304,54 @@ export function signInCard(startKind, onKind, onDone) {
   const remember = () => { const v = card.querySelector('[name=login], [name=email]')?.value.trim(); if (v) login = v }
   const redraw = () => (tab === 'create' ? stepCreate() : stepSignIn())
 
-  // Who is signing in: switches the whole page between the two portals.
-  const roles = () => h('div', { class: 'roles', role: 'tablist', 'aria-label': 'I am' },
-    ...['applicant', 'client'].map((k) => h('button', {
-      type: 'button', role: 'tab', 'aria-selected': String(kind === k), class: kind === k ? 'on' : null,
-      onclick: () => { if (kind === k) return; remember(); kind = k; show(''); onKind?.(k); redraw() },
-    }, svg(k === 'applicant' ? ICON.seeker : ICON.employer, 18), AUDIENCE[k].label)))
+  // No "who are you" tabs: signing in finds every profile the sign-in opens (side-pick.js) and asks
+  // which when there are several. The account type is chosen only where it matters: a new account,
+  // or an emailed sign-in link.
+  const kindPick = (label, again) => h('div', { class: 'kind-pick', role: 'group', 'aria-label': label },
+    h('p', { class: 'kind-pick-l', text: label }),
+    h('div', { class: 'kind-pick-row' }, ...[['applicant', 'Find a job', 'Apply and follow your applications'], ['client', 'Hire people', 'Vacancies and candidates for your company']].map(([k, t, sub]) => h('button', {
+      type: 'button', 'aria-pressed': String(kind === k), class: `kind-opt${kind === k ? ' on' : ''}`,
+      onclick: () => { if (kind === k) return; remember(); kind = k; show(''); onKind?.(k); again() },
+    }, h('span', { class: 'kind-ic' }, svg(k === 'applicant' ? ICON.seeker : ICON.employer, 20)), h('span', { class: 'kind-t' }, h('b', { text: t }), h('small', { text: sub }))))))
   const tabsEl = () => h('div', { class: 'seg', role: 'tablist', 'aria-label': 'Sign in or create an account' },
     ...[['signin', 'Sign in'], ['create', 'Create account']].map(([k, label]) => h('button', {
       type: 'button', role: 'tab', 'aria-selected': String(tab === k), class: tab === k ? 'on' : null, text: label,
-      onclick: () => { if (tab === k) return; remember(); tab = k; show(''); redraw() },
+      onclick: () => { if (tab === k) return; remember(); tab = k; show(''); onKind?.(k === 'create' ? kind : null); redraw() },
     })))
-  const head = (title, sub) => [roles(), h('div', { class: 'signin-head' }, h('h1', { text: title }), sub ? h('p', { class: 'muted signin-sub', text: sub }) : null), tabsEl()]
+  const head = (title, sub) => [h('div', { class: 'signin-head' }, h('h1', { text: title }), sub ? h('p', { class: 'muted signin-sub', text: sub }) : null), tabsEl()]
 
   // The default: email or username, and password.
   const stepSignIn = () => {
     tab = 'signin'
-    const user = h('input', { name: 'login', type: 'text', autocomplete: 'username', autocapitalize: 'none', spellcheck: 'false', required: true, value: login, placeholder: kind === 'client' ? 'name@company.com or username' : 'name@example.com or username' })
+    const user = h('input', { name: 'login', type: 'text', autocomplete: 'username', autocapitalize: 'none', spellcheck: 'false', required: true, value: login, placeholder: 'name@example.com or username' })
     const pw = h('input', { type: 'password', autocomplete: 'current-password', required: true })
     const go = h('button', { class: 'primary wide', type: 'submit', text: 'Sign in' })
-    put(...head('Welcome back', kind === 'client' ? 'Sign in to follow your vacancies and candidates.' : 'Sign in to follow your applications.'),
+    put(...head('Welcome back', 'One sign-in for job seekers, employers and our team.'),
       h('form', { class: 'stack', onsubmit: async (e) => {
         e.preventDefault(); show('')
         login = user.value.trim()
         go.disabled = true; go.textContent = 'Signing in…'
-        try { await api('/password', { method: 'POST', body: { kind, login, password: pw.value } }); onDone(kind) } catch (x) { show(x.message); go.disabled = false; go.textContent = 'Sign in' }
+        // The same sign-in opens every side it belongs to: a popup asks which when there is more than one.
+        try {
+          const side = await signInAnywhere(login, pw.value)
+          if (!side) { go.disabled = false; go.textContent = 'Sign in'; return }
+          keepKind(side)
+          // The team goes back to the page it asked for before signing in.
+          let after = ''
+          try { after = sessionStorage.getItem('avg-after') || ''; sessionStorage.removeItem('avg-after') } catch { /* private mode */ }
+          if (side === 'team') location.assign(`/?as=team${/^#\//.test(after) ? after : ''}`)
+          else if (side === kind) onDone(kind); else location.assign(`/?as=${side}`)
+        } catch (x) { show(x.message); go.disabled = false; go.textContent = 'Sign in' }
       } },
       h('label', {}, 'Email or username', user),
       h('label', {}, h('span', { class: 'label-row' }, 'Password', h('button', { class: 'link small', type: 'button', text: 'Forgot password?', onclick: () => { remember(); show(''); stepLink(true) } })), peekable(pw)),
       err, go),
       or('or'),
       quick,
+      lastKind() && !quick.hidden ? h('p', { class: 'fine signin-note center last-kind' }, `Google, LinkedIn and emailed links open your ${AUDIENCE[lastKind()].label.toLowerCase()} account. `,
+        h('button', { class: 'link', type: 'button', text: 'Change', onclick: async () => { if (await askKind()) stepSignIn() } })) : null,
       h('div', { class: 'alt-btns' }, h('button', { class: 'quiet wide', type: 'button', onclick: () => { remember(); show(''); stepLink(false) } }, svg(ICON.mail, 18), 'Email me a sign-in link')),
-      h('p', { class: 'fine signin-note center' }, kind === 'client' ? 'New employer? ' : 'New here? ', h('button', { class: 'link', type: 'button', text: 'Create an account', onclick: () => { remember(); tab = 'create'; show(''); stepCreate() } })))
+      h('p', { class: 'fine signin-note center' }, 'New here? ', h('button', { class: 'link', type: 'button', text: 'Create an account', onclick: () => { remember(); tab = 'create'; show(''); onKind?.(kind); stepCreate() } }), '. Team members are invited by an admin.'))
     ;(login ? pw : user).focus({ preventScroll: true })
   }
 
@@ -324,14 +373,14 @@ export function signInCard(startKind, onKind, onDone) {
       if (!form.reportValidity()) return
       draft = { name: name.value.trim(), email: mail.value.trim(), username: user.value.trim(), password: pw.value }
       go.disabled = true; go.textContent = 'Creating…'
-      try { await api('/signup', { method: 'POST', body: { kind, ...draft } }); login = draft.email; stepConfirm() } catch (x) { show(x.message); go.disabled = false; go.textContent = 'Create account' }
+      try { await api('/signup', { method: 'POST', body: { kind, ...draft } }); keepKind(kind); login = draft.email; stepConfirm() } catch (x) { show(x.message); go.disabled = false; go.textContent = 'Create account' }
     } },
       h('label', {}, 'Full name', name),
       h('label', {}, kind === 'client' ? 'Work email' : 'Email address', mail),
       h('label', {}, 'Username', user, h('span', { class: 'hint', text: '3–30 letters or numbers. You can sign in with it or your email.' })),
       h('label', {}, 'Password', peekable(pw), h('span', { class: 'hint', text: 'At least 10 characters.' })),
       err, go)
-    put(...head('Create your account', AUDIENCE[kind].createSub), form, quick.hidden ? null : [or('or sign up with'), quick],
+    put(...head('Create your account', ''), kindPick('I want to', stepCreate), h('p', { class: 'muted signin-sub kind-sub', text: AUDIENCE[kind].createSub }), form, quick.hidden ? null : [or('or sign up with'), quick],
       h('p', { class: 'fine signin-note center', text: `We'll email you a link to confirm your address.${kind === 'applicant' ? ` ${AUDIENCE[kind].note}` : ''}` }))
     ;(d.name ? pw : name).focus({ preventScroll: true })
   }
@@ -357,12 +406,14 @@ export function signInCard(startKind, onKind, onDone) {
       h('button', { class: 'back-btn', type: 'button', onclick: () => { remember(); show(''); stepSignIn() } }, svg(ICON.back, 16), 'Back'),
       h('div', { class: 'signin-head' }, h('h1', { text: forgot ? 'Forgot your password?' : 'Sign in by email' }),
         h('p', { class: 'muted signin-sub', text: forgot ? 'We’ll email you a link that signs you straight in. Then you can set a new password under your account.' : 'We’ll email you a link that signs you straight in, with no password.' })),
+      kindPick('The account to open', () => stepLink(forgot)),
       h('form', { class: 'stack', onsubmit: async (e) => {
         e.preventDefault(); show('')
         login = mail.value.trim()
         go.disabled = true; go.textContent = 'Sending…'
-        try { await api('/code', { method: 'POST', body: { kind, email: login } }); stepCode() } catch (x) { show(x.message) } finally { go.disabled = false; go.textContent = label }
-      } }, h('label', {}, 'Email address', mail), err, go))
+        try { await api('/code', { method: 'POST', body: { kind, email: login } }); keepKind(kind); stepCode() } catch (x) { show(x.message) } finally { go.disabled = false; go.textContent = label }
+      } }, h('label', {}, 'Email address', mail), err, go),
+      forgot ? h('p', { class: 'fine signin-note center' }, 'On the team? ', h('a', { class: 'link', href: '/?as=team#/forgot', text: 'Reset your team password' }), '.') : null)
     mail.focus({ preventScroll: true })
   }
 
@@ -397,7 +448,11 @@ export function signInCard(startKind, onKind, onDone) {
       .catch((x) => { stepSignIn(); show(x.message) })
     return card
   }
-  stepSignIn()
+  // A message from the team side (for example "Your session ended"), passed by app.js renderLogin.
+  try { const m = sessionStorage.getItem('avg-signin-msg'); if (m) { sessionStorage.removeItem('avg-signin-msg'); show(m) } } catch { /* private mode */ }
+  card.startsCreating = tab === 'create'
+  card.kind = kind
+  if (tab === 'create') stepCreate(); else stepSignIn()
   if (hash.startsWith('signin-error=')) {
     history.replaceState(null, '', location.pathname + location.search)
     try { show(decodeURIComponent(hash.slice(13))) } catch { show('Signing in did not work. Please try again.') }
@@ -763,8 +818,26 @@ export function appShell({ title, sub, nav, current, user, banner = '', main, to
   const bottom = h('nav', { class: 'm-tabs', 'aria-label': 'Main' }, ...primary.map((n) => link(n, 'm-tab')),
     h('button', { class: `m-tab${moreOn ? ' on' : ''}`, type: 'button', onclick: open }, svg(ICON.more, 20), h('span', { class: 'nav-lbl', text: 'More' })))
   root.addEventListener('keydown', (e) => { if (e.key === 'Escape') close() })
-  root.append(side, h('div', { class: 'scrim', onclick: close }), h('div', { class: 'shell-main' }, mTop, desk, banner, h('div', { id: 'flash', 'aria-live': 'polite' }), h('div', { class: 'page' }, main)), bottom)
+  root.append(side, h('div', { class: 'scrim', onclick: close }), h('div', { class: 'shell-main' }, mTop, desk, staffBanner(), banner, h('div', { id: 'flash', 'aria-live': 'polite' }), h('div', { class: 'page' }, main)), bottom)
   return root
+}
+
+/** Shown while a team member has opened this portal as the person ("Open as", from the team portal). */
+function staffBanner() {
+  const box = h('div', { class: 'staff-banner', role: 'note', hidden: true })
+  ;(meCache ??= api('/me').catch(() => null)).then((me) => {
+    if (!me?.staff) return
+    box.replaceChildren(svg(ICON.shield, 18),
+      h('span', { class: 'staff-banner-t' }, h('b', { text: `You're viewing ${me.name || me.email}'s portal as them. ` }),
+        `Everything you do here is done for them and logged with your name (${me.staff}). Their password and account stay theirs to change.`),
+      h('button', { class: 'quiet small', type: 'button', text: 'Back to the team portal', onclick: async (e) => {
+        e.currentTarget.disabled = true
+        await api('/signout', { method: 'POST' }).catch(() => {})
+        location.assign('/?as=team')
+      } }))
+    box.hidden = false
+  })
+  return box
 }
 
 /** A page's title row, with optional actions on the right. */

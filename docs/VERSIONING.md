@@ -27,10 +27,11 @@ The number follows [Semantic Versioning](https://semver.org/): `MAJOR.MINOR.PATC
 | 1.3.0 | Diani | A white sand beach on the south coast | 16 November 2026 |
 | 1.4.0 | Elgon | A mountain on the border with Uganda, known for its caves | 16 November 2026 |
 | 1.5.0 | Fourteen Falls | A wide waterfall on the Athi River near Thika | 16 November 2026 |
+| 1.6.0 | Gede | The ruins of a Swahili town in the forest near Malindi | 12 December 2026 |
 
 ## Names reserved for coming releases
 
-Gede, Hell's Gate, Isiolo, Kakamega, Lamu, Malindi, Naivasha, Ol Pejeta, Pate, Ruma, Samburu, Tsavo, Ukunda, Voi, Watamu.
+Hell's Gate, Isiolo, Kakamega, Lamu, Malindi, Naivasha, Ol Pejeta, Pate, Ruma, Samburu, Tsavo, Ukunda, Voi, Watamu.
 
 Letters with no well known place (J, Q, X, Y, Z) are skipped. After Watamu, names start again at A with Kenyan rivers (Athi, Ewaso Ng'iro, Galana and so on).
 

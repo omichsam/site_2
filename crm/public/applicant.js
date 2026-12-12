@@ -1,4 +1,7 @@
 import { ask } from './portal-kit.js'
+import { CANCELLED, confirmAndSend } from './check-first.js'
+import { niceSelects } from './nice-select.js'
+niceSelects()
 import { calendarLinks } from './scheduling.js'
 // The applicant's page: /my-application#<token>. The token stays in the address's #part, so it
 // is never sent in links to other sites or kept in server logs.
@@ -21,13 +24,16 @@ const day = (d) => (d ? new Date(`${d.slice(0, 10)}T12:00:00`).toLocaleDateStrin
 const when = (iso) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })
 
 async function api(path = '', body = null, form = null) {
-  const res = await fetch(`/api/applicant/${token}${path}`, form ? { method: 'POST', body: form } : body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {})
+  const url = `/api/applicant/${token}${path}`
+  const res = body || form
+    ? await confirmAndSend('POST', `/api/applicant${path}`, body, (extra) => fetch(url, form ? { method: 'POST', body: form, headers: extra } : { method: 'POST', headers: { 'content-type': 'application/json', ...extra }, body: JSON.stringify(body) }))
+    : await fetch(url)
   const data = await res.json().catch(() => ({}))
   if (!res.ok || !data.ok) throw new Error(data.error || 'Something went wrong. Please try again.')
   return data
 }
 async function act(path, body, done, form = null) {
-  try { const d = await api(path, body, form); msg = { text: done }; draw(d) } catch (e) { msg = { text: e.message, err: true }; draw(state) }
+  try { const d = await api(path, body, form); msg = { text: done }; draw(d) } catch (e) { if (e.message === CANCELLED) return; msg = { text: e.message, err: true }; draw(state) }
 }
 
 let state = null

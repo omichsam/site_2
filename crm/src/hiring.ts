@@ -50,7 +50,7 @@ const moneyText = (n: number | null, currency: string | null, period: string | n
 // ---------- regret emails ----------
 
 /**
- * Tells applicants they were not successful: the email (Settings → Recruitment → Emails, or the
+ * Tells applicants they were not successful: the email (Settings → Emails & templates → Candidate emails, or the
  * text given), a move to the "not successful" stage, and a note of when. At most 100 per call.
  */
 export async function sendRegrets(env: Env, me: User, refs: string[], message = '') {

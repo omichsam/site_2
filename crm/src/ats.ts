@@ -312,8 +312,11 @@ export async function atsRoute(req: Request, env: Env, path: string, url: URL, m
     const st = s.recruitment.stages.find((x) => x.key === url.searchParams.get('stage'))
     if (!st) return fail('Unknown stage')
     const tpl = s.recruitment.stageEmails[st.key]
+    // v: 0 is the usual email, 1 and up its other versions
+    const v = Math.max(0, Math.round(Number(url.searchParams.get('v')) || 0))
+    const text = v ? tpl?.more?.[v - 1]?.text ?? tpl?.text ?? '' : tpl?.text ?? ''
     const e = url.searchParams.get('ref') ? await application(env, clean(url.searchParams.get('ref'), 20), me) : null
-    return json({ ok: true, stage: st, on: !!tpl?.on, text: tpl?.text ?? '', preview: tpl && e ? await stageText(env, s, tpl.text, e, me) : '', canEmail: can(me, 'inbox.reply') })
+    return json({ ok: true, stage: st, on: !!tpl?.on, text, versions: [tpl?.text ?? '', ...(tpl?.more || []).map((x) => x.text)].length, preview: text && e ? await stageText(env, s, text, e, me) : '', canEmail: can(me, 'inbox.reply') })
   }
   if (path === '/api/recruit/move' && method === 'POST') {
     if (!can(me, 'inbox.edit') && !can(me, 'jobs.manage')) return denied('move applications')
@@ -575,7 +578,7 @@ export async function readCv(env: Env, s: Settings, contactId: number, force = f
       if (!text) return aiError(err)
     }
   }
-  if (!found && !text) return ai ? 'This CV could not be read.' : isPdf ? 'Reading PDF CVs needs the AI assistant (Settings → Recruitment → AI assistant). Word CVs are read without it.' : 'Only PDF and Word (.docx) CVs can be read.'
+  if (!found && !text) return ai ? 'This CV could not be read.' : isPdf ? 'Reading PDF CVs needs the AI assistant (Settings → AI assistant). Word CVs are read without it.' : 'Only PDF and Word (.docx) CVs can be read.'
   await env.DB.prepare('INSERT INTO candidates (contact_id) VALUES (?) ON CONFLICT(contact_id) DO NOTHING').bind(contactId).run()
   const lines = (xs: string[] | undefined) => (xs ?? []).map((x) => clean(x, 300)).filter(Boolean).join('\n')
   const incoming: Record<string, string> = found ? {
@@ -682,7 +685,7 @@ const addDays = (d: string, n: number) => { const x = new Date(`${d}T12:00:00Z`)
 
 /**
  * Candidates whose data reaches the end of its retention period within `withinDays`: no open application,
- * never hired (employees' files live elsewhere), and the period set in Settings → Recruitment.
+ * never hired (employees' files live elsewhere), and the period set in Settings → Hiring process.
  */
 async function retentionDue(env: Env, s: Settings, withinDays: number) {
   if (!s.recruitment.candidateMonths && !s.recruitment.poolMonths) return []
@@ -711,7 +714,7 @@ export async function candidateRetention(env: Env) {
   for (const r of due) {
     if (r.due <= today()) {
       if (erased >= 25) break
-      await eraseCandidate(env, r.id, 'System', `the retention period ended (Settings → Recruitment)`)
+      await eraseCandidate(env, r.id, 'System', `the retention period ended (Settings → Hiring process)`)
       erased++
     } else if (r.pool && !r.renewal_sent_at && s.recruitment.applicantLink && r.token) {
       const text = `Dear ${r.name.split(/\s+/)[0]},\n\nYou agreed that ${s.senderName} may keep your CV and details for future vacancies. We will delete them on ${longDate(r.due)}.\n\nIf you would like us to keep them, choose “Keep my details” here:\n${applicantUrl(env, r.token)}\n\nIf you do nothing, your details will be deleted on that date.\n\nKind regards,\n${s.senderName}`

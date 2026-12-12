@@ -38,6 +38,7 @@ export const PERMISSIONS = [
   ['website.connection', 'Website', 'Publishing connection', 'The technical link that rebuilds the website. Rarely needed.'],
   ['users.manage', 'Administration', 'Manage users', 'Invite people, change their role and switch accounts off.'],
   ['roles.manage', 'Administration', 'Manage roles', 'Create roles like this one and choose what each can do.'],
+  ['billing.manage', 'Administration', 'Billing', 'Invoices, payments and what employers pay.'],
   ['settings.manage', 'Administration', 'Portal settings', 'Email, messages, forms, recruitment options, security and data.'],
   ['api.manage', 'Administration', 'API keys and webhooks', 'Connect other systems with API keys and webhooks. Technical.'],
 ] as const
