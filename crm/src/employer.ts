@@ -19,7 +19,7 @@ import { extractJob } from './assist'
 import { planInterviews, readPlan } from './ats'
 import { dueReports, readSchedule } from './scheduling'
 import { nextRef, readJob, slugify } from './recruitment'
-import { PLAN_FEATURES, settings, type EmployerPlan, type PlanFeature, type Settings } from './settings'
+import { employerPolicy, PLAN_FEATURES, settings, type EmployerPlan, type PlanFeature, type Settings } from './settings'
 import { type Env, clean, fail, isEmail, json, nowIso, overLimit, randomHex } from './util'
 
 export const CLIENT_STAGES: [string, string][] = [
@@ -51,10 +51,48 @@ export function companyPlan(s: Settings, co: Pick<Company, 'plan' | 'plan_until'
   return { key: chosen.key, name: chosen.name, until: co.plan_until, expired, features, seats: (!expired && co.plan_seats) || base.seats || 1, free }
 }
 /** The company's own portal settings, with defaults. */
-function companySettings(co: Pick<Company, 'portal_settings'>) {
+export function companySettings(co: Pick<Company, 'portal_settings'>) {
   const cs = parse<CompanySettings>(co.portal_settings ?? null, {})
   return { about: cs.about ?? '', website: cs.website ?? '', inbox: cs.inbox ?? '', signature: cs.signature ?? '', inboxEvents: Object.fromEntries(MAIL_EVENTS.map((k) => [k, cs.inboxEvents?.[k] ?? INBOX_DEFAULTS[k]])),
     reports: { daily: false, weekly: false, monthly: false, recipients: [] as string[], csv: false, ...(cs.reports ?? {}) } }
+}
+/**
+ * Saves a company's portal settings from a request body: logo, about, website, hiring inbox and its
+ * alerts, signature and hiring reports. Only the keys present change. Used by the employer portal
+ * and by the team (Settings → Portals). Returns an error message, or null once saved.
+ */
+export async function saveCompanySettings(env: Env, company: Pick<Company, 'id' | 'portal_settings'>, b: Record<string, unknown>): Promise<string | null> {
+  const cs = companySettings(company)
+  if ('logo' in b) {
+    const d = imageData(b.logo, 260_000)
+    if (d === false) return 'Choose a JPG, PNG or WebP logo.'
+    await env.DB.prepare('UPDATE companies SET logo = ?, logo_at = ? WHERE id = ?').bind(d, d ? nowIso() : null, company.id).run()
+  }
+  if ('about' in b) cs.about = clean(b.about, 1000, true)
+  if ('website' in b) {
+    const w = clean(b.website, 200)
+    if (w && !/^(https?:\/\/)?[\w.-]+\.[a-z]{2,}(\/\S*)?$/i.test(w)) return 'Enter a valid website, such as company.com.'
+    cs.website = w
+  }
+  if ('inbox' in b) {
+    const m = clean(b.inbox, 254).toLowerCase()
+    if (m && !isEmail(m)) return 'Enter a valid email address for the hiring inbox, or leave it empty.'
+    cs.inbox = m
+  }
+  if (b.inboxEvents && typeof b.inboxEvents === 'object') {
+    const ev = b.inboxEvents as Record<string, unknown>
+    cs.inboxEvents = Object.fromEntries(MAIL_EVENTS.map((k) => [k, typeof ev[k] === 'boolean' ? ev[k] : (cs.inboxEvents?.[k] ?? INBOX_DEFAULTS[k])]))
+  }
+  if ('signature' in b) cs.signature = clean(b.signature, 500, true)
+  if ('reports' in b) {
+    const r = readSchedule(b.reports, 10)
+    if (typeof r === 'string') return r
+    cs.reports = { ...r, csv: !!(b.reports as Record<string, unknown>)?.csv }
+  }
+  const keep = parse<CompanySettings>(company.portal_settings ?? null, {})
+  await env.DB.prepare('UPDATE companies SET portal_settings = ? WHERE id = ?').bind(JSON.stringify({ ...cs, reportsSent: keep.reportsSent }), company.id).run()
+  company.portal_settings = JSON.stringify(cs)
+  return null
 }
 const UPGRADE = (c: Ctx, what: string) => fail(`${what} isn’t part of your ${c.plan.expired ? c.plan.free.name : c.plan.name} plan. Contact ${c.s.senderName} at ${c.s.senderEmail} to add it.`, 402)
 
@@ -195,7 +233,7 @@ async function dashboard(c: Ctx) {
       custom: !c.plan.expired && (!!company.plan_seats || Object.keys(parse<Record<string, boolean>>(company.plan_features, {})).length > 0),
     },
     plans: s.employerPlans.map((p) => ({ key: p.key, name: p.name, price: p.price || '', seats: p.seats, features: p.features })),
-    agency: s.senderName, contactEmail: s.senderEmail,
+    agency: s.senderName, contactEmail: s.senderEmail, policy: employerPolicy(s.employerPortal),
     me: { name: a.name, email: a.email, role: c.manager ? 'manager' : 'viewer', ...meSettings(a) },
     stages: CLIENT_STAGES.filter(([k]) => c.full || k !== 'new').map(([key, label]) => ({ key, label })),
     jobs: jobs.map((j) => ({
@@ -403,6 +441,7 @@ export async function employerRoute(req: Request, env: Env, s: Settings, sub: st
     const need: Record<string, [PlanFeature, string]> = { stage: ['pipeline', 'Moving candidates through your pipeline'], note: ['notes', 'Notes and ratings'], interview: ['interviews', 'Proposing interview times'], message: ['messages', 'Messaging candidates'] }
     if (cand[2] && !c.plan.features[need[cand[2]][0]]) return UPGRADE(c, need[cand[2]][1])
     if (cand[2] === 'message' && req.method === 'POST') {
+      if (!employerPolicy(s.employerPortal).messages.on) return fail(`Messaging candidates from the portal is switched off by ${s.senderName}. Please contact us to pass on a message.`, 403)
       const b = await body()
       const text = clean(b.body, 5000, true)
       if (text.length < 5) return fail('Write your message.')
@@ -490,6 +529,8 @@ ${sign}
   // ---------- vacancies ----------
   if ((sub === '/jobs' || sub.startsWith('/jobs/') || sub.startsWith('/drafts')) && !get && !c.plan.features.postJobs) return UPGRADE(c, 'Posting vacancies')
   if (sub === '/jobs/extract' && req.method === 'POST') {
+    const pol = employerPolicy(s.employerPortal)
+    if (!pol.ai.on || !pol.ai.readAdverts) return fail(`Reading adverts with AI is switched off by ${s.senderName}. Fill in the form, or paste the text into each field.`, 403)
     // Reads an advert (pasted text, a Word document's text, or a PDF) into the form. Nothing is saved.
     if (await overLimit(env, `pextract:${a.id}`, 30, 3600)) return fail('That’s a lot of adverts in one hour. Please wait a little.', 429)
     const b = await body()
@@ -592,37 +633,9 @@ ${sign}
   }
   if (sub === '/company' && req.method === 'POST') {
     const b = await body()
-    const cs = companySettings(company)
-    if ('logo' in b) {
-      const d = imageData(b.logo, 260_000)
-      if (d === false) return fail('Choose a JPG, PNG or WebP logo.')
-      await env.DB.prepare('UPDATE companies SET logo = ?, logo_at = ? WHERE id = ?').bind(d, d ? nowIso() : null, company.id).run()
-    }
-    if ('about' in b) cs.about = clean(b.about, 1000, true)
-    if ('website' in b) {
-      const w = clean(b.website, 200)
-      if (w && !/^(https?:\/\/)?[\w.-]+\.[a-z]{2,}(\/\S*)?$/i.test(w)) return fail('Enter a valid website, such as company.com.')
-      cs.website = w
-    }
-    if ('inbox' in b) {
-      const m = clean(b.inbox, 254).toLowerCase()
-      if (m && !isEmail(m)) return fail('Enter a valid email address for your hiring inbox, or leave it empty.')
-      cs.inbox = m
-    }
-    if (b.inboxEvents && typeof b.inboxEvents === 'object') {
-      const ev = b.inboxEvents as Record<string, unknown>
-      cs.inboxEvents = Object.fromEntries(MAIL_EVENTS.map((k) => [k, typeof ev[k] === 'boolean' ? ev[k] : (cs.inboxEvents?.[k] ?? INBOX_DEFAULTS[k])]))
-    }
-    if ('signature' in b) cs.signature = clean(b.signature, 500, true)
-    if ('reports' in b) {
-      if (!c.plan.features.reports) return UPGRADE(c, 'Hiring reports')
-      const r = readSchedule(b.reports, 10)
-      if (typeof r === 'string') return fail(r)
-      cs.reports = { ...r, csv: !!(b.reports as Record<string, unknown>)?.csv }
-    }
-    const keep = parse<CompanySettings>(company.portal_settings ?? null, {})
-    await env.DB.prepare('UPDATE companies SET portal_settings = ? WHERE id = ?').bind(JSON.stringify({ ...cs, reportsSent: keep.reportsSent }), company.id).run()
-    company.portal_settings = JSON.stringify(cs)
+    if ('reports' in b && !c.plan.features.reports) return UPGRADE(c, 'Hiring reports')
+    const err = await saveCompanySettings(env, company, b)
+    if (err) return fail(err)
     await logActivity(env, c.who, 'updated', 'company', company.id, `${a.name || a.email} changed ${company.name}'s hiring portal settings`, { source: 'website' })
     return respond(c)
   }
@@ -717,7 +730,7 @@ export function demoEmployer(s: Settings, a: Account) {
     company: { name: 'Sample Company Ltd', access: 'full', logo: null, settings: companySettings({ portal_settings: null }) },
     plan: { key: 'enterprise', name: 'Enterprise', until: null, expired: false, free: 'Starter', features: Object.fromEntries(Object.keys(PLAN_FEATURES).map((k) => [k, true])), seats: 25, price: '', custom: false },
     plans: s.employerPlans.map((p) => ({ key: p.key, name: p.name, price: p.price || '', seats: p.seats, features: p.features })),
-    agency: s.senderName, contactEmail: s.senderEmail, me: { name: a.name, email: a.email, role: 'manager', ...meSettings(a) },
+    agency: s.senderName, contactEmail: s.senderEmail, policy: employerPolicy(s.employerPortal), me: { name: a.name, email: a.email, role: 'manager', ...meSettings(a) },
     stages: CLIENT_STAGES.map(([key, label]) => ({ key, label })),
     jobs: [job(1, 'Customer Success Lead', 'open'), job(2, 'Finance Officer', 'open'), job(3, 'Warehouse Supervisor', 'pending')],
     counts: { byStage: counts, total: all.length, week: all.filter((x) => x.applied >= ago(7)).length, unreviewed: all.filter((x) => x.stage === 'shortlisted' && !x.notes).length },

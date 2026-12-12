@@ -1,5 +1,5 @@
 // The vacancy writing assistant: suggests job details, writes descriptions and proposes
-// application questions. Uses Claude when an AI key is set up (Settings → Recruitment),
+// application questions. Uses Claude when an AI key is set up (Settings → Hiring process),
 // otherwise the built-in role library. Suggestions are never saved or published by themselves:
 // the person writing the vacancy reviews each one and chooses what to use.
 import Anthropic from '@anthropic-ai/sdk'
@@ -91,7 +91,7 @@ export async function askClaude<T extends z.ZodType>(key: string, schema: T, pro
 
 /** A message a person can act on, from an API error. */
 export function aiError(err: unknown) {
-  if (err instanceof Anthropic.AuthenticationError || err instanceof Anthropic.PermissionDeniedError) return 'The AI key was not accepted. Check it in Settings → Recruitment.'
+  if (err instanceof Anthropic.AuthenticationError || err instanceof Anthropic.PermissionDeniedError) return 'The AI key was not accepted. Check it in Settings → Hiring process.'
   if (err instanceof Anthropic.RateLimitError) return 'The AI service is busy or the account has reached its limit. Try again in a minute.'
   if (err instanceof Anthropic.APIConnectionError) return 'Could not reach the AI service.'
   if (err instanceof Anthropic.APIError) return `The AI service returned an error (${err.status ?? 'unknown'}).`
@@ -226,7 +226,7 @@ export async function extractJob(env: Env, b: Record<string, unknown>) {
   const library = () => { const job = parseJobText(text); return { source: 'reader' as const, notice: '', job: { ...job, employmentType: closest(job.employmentType, employmentTypes) || job.employmentType, workMode: closest(job.workMode, workModes) || job.workMode } } }
 
   if (!ai) {
-    if (!text) return fail('Reading PDF files needs the AI assistant (Settings → Recruitment → AI assistant). Instead, open the PDF, copy the text and paste it here, or upload a Word document.')
+    if (!text) return fail('Reading PDF files needs the AI assistant (Settings → AI assistant). Instead, open the PDF, copy the text and paste it here, or upload a Word document.')
     return json({ ok: true, ...library() })
   }
   const instructions = `Read this job advert and fill in the vacancy fields. Copy the advert's own wording; do not invent anything (no salary, dates or benefits that are not there). Leave a field empty when the advert doesn't say. Put each bullet point as one list item. Skip "how to apply" instructions and contact details.
@@ -252,7 +252,7 @@ Today is ${nowIso().slice(0, 10)}. Career fields: ${fields.join(', ') || 'any'}.
   }
 }
 
-// ---------- Settings → Recruitment → AI assistant ----------
+// ---------- Settings → AI assistant ----------
 
 /** GET/PUT/DELETE /api/settings/ai, POST /api/settings/ai/test. The key itself is never sent back. */
 export async function aiSettingsRoute(req: Request, env: Env, path: string, me: User) {

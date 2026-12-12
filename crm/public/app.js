@@ -1,4 +1,7 @@
 import { calendarLinks, calendarSync, openPlanner, reportSchedule } from './scheduling.js'
+import { signInAnywhere } from './side-pick.js'
+import { stageMover } from './stage-move.js'
+import { CANCELLED, confirmAndSend } from './check-first.js'
 import { applyOptions, fromPrefill, nearest, openDocImport as sharedDocImport, openQuickPost as sharedQuickPost, openSheetImport as sharedSheetImport, postJob as postJobChooser } from './job-posting.js'
 // Avenyra Portal: the website's forms in one place. Plain JavaScript, no build
 // step. Everything shown is set with textContent, so nothing a visitor types
@@ -40,6 +43,7 @@ function h(tag, props = {}, ...children) {
 const ICONS = {
   home: 'M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z',
   inbox: 'M3 13h5l2 3h4l2-3h5M5 5h14l2 8v6a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-6z',
+  spark: 'M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z',
   mail: 'M3 6h18v12H3zM3 7l9 6 9-6',
   file: 'M14 3H7a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1V7zM14 3v4h4M9 13h6M9 17h6',
   copy: 'M9 9h10a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1V10a1 1 0 0 1 1-1zM5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1',
@@ -59,6 +63,7 @@ const ICONS = {
   briefcase: 'M4 8h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1zM9 8V6a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2M3 13h18',
   sidebar: 'M4 4h16a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM9 4v16',
   users: 'M16 19v-1a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v1M9 10a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM22 19v-1a4 4 0 0 0-3-3.9M16 4.1a3 3 0 0 1 0 5.8',
+  seeker: 'M12 4.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7zM5 20c.8-3.6 3.6-5.5 7-5.5s6.2 1.9 7 5.5',
   globe: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3c2.5 2.4 3.8 5.4 3.8 9s-1.3 6.6-3.8 9c-2.5-2.4-3.8-5.4-3.8-9S9.5 5.4 12 3z',
   image: 'M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM3 16l5-5 4 4 3-3 6 6M15.5 9.5h.01',
   activity: 'M3 12h4l3-8 4 16 3-8h4',
@@ -85,6 +90,10 @@ const ICONS = {
   list: 'M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01',
   quote: 'M6 17h3l2-4V7H5v6h3zM14 17h3l2-4V7h-6v6h3z',
   menu: 'M4 6h16M4 12h16M4 18h16',
+  card: 'M3 6h18v12H3zM3 10h18M7 15h4',
+  wrench: 'M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-.6-.6-2.4z',
+  alert: 'M12 4 2.5 20h19zM12 10v4M12 17h.01',
+  plus: 'M12 5v14M5 12h14',
   x: 'M6 6l12 12M18 6 6 18',
   calendar: 'M4 6h16v14H4zM4 10h16M8 3v4M16 3v4',
   eye: 'M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z',
@@ -114,6 +123,16 @@ function applyDensity() {
 const NAV_KEY = 'crm-nav-groups'
 const navSaved = () => { try { return JSON.parse(localStorage.getItem(NAV_KEY) || '{}') } catch { return {} } }
 const navSave = (k, open) => { const s = navSaved(); s[k] = open; localStorage.setItem(NAV_KEY, JSON.stringify(s)) }
+/** "Only the one you are in": opening a group (or a menu item's sub-items) closes the others. The default. */
+const navOneAtATime = () => (general().navGroups || 'current') === 'current'
+/** Closes the open siblings of el (groups, or items with sub-items) in the same list. */
+function navCloseOthers(el, selector, cls) {
+  el.parentElement?.querySelectorAll(`:scope > ${selector}`).forEach((x) => {
+    if (x === el || x.classList.contains(cls)) return
+    x.classList.add(cls)
+    x.querySelector(':scope > .nav-label, :scope > .nav-row > .sub-toggle')?.setAttribute('aria-expanded', 'false')
+  })
+}
 /** Settings → General → Navigation menu: how the side menu looks and behaves, and what it holds. Same defaults as the server. */
 const NAV_DEFAULTS = { design: 'classic', style: 'light', width: 'normal', icons: true, counts: true, heads: true, foldable: true, startMini: false, roadmap: true, items: {}, groups: {}, order: [], groupOrder: [], phone: [] }
 const navCfg = (raw = general().nav) => ({ ...NAV_DEFAULTS, ...(raw || {}), items: { ...(raw?.items || {}) }, groups: { ...(raw?.groups || {}) } })
@@ -138,19 +157,19 @@ function navModel(item = navItem) {
   const parent = (key, href, ic, text, subs, openByDefault = true) => {
     subs = subs.filter(Boolean)
     if (!subs.length) return item(key, href, ic, text)
-    const open = `sub:${key}` in saved ? saved[`sub:${key}`] !== false : openByDefault
+    const open = navOneAtATime() ? false : `sub:${key}` in saved ? saved[`sub:${key}`] !== false : openByDefault
     const wrap = h('div', { class: `nav-parent${open ? '' : ' subs-closed'}`, 'data-parent': key })
     const toggle = h('button', { class: 'sub-toggle', type: 'button', title: `Show or hide ${text}`, 'aria-label': `Show or hide the parts of ${text}`, 'aria-expanded': String(open), onclick: (e) => {
       e.preventDefault(); e.stopPropagation()
       const nowOpen = !wrap.classList.toggle('subs-closed')
-      navSave(`sub:${key}`, nowOpen); e.currentTarget.setAttribute('aria-expanded', String(nowOpen))
+      e.currentTarget.setAttribute('aria-expanded', String(nowOpen))
+      if (navOneAtATime()) { if (nowOpen) navCloseOthers(wrap, '.nav-parent', 'subs-closed') } else navSave(`sub:${key}`, nowOpen)
     } }, h('span', { class: 'caret', 'aria-hidden': 'true', text: '▾' }))
     wrap.append(h('div', { class: 'nav-row' }, item(key, href, ic, text), toggle), h('div', { class: 'nav-subs' }, ...subs))
     return wrap
   }
   const sub = (key, href, text) => item(key, href, '', text, true)
-  const anySettings = can('settings.manage') || can('api.manage')
-  const setting = (g, text) => SETTINGS_GROUPS.some((x) => x[0] === g && can(x[4])) ? sub(`settings-${g}`, `#/settings/${g}`, text) : null
+  const showSettings = anySettings()
   const groups = [
     // Always at the top, outside any group.
     ['home', '', [item('overview', '#/', 'home', 'Overview')]],
@@ -158,38 +177,41 @@ function navModel(item = navItem) {
       // One link: folders and labels are picked from the list's title (Inbox ▾), and the everyday views are buttons above the list.
       anyInbox ? item('inbox', '#/inbox', 'inbox', 'Inbox') : null,
       item('tasks', '#/tasks', 'check', 'Tasks'),
-      can('contacts.view') ? parent('contacts', '#/contacts', 'users', 'Contacts', [sub('contacts-people', '#/contacts', 'People'), sub('companies', '#/companies', 'Companies')], false) : null]],
+      // People and their companies: one link; the Contacts page opens Companies.
+      can('contacts.view') ? item('contacts', '#/contacts', 'users', 'Contacts') : null]],
     ['recruit', 'Recruitment', [
-      seesRecruit() ? item('recruit', '#/recruit', 'chart', 'Recruitment overview') : null,
+      seesRecruit() ? item('recruit', '#/recruit', 'chart', 'Pipeline') : null,
       can('jobs.view') || can('jobs.manage') || can('jobs.publish') ? item('jobs', '#/jobs', 'briefcase', 'Vacancies') : null,
       can('inbox.cv') ? item('talent', '#/talent', 'users', 'Candidates') : null,
-      can('inbox.cv') ? item('screening', '#/screening', 'filter', 'Screening & shortlisting') : null,
-      seesRecruit() ? item('interviews', '#/interviews', 'chat', 'Interviews & assessments') : null,
-      can('recruit.offers') || can('jobs.publish') ? item('offers', '#/offers', 'mail', 'Offers & selection') : null,
+      can('inbox.cv') ? item('screening', '#/screening', 'filter', 'Screening') : null,
+      seesRecruit() ? item('interviews', '#/interviews', 'chat', 'Interviews') : null,
+      can('recruit.offers') || can('jobs.publish') ? item('offers', '#/offers', 'mail', 'Offers') : null,
       can('inbox.cv') ? item('pool', '#/pool', 'shield', 'Talent pool') : null,
     ]],
     ['website', 'Website', [
       can('website.edit') || can('website.publish') ? item('website', '#/website', 'globe', 'Pages and content') : null,
       can('media.manage') ? item('media', '#/media', 'image', 'Images') : null,
       can('website.publish') || can('website.connection') ? item('publishing', '#/publishing', 'rocket', 'Publishing') : null]],
+    // Numbers and history. Analytics, recruitment reports and exports are tabs of one page (the strip at its top);
+    // security events are a switch on the activity log.
     ['insights', 'Reports', [
-      can('analytics.view') ? item('analytics', '#/analytics', 'chart', 'Analytics overview') : null,
-      can('analytics.view') ? item('analytics-website', '#/analytics/website', 'globe', 'Website analytics') : null,
-      can('analytics.view') ? item('analytics-enquiries', '#/analytics/enquiries', 'inbox', 'Enquiry analytics') : null,
-      can('analytics.view') || can('jobs.manage') || can('jobs.publish') ? item('recruit-reports', '#/recruit-reports', 'briefcase', 'Recruitment analytics') : null,
-      can('analytics.team') ? item('analytics-team', '#/analytics/team', 'users', 'Team performance') : null,
-      can('reports.export') ? item('reports', '#/reports', 'download', 'Reports and exports') : null]],
-    ['audit', 'Audit', [
-      can('activity.view') ? item('activity', '#/activity', 'activity', 'Activity log') : null,
-      can('audit.security') ? item('security', '#/security', 'shield', 'Security events') : null]],
+      AN_TABS().length ? item('analytics', AN_TABS()[0][2], 'chart', 'Reports & analytics') : null,
+      can('activity.view') ? item('activity', '#/activity', 'activity', 'Activity log')
+        : can('audit.security') ? item('activity', '#/security', 'shield', 'Security events') : null]],
     ['admin', 'Admin', [
+      // The employer and job seeker sides of the portal: who has an account, what they see, plans.
+      state.user?.role === 'admin' ? parent('portals', '#/portal-accounts', 'globe', 'Portals', [
+        sub('portal-accounts', '#/portal-accounts', 'Accounts'),
+        sub('settings-portals', '#/settings/portals', 'Portal settings'),
+        sub('plans', '#/plans', 'Employer plans'),
+        sub('demo', '#/demo', 'Demo accounts')], false) : null,
       can('users.manage') || can('roles.manage') ? parent('users', can('users.manage') ? '#/users' : '#/roles', 'users', 'Team', [
         can('users.manage') ? sub('users-list', '#/users', 'Users') : null,
         can('roles.manage') ? sub('roles', '#/roles', 'Roles and access') : null], false) : null,
-      anySettings ? parent('settings', '#/settings', 'gear', 'Settings', [
-        can('settings.manage') ? sub('setup', '#/setup', 'Setup guide') : null,
-        setting('general', 'General'), setting('messages', 'Messages and templates'), setting('workflow', 'Workflow and forms'), setting('recruitment', 'Recruitment'),
-        setting('email', 'Email connection'), setting('people', 'Users and security'), setting('integrations', 'API and webhooks'), setting('data', 'Data and privacy')], false) : null]],
+      can('billing.manage') ? item('billing', '#/billing', 'card', 'Billing') : null,
+      state.user?.role === 'admin' ? item('system', '#/system', 'wrench', 'System') : null,
+      // One link: the Settings page lists every group, and each group has its tabs.
+      showSettings ? item('settings', '#/settings', 'gear', 'Settings') : null]],
   ]
   return groups.map(([key, label, items]) => [key, label, items.filter(Boolean)])
 }
@@ -235,12 +257,15 @@ function navGroups(item = navItem, cfg = navCfg()) {
     if (!label) return h('div', { class: 'nav-group nav-top', 'data-group': key }, h('div', { class: 'nav-items' }, ...items))
     // Groups that can't fold, or have no heading to click, always stay open.
     const foldable = cfg.foldable && cfg.heads
-    const closed = foldable && (key in saved ? saved[key] === false : mode === 'current' || mode === 'closed')
+    // "current": one group open at a time (an accordion); updateNav opens the one holding the page.
+    const one = foldable && navOneAtATime()
+    const closed = foldable && (one ? true : key in saved ? saved[key] === false : mode === 'closed')
     const g = h('div', { class: `nav-group${closed ? ' closed' : ''}`, 'data-group': key })
     g.append(
       foldable ? h('button', { class: 'nav-label', type: 'button', 'aria-expanded': String(!closed), onclick: (e) => {
         const nowOpen = !g.classList.toggle('closed')
-        navSave(key, nowOpen); e.currentTarget.setAttribute('aria-expanded', String(nowOpen))
+        e.currentTarget.setAttribute('aria-expanded', String(nowOpen))
+        if (one) { if (nowOpen) navCloseOthers(g, '.nav-group:not(.nav-top)', 'closed') } else navSave(key, nowOpen)
       } }, h('span', { text: label }), h('span', { class: 'caret', 'aria-hidden': 'true', text: '▾' }))
         : h('div', { class: 'nav-label' }, h('span', { text: label })),
       h('div', { class: 'nav-items' }, ...items))
@@ -306,17 +331,22 @@ const initials = (name) => (name || '?').replace(/<[^>]*>/g, ' ').trim().split(/
 const firstName = (name) => (name || '').trim().split(/\s+/)[0] || ''
 const label = (form, s) => (STATUS[form] || STATUS.enquiry)[s] || s
 async function call(path, options = {}) {
-  const res = await fetch(path, {
-    ...options,
-    headers: { 'content-type': 'application/json', 'x-crm': '1', ...(options.headers || {}) },
+  // Check before you do it: a short box before sending, deleting, publishing and the like (check-first.js).
+  const { checked, ...opts } = options
+  let sent = null
+  try { sent = typeof opts.body === 'string' ? JSON.parse(opts.body) : null } catch { /* not JSON */ }
+  const res = await confirmAndSend(opts.method, path, sent, (extra) => fetch(path, {
+    ...opts,
+    headers: { 'content-type': 'application/json', 'x-crm': '1', ...(opts.headers || {}), ...extra },
     credentials: 'same-origin',
-  })
+  }), { checked })
   const data = await res.json().catch(() => ({ ok: false, error: `Error ${res.status}` }))
   if (res.status === 401) { renderLogin('Your session ended. Please sign in again.'); throw new Error('signed out') }
   if (!res.ok || data.ok === false) { const err = new Error(data.error || `Error ${res.status}`); err.data = data; err.status = res.status; throw err }
   return data
 }
 function toast(text, bad = false, action = null) {
+  if (text === CANCELLED) return // the person chose Cancel in the check box: nothing to say
   document.querySelector('.toast')?.remove()
   const t = h('div', { class: `toast${bad ? ' bad' : ''}`, role: 'status' }, bad ? null : icon('check'), text,
     action ? h('button', { class: 'toast-act', type: 'button', onclick: () => { t.remove(); action.run() }, text: action.label }) : null)
@@ -383,24 +413,31 @@ function pwRules(input, confirm) {
   return list
 }
 
+/** The signed-out screens. Starting with { roles: false } leaves out the Job seeker / Employer / Team choice (set-up and password links). */
 function authLayout(...formChildren) {
+  const opts = formChildren[0] && !(formChildren[0] instanceof Node) && typeof formChildren[0] === 'object' ? formChildren.shift() : {}
   clearInterval(state.timer)
-  const form = h('form', { novalidate: false }, h('div', { class: 'logo' }, h('img', { class: 'logo-mark', src: '/brand/avenyra-mark.png', alt: '', width: 28, height: 30 }), h('span', { style: 'color: var(--indigo)', text: 'Avenyra Portal' })), ...formChildren)
+  // Who is signing in: the same three choices as the employer and job seeker sign-in (portal-kit.js).
+  // The other two open their own sign-in (see boot.js).
+  const roleBtn = (side, ic, text) => h('button', { type: 'button', role: 'tab', 'aria-selected': String(side === 'team'), class: side === 'team' ? 'on' : null,
+    onclick: () => { if (side !== 'team') location.assign(`/?as=${side}`) } }, icon(ic), text)
+  const roles = h('div', { class: 'roles', role: 'tablist', 'aria-label': 'I am' }, roleBtn('applicant', 'seeker', 'Job seeker'), roleBtn('client', 'briefcase', 'Employer'), roleBtn('team', 'users', 'Team'))
+  const form = h('form', { novalidate: false }, opts.roles === false ? null : roles, ...formChildren)
   const tick = '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M5 12.5l4.2 4.2L19 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>'
   const point = (t) => { const li = h('li', {}, h('span', { class: 'tick' }), t); li.firstChild.innerHTML = tick; return li }
   app.replaceChildren(h('div', { class: 'login' },
     h('aside', { class: 'login-art' },
       h('img', { class: 'login-logo', src: '/brand/avenyra-logo-light.png', alt: 'Avenyra Global', width: 150, height: 50 }),
       h('div', {},
-        h('p', { class: 'login-eyebrow', text: 'Team portal' }),
-        h('h2', { text: 'Every website form, answered on time.' }),
-        h('p', { text: 'Contact enquiries and CVs arrive here, with the full email conversation, follow-up dates and numbers that show what is working.' }),
-        h('ul', {}, point('Reply by email from here or from your mailbox'), point('Never miss a follow-up'), point('See where your enquiries come from')),
+        h('p', { class: 'login-eyebrow', text: 'Avenyra Portal' }),
+        h('h2', { text: 'Hiring and enquiries, in one place.' }),
+        h('p', { text: 'One sign-in opens your side of the portal. If you have more than one, you choose where to go.' }),
+        h('ul', {}, point('Team: every enquiry and application, answered on time'), point('Employers: your vacancies and candidates'), point('Job seekers: your applications and saved jobs')),
       ),
       h('p', { class: 'fine', style: 'color: rgba(255,255,255,.55)', text: 'New Avenues. Shared Growth.' }),
     ),
     h('main', { class: 'login-main' }, h('div', { class: 'login-inner' }, h('div', { class: 'login-card' }, form),
-      h('p', { class: 'login-other' }, 'Looking for a job, or hiring with us? ', h('a', { href: '/account', text: 'Sign in here' }))),
+    ),
   )))
   setTimeout(() => form.querySelector('input')?.focus(), 0)
   return form
@@ -421,22 +458,13 @@ function onSubmit(form, handler) {
 function renderLogin(message = '') {
   state.user = null
   if (location.hash && !/^#\/?$/.test(location.hash) && !/^#\/(forgot|set-password)/.test(location.hash)) state.after = location.hash
-  const form = authLayout(
-    h('h1', { text: 'Sign in' }),
-    h('p', { class: 'sub', text: 'Use your work email and your portal password.' }),
-    h('label', { class: 'field' }, 'Email', h('input', { type: 'email', name: 'email', required: true, autocomplete: 'username', value: localStorage.getItem('crm-email') || '' })),
-    pwField('password', 'Password', 'current-password'),
-    h('div', { class: 'row-between' }, h('a', { href: '#/forgot', class: 'fine-link', text: 'Forgot password?' })),
-    h('p', { class: 'error', role: 'alert', text: message }),
-    h('button', { class: 'btn btn-primary btn-block', type: 'submit', text: 'Sign in' }),
-    h('p', { class: 'fine', text: 'New to the portal? Ask your admin for an invitation.' }),
-  )
-  if (localStorage.getItem('crm-email')) setTimeout(() => form.password.focus(), 0)
-  onSubmit(form, async (f) => {
-    const res = await post('/api/login', { email: f.email.value, password: f.password.value })
-    localStorage.setItem('crm-email', f.email.value.trim().toLowerCase())
-    signedIn(res.user)
-  })
+  // One sign-in page for everyone (portal-kit.js signInCard): it signs in the team too, asks which side
+  // when the sign-in opens several, and brings the team back to the page asked for (avg-after).
+  try {
+    if (state.after) sessionStorage.setItem('avg-after', state.after)
+    if (message) sessionStorage.setItem('avg-signin-msg', message)
+  } catch { /* private mode */ }
+  location.replace('/?as=applicant')
 }
 
 function renderForgot() {
@@ -462,7 +490,7 @@ function renderForgot() {
 async function renderSetPassword(token) {
   let link
   try { link = await post('/api/password/check', { token }) } catch (x) {
-    authLayout(
+    authLayout({ roles: false },
       h('h1', { text: 'This link no longer works' }),
       h('p', { class: 'sub', text: x.message }),
       h('a', { href: '#/forgot', class: 'btn btn-primary btn-block', text: 'Send me a new link' }),
@@ -474,7 +502,7 @@ async function renderSetPassword(token) {
   if (link.passwordRules) state.pwRules = link.passwordRules
   const pw1 = pwField('password', 'New password', 'new-password', { minlength: pwMin() })
   const pw2 = pwField('confirm', 'Type it again', 'new-password', { minlength: pwMin() })
-  const form = authLayout(
+  const form = authLayout({ roles: false },
     h('h1', { text: invite ? `Welcome, ${firstName(link.name)}` : 'Choose a new password' }),
     h('p', { class: 'sub', text: invite ? `Choose a password for ${link.email}. You’ll use it with this email to sign in.` : `For ${link.email}. Every device signed in to this account will be signed out.` }),
     h('input', { type: 'email', name: 'username', value: link.email, autocomplete: 'username', hidden: true, readonly: true }),
@@ -495,7 +523,7 @@ async function renderSetPassword(token) {
 function renderSetup() {
   const pw1 = pwField('password', 'Password', 'new-password', { minlength: pwMin() })
   const pw2 = pwField('confirm', 'Type it again', 'new-password', { minlength: pwMin() })
-  const form = authLayout(
+  const form = authLayout({ roles: false },
     h('h1', { text: 'Set up the portal' }),
     h('p', { class: 'sub', text: 'Create the first admin account. You can invite the rest of the team afterwards.' }),
     pwField('setupKey', 'Setup key', 'off'),
@@ -561,7 +589,7 @@ function parseHash() {
   const raw = location.hash.replace(/^#\/?/, '')
   const [path, query = ''] = raw.split('?')
   const params = new URLSearchParams(query)
-  if (/^(AVG|CV)-\d+$/.test(path)) return { page: 'inbox', ref: path }
+  if (/^(AVG|CV)-[A-Z0-9]+$/.test(path)) return { page: 'inbox', ref: path }
   if (path === 'inbox' || path === 'contact' || path === 'cvs') {
     return { page: 'inbox', ref: null, form: path === 'contact' ? 'enquiry' : path === 'cvs' ? 'cv' : '', ...Object.fromEntries(INBOX_FILTERS.map((k) => [k, params.get(k)])) }
   }
@@ -582,11 +610,18 @@ function parseHash() {
   if (path === 'security') return { page: 'activity', security: true }
   const person0 = path.match(/^users\/(\d+)$/)
   if (person0) return { page: 'user', id: person0[1] }
-  const settingsGroup = path.match(/^settings\/([a-z]+)$/)
-  if (settingsGroup) return { page: 'settings', group: settingsGroup[1] }
+  const settingsGroup = path.match(/^settings\/([a-z]+)(?:\/([a-z-]+))?$/)
+  if (settingsGroup) {
+    // #/settings/<group>[/<part>]; old group names, and a part asked for under the wrong group, find their place.
+    const part = settingsGroup[2] && settingsGroupOf(settingsGroup[2]) ? settingsGroup[2] : ''
+    const group = part ? settingsGroupOf(part) : SETTINGS_OLD[settingsGroup[1]] || settingsGroup[1]
+    if (part) state.sub = { ...(state.sub || {}), [`settings-${group}`]: part }
+    return { page: 'settings', group }
+  }
   if (path === 'settings') return { page: 'settings', group: null }
   if (path === 'tasks') return { page: 'tasks', kind: params.get('kind') || '' }
-  if (['users', 'roles', 'account', 'roadmap', 'jobs', 'analytics', 'website', 'media', 'publishing', 'contacts', 'companies', 'activity', 'talent', 'setup', 'demo', 'plans'].includes(path)) return { page: path }
+  if (path === 'portal-accounts') return { page: 'portal-accounts', kind: params.get('kind') === 'client' ? 'client' : 'applicant', q: params.get('q') || '', status: params.get('status') || '', offset: Number(params.get('offset')) || 0 }
+  if (['users', 'roles', 'account', 'roadmap', 'jobs', 'analytics', 'website', 'media', 'publishing', 'contacts', 'companies', 'activity', 'talent', 'setup', 'demo', 'plans', 'portal-pages', 'system', 'billing'].includes(path)) return { page: path }
   const doc = path.match(/^website\/([\w.]+)$/)
   if (doc) return { page: 'doc', key: doc[1] }
   const person = path.match(/^contacts\/(\d+)$/)
@@ -638,6 +673,9 @@ async function route() {
   if (r.page === 'companies') { await renderCompanies(); return }
   if (r.page === 'demo') { await renderDemo(); return }
   if (r.page === 'plans') { await renderPlans(); return }
+  if (r.page === 'portal-accounts') { await renderPortalAccounts(r); return }
+  // Portal pages live in Settings → Portals now; old links land there.
+  if (r.page === 'portal-pages') { state.sub = { ...(state.sub || {}), 'settings-portals': 'pages' }; location.replace('#/settings/portals'); return }
   if (r.page === 'company') { await renderCompany(r.id); return }
   if (r.page === 'activity') { await renderActivity({ security: !!r.security }); return }
   if (r.page === 'reports') { await renderReports(); return }
@@ -658,6 +696,8 @@ async function route() {
   if (r.page === 'recruit-reports') { await renderRecruitReports(); return }
   if (r.page === 'setup') { await renderSetupGuide(); return }
   if (r.page === 'roadmap') { renderRoadmap(); return }
+  if (r.page === 'system') { await renderSystem(); return }
+  if (r.page === 'billing') { await renderBilling(); return }
   if (r.page === 'jobs') { if (r.filter) state.jobFilter = r.filter; await renderJobs(); return }
   if (r.page === 'job') { await renderJobEditor(r.id); return }
   if (r.page === 'analytics') { await renderAnalytics(r.tab); return }
@@ -681,10 +721,10 @@ window.addEventListener('hashchange', () => {
 const inboxHash = (form = state.form) => (form === 'enquiry' ? '#/contact' : form === 'cv' ? '#/cvs' : '#/inbox')
 
 // ---------- frame: side menu, top bar, phone tabs ----------
-const PAGE_TITLES = { overview: 'Overview', users: 'Users', user: 'Users', roles: 'Roles and access', account: 'My account', settings: 'Settings', roadmap: 'Coming next', jobs: 'Vacancies', job: 'Vacancies', analytics: 'Analytics', tasks: 'Tasks', talent: 'Candidates', setup: 'Setup guide',
+const PAGE_TITLES = { overview: 'Overview', users: 'Users', user: 'Users', roles: 'Roles and access', account: 'My account', settings: 'Settings', roadmap: 'Coming next', system: 'System', billing: 'Billing', jobs: 'Vacancies', job: 'Vacancies', analytics: 'Analytics', tasks: 'Tasks', talent: 'Candidates', setup: 'Setup guide',
   recruit: 'Recruitment overview', screening: 'Screening and shortlisting', interviews: 'Interviews and assessments', offers: 'Offers and selection', pool: 'Talent pool', candidate: 'Candidates', 'recruit-reports': 'Recruitment analytics', reports: 'Reports and exports',
-  website: 'Website', doc: 'Website', media: 'Images', publishing: 'Publishing', contacts: 'Contacts', contact: 'Contacts', companies: 'Companies', company: 'Companies', demo: 'Demo accounts and portal access', plans: 'Employer plans', activity: 'Activity log' }
-const NAV_PARENT = { user: 'users', job: 'jobs', doc: 'website', contact: 'contacts', company: 'companies', candidate: 'talent' }
+  website: 'Website', doc: 'Website', media: 'Images', publishing: 'Publishing', contacts: 'Contacts', contact: 'Contacts', companies: 'Companies', company: 'Companies', demo: 'Demo accounts and portal access', plans: 'Employer plans', 'portal-accounts': 'Portal accounts', 'portal-pages': 'Portal pages', activity: 'Activity log' }
+const NAV_PARENT = { user: 'users', job: 'jobs', doc: 'website', contact: 'contacts', company: 'contacts', candidate: 'talent' }
 
 function closeMenus() { document.querySelectorAll('.menu-pop').forEach((m) => { m.hidden = true }); document.querySelectorAll('[aria-expanded="true"].menu-btn').forEach((b) => b.setAttribute('aria-expanded', 'false')) }
 document.addEventListener('click', (e) => { if (!e.target.closest?.('.menu-wrap')) closeMenus() })
@@ -718,15 +758,22 @@ function renderFrame() {
     e.currentTarget.setAttribute('aria-expanded', String(open))
     if (open) pop.querySelector('a, button')?.focus()
   } }, h('span', { class: 'avatar xs', text: initials(me()) }), h('span', { class: 'me-name', text: firstName(me()) }), h('span', { class: 'caret', 'aria-hidden': 'true', text: '▾' }))
+  const switchSlot = h('div', { class: 'menu-switch' })
   const menu = h('div', { class: 'menu-pop', role: 'menu', hidden: true },
     h('div', { class: 'menu-head' }, h('b', { text: me() }), h('span', { text: `${state.user.email} · ${roleLabel}` })),
     h('a', { role: 'menuitem', href: '#/account' }, icon('users'), 'My account'),
     can('settings.manage') ? h('a', { role: 'menuitem', href: '#/settings' }, icon('gear'), 'Settings') : null,
     h('a', { role: 'menuitem', href: '#/roadmap' }, icon('rocket'), 'Coming next'),
     can('inbox.export') ? h('a', { role: 'menuitem', href: '/api/export.csv' }, icon('download'), 'Export CSV') : null,
+    switchSlot,
     h('hr'),
     h('button', { role: 'menuitem', type: 'button', onclick: signOut }, icon('logout'), 'Sign out'),
   )
+  // Also signed in as an employer or job seeker in this browser: one click to that profile.
+  fetch('/api/p/me', { credentials: 'same-origin', headers: { 'x-portal': '1' } }).then((r) => (r.ok ? r.json() : {})).catch(() => ({})).then((p) => {
+    const sides = [p?.kind, p?.dual && p.other && !p.other.paused ? (p.kind === 'client' ? 'applicant' : 'client') : null].filter((k) => k === 'client' || k === 'applicant')
+    switchSlot.replaceChildren(...sides.map((k) => h('a', { role: 'menuitem', href: `/?as=${k}` }, icon(k === 'client' ? 'briefcase' : 'users'), k === 'client' ? 'Open your employer profile' : 'Open your job seeker profile')))
+  })
 
   // Search everything: people, submissions, vacancies, tasks and pages.
   const searchInput = h('input', { type: 'search', placeholder: 'Search everything…', autocomplete: 'off', 'aria-label': 'Search everything', 'aria-controls': 'search-pop' })
@@ -809,6 +856,125 @@ const sect = (title, help, ...body) => h('section', { class: 'sect' },
   h('div', { class: 'sect-b' }, ...body))
 const fieldBox = (lbl, el, hint) => h('label', { class: 'field' }, lbl, el, hint ? h('span', { class: 'fine', text: hint }) : null)
 const emptyCard = (text) => h('div', { class: 'card empty' }, h('span', { text }))
+// ---------- templates: one editor for every email and letter text in Settings ----------
+
+/** Sample details for previews: what a real email would be filled in with. */
+function tplSample(draft) {
+  const me = state.user?.name || 'Sam'
+  return {
+    '{first_name}': 'Amina', '{name}': 'Amina Hassan', '{job}': 'Customer Success Lead', '{position}': 'Customer Success Lead', '{department}': 'Customer Success',
+    '{company}': draft?.senderName || 'Avenyra Global', '{my_name}': me, '{signer}': me, '{ref}': 'CV-1043', '{reply_time}': draft?.replyPromise || 'within one working day',
+    '{round}': 'first interview', '{date}': 'Tuesday 16 December', '{time}': '10:00', '{place}': 'Avenyra Global, Westlands, Nairobi',
+    '{expiry_date}': '23 December 2026', '{respond_by}': '23 December 2026', '{salary}': 'KES 150,000 a month', '{start_date}': '5 January 2027',
+    '{status_link}': `${location.origin}/my-application#…`, '{candidate}': 'Amina Hassan',
+  }
+}
+const tplFill = (text, sample) => String(text || '').replace(/\{[a-z_]+\}/g, (m) => sample[m] ?? m)
+/** Each fill-in in plain words: the buttons show these, and insert the {code} the portal fills in. */
+const FILL_HELP = {
+  '{first_name}': 'First name', '{name}': 'Full name', '{email}': 'Their email', '{phone}': 'Their phone', '{job}': 'Vacancy', '{position}': 'Position', '{department}': 'Department',
+  '{company}': 'Company name', '{my_name}': 'Your name', '{signer}': 'Who signs', '{ref}': 'Reference', '{reply_time}': 'Reply time',
+  '{round}': 'Interview round', '{date}': 'Date', '{time}': 'Time', '{place}': 'Place or video link', '{expiry_date}': 'Offer ends',
+  '{salary}': 'Salary', '{start_date}': 'Start date', '{status_link}': 'Their application page', '{respond_by}': 'Answer by', '{subject}': 'Their subject', '{message}': 'Their message',
+}
+const fillLabel = (p) => FILL_HELP[p] || p.replace(/[{}]/g, '').replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase())
+
+/**
+ * Every template list in Settings looks and works the same:
+ *  - the list on the left, grouped if items have a group, with On/Off (or Set/Empty) for each;
+ *  - on the right, the template: its name (editable for your own templates), an on/off switch where
+ *    it can be switched off, the subject when it has one, the text, the fill-ins as buttons, and
+ *    Edit / Preview, where the preview is the finished email with sample details.
+ * cfg: { label, items: () => [item], adds?: [{ label, onAdd() -> new key }], sample, from, signature }
+ * item: { key, label, group?, subject?: [get, set], body: [get, set], on?: [get, set], fields: [], hint?, extra?,
+ *         sign?: bool (the company signature goes below), letter?: bool, restore?(), name?: set, remove?(), move?(dir) -> new key,
+ *         section?: a fold in the list, sub?: bool (a version of the item above it), addVersion?() -> new key }
+ */
+function templateStudio(cfg) {
+  let cur = cfg.start || null
+  let mode = 'edit'
+  let openG = null // the section shown in the list; the others fold away (null: the one with the chosen template)
+  const list = h('div', { class: 'ts-list', role: 'tablist', 'aria-orientation': 'vertical', 'aria-label': cfg.label })
+  const pane = h('div', { class: 'ts-pane' })
+  const root = h('div', { class: 'ts' }, list, pane)
+  const status = (x) => (x.on ? (x.on[0]() ? 'On' : 'Off') : String(x.body[0]() || '').trim() ? 'Set' : 'Empty')
+  const drawList = (items) => {
+    let group = null
+    const kids = []
+    const sections = [...new Set(items.map((x) => x.section).filter(Boolean))]
+    const shown = openG ?? items.find((x) => x.key === cur)?.section
+    for (const sec of sections.length ? sections : [null]) {
+      const mine = items.filter((x) => (sec ? x.section === sec : true))
+      if (sec) {
+        const open = sec === shown
+        kids.push(h('button', { type: 'button', class: 'ts-sec', 'aria-expanded': String(open), onclick: () => { openG = open ? '' : sec; drawList(cfg.items()) } },
+          h('span', { text: sec }), h('span', { class: 'ts-count', text: String(mine.length) })))
+        if (!open) continue
+      }
+      for (const x of mine) {
+      if (x.group && x.group !== group) { group = x.group; kids.push(h('p', { class: 'ts-group', role: 'presentation', text: group })) }
+      const st = status(x)
+      kids.push(h('button', { type: 'button', role: 'tab', class: `ts-item${x.sub ? ' ts-sub' : ''}`, 'aria-selected': String(x.key === cur), onclick: () => { cur = x.key; openG = null; draw() } },
+        h('span', { class: 'ts-name', text: x.label || 'Untitled' }), h('span', { class: `ts-st st-${st.toLowerCase()}`, text: st })))
+      }
+      for (const a of (cfg.adds || []).filter((y) => !sec || y.section === sec)) kids.push(h('button', { type: 'button', class: 'ts-add', onclick: () => { const k = a.onAdd(); if (k) { cur = k; mode = 'edit'; openG = null; draw() } }, text: a.label }))
+    }
+    fill(list, ...kids)
+  }
+  const draw = () => {
+    const items = cfg.items()
+    if (!items.some((x) => x.key === cur)) cur = items[0]?.key ?? null
+    root.classList.toggle('single', items.length === 1 && !(cfg.adds || []).length)
+    drawList(items)
+    const x = items.find((y) => y.key === cur)
+    if (!x) { fill(pane, h('p', { class: 'fine', text: 'Nothing here yet.' })); return }
+    const redrawList = () => drawList(cfg.items())
+    let lastField = null
+    const subj = x.subject ? h('input', { value: x.subject[0]() || '', 'aria-label': 'Subject', onfocus: (e) => { lastField = e.target }, oninput: (e) => { x.subject[1](e.target.value) } }) : null
+    const body = h('textarea', { class: x.letter ? 'letter' : null, placeholder: 'Dear {first_name},\n\n…', rows: x.letter ? 16 : 11, 'aria-label': `${x.label}: text`, onfocus: (e) => { lastField = e.target },
+      oninput: (e) => { x.body[1](e.target.value); redrawList() } }, x.body[0]() || '')
+    const insert = (p) => {
+      const el = lastField || body
+      const [a, b] = [el.selectionStart ?? el.value.length, el.selectionEnd ?? el.value.length]
+      el.value = el.value.slice(0, a) + p + el.value.slice(b)
+      el.dispatchEvent(new Event('input')); el.focus(); el.setSelectionRange(a + p.length, a + p.length)
+    }
+    const seg = h('div', { class: 'seg-ctl mini', role: 'group', 'aria-label': 'Show' },
+      ...[['edit', 'Edit'], ['preview', 'Preview']].map(([k, t]) => h('button', { type: 'button', 'aria-pressed': String(mode === k), onclick: () => { mode = k; draw() } }, t)))
+    const head = h('div', { class: 'ts-head' },
+      x.name ? h('input', { class: 'ts-title-in', value: x.label, maxlength: 60, 'aria-label': 'Template name', oninput: (e) => { x.name(e.target.value); x.label = e.target.value; redrawList() } })
+        : h('b', { class: 'ts-title', text: x.label }),
+      x.on ? h('label', { class: 'ts-on' }, h('input', { type: 'checkbox', role: 'switch', checked: x.on[0]() ? true : null, onchange: (e) => { x.on[1](e.target.checked); redrawList() } }), h('span', { text: 'Offer this email' })) : null,
+      seg)
+    if (mode === 'preview') {
+      const s = cfg.sample()
+      const text = [tplFill(x.body[0](), s).trim(), x.extra ? tplFill(x.extra, s) : '', x.sign && cfg.signature?.() ? tplFill(cfg.signature(), s) : ''].filter(Boolean).join('\n\n')
+      fill(pane, head, h('div', { class: `ts-preview${x.letter ? ' letter' : ''}` },
+        x.letter ? null : h('div', { class: 'ts-meta' },
+          h('span', {}, h('small', { text: 'From' }), cfg.from?.() || ''), h('span', {}, h('small', { text: 'To' }), 'Amina Hassan <amina@example.com>'),
+          x.subject ? h('b', { text: tplFill(x.subject[0](), s) }) : null),
+        h('div', { class: 'ts-text', text }),
+        h('p', { class: 'fine', text: 'Sample details. Real emails use the person’s own.' })))
+      return
+    }
+    fill(pane, head,
+      subj ? h('label', { class: 'field' }, 'Subject', subj) : null,
+      body,
+      (x.fields || []).length ? h('div', { class: 'ts-fields' }, h('span', { class: 'fine', text: 'Add to the text:' }),
+        ...x.fields.map((p) => h('button', { type: 'button', title: `Puts ${p} where the cursor is. Each email gets the person’s own.`, onclick: () => insert(p) }, '+ ', fillLabel(p)))) : null,
+      x.hint ? h('p', { class: 'fine', text: x.hint }) : null,
+      x.restore || x.remove || x.move || x.addVersion ? h('div', { class: 'ts-acts' },
+        x.addVersion ? h('button', { type: 'button', class: 'link-btn', text: '+ Another version of this email', onclick: () => { const k = x.addVersion(); if (k) { cur = k; mode = 'edit'; draw() } } }) : null,
+        x.restore ? h('button', { type: 'button', class: 'link-btn', text: 'Restore the default wording', onclick: () => { x.restore(); draw() } }) : null,
+        x.move ? h('button', { type: 'button', class: 'link-btn', text: 'Move up', onclick: () => { cur = x.move(-1) ?? cur; draw() } }) : null,
+        x.move ? h('button', { type: 'button', class: 'link-btn', text: 'Move down', onclick: () => { cur = x.move(1) ?? cur; draw() } }) : null,
+        x.remove ? h('button', { type: 'button', class: 'link-btn danger', text: 'Remove', onclick: () => { x.remove(); cur = null; draw() } }) : null) : null,
+      x.below || null)
+  }
+  draw()
+  return root
+}
+
 const switchRow = (title, text, checked, onChange, disabled = false) => h('label', { class: 'switch-row' },
   h('span', {}, h('b', { text: title }), text ? h('span', { class: 'fine', text }) : null),
   h('input', { type: 'checkbox', role: 'switch', checked: checked ? true : null, disabled: disabled ? true : null, onchange: (e) => onChange(e.target.checked, e.target) }))
@@ -1721,20 +1887,97 @@ function subTabs(key, tabs, onShow) {
       show(next); bar.querySelector(`[data-id="${next}"]`)?.focus()
     } }, label, badge != null && badge !== '' ? h('span', { class: 'c', text: badge }) : null)))
   show(tabs.some((x) => x[0] === state.sub[key]) ? state.sub[key] : tabs[0][0])
+  if (tabs.length === 1) bar.hidden = true
   return h('div', { class: 'subtabs-wrap' }, bar, body)
 }
 
-/** Settings groups and their sub-tabs. [group, label, icon, [[sub, label]], who can see it] */
+/**
+ * Settings, grouped by what people come to do. One list feeds the Settings home cards, the list down
+ * the side of the Settings page, the menu search and "Find a setting".
+ * [group, label, icon, [[sub, label, search words]], who can see it, section, what it covers]
+ */
+const SETTINGS_SECTIONS = [['daily', 'Everyday'], ['portals', 'AI and portals'], ['tech', 'Technical']]
 const SETTINGS_GROUPS = [
-  ['general', 'General', 'gear', [['portal', 'Portal'], ['display', 'Display'], ['navigation', 'Navigation menu']], 'settings.manage'],
-  ['email', 'Email', 'mail', [['sender', 'Sender'], ['sending', 'Sending'], ['receiving', 'Receiving']], 'settings.manage'],
-  ['messages', 'Messages', 'reply', [['alerts', 'Alerts'], ['confirm', 'Confirmations'], ['templates', 'Reply templates']], 'settings.manage'],
-  ['workflow', 'Workflow', 'inbox', [['assignment', 'Assignment'], ['inboxauto', 'Follow-ups & alerts'], ['forms', 'Website forms']], 'settings.manage'],
-  ['recruitment', 'Recruitment', 'briefcase', [['stages', 'Stages'], ['appform', 'Application form'], ['screening', 'Screening'], ['interviews', 'Interviews'], ['assess', 'Scorecard'], ['offers', 'Offers & onboarding'], ['emails', 'Candidate emails'], ['stagemails', 'Stage emails'], ['candidates', 'Candidates & privacy'], ['options', 'Job options'], ['approval', 'Approval'], ['ai', 'AI assistant']], 'settings.manage'],
-  ['people', 'People', 'users', [['defaults', 'User defaults'], ['security', 'Security']], 'settings.manage'],
-  ['integrations', 'Integrations', 'link', [['keys', 'API keys'], ['webhooks', 'Webhooks'], ['api', 'API settings'], ['reference', 'Reference'], ['website', 'Website connection']], 'api.manage'],
-  ['data', 'Data', 'check', [['privacy', 'Data & privacy'], ['system', 'System']], 'settings.manage'],
+  ['general', 'General', 'gear', [['portal', 'Portal name', 'title brand'], ['display', 'Display', 'compact comfortable density page size'], ['navigation', 'Navigation menu', 'sidebar side menu groups items phone bar']],
+    'settings.manage', 'daily', 'The portal’s name, how lists look, and the menu.'],
+  ['inbox', 'Inbox & forms', 'inbox', [['forms', 'Website forms', 'contact cv open closed limit'], ['assignment', 'Assignment', 'assign owner round robin rotation'],
+    ['inboxauto', 'Follow-ups & reply times', 'follow-up overdue reply target reminder promise hours'], ['alerts', 'Team alerts', 'who gets alerts notifications digest']],
+    'settings.manage', 'daily', 'Which website forms are open, who handles each submission, follow-ups and team alerts.'],
+  ['emails', 'Emails & templates', 'reply', [['all', 'All emails', 'confirmations acknowledgement automatic reply thank you signature reply templates quick replies canned answers candidate emails rejection regret unsuccessful invitation shortlist offer stage emails moved stage automatic interview time first name fill-ins']],
+    'settings.manage', 'daily', 'What people get by email: confirmations, reply templates and emails to candidates.'],
+  ['hiring', 'Hiring process', 'briefcase', [['stages', 'Stages', 'pipeline steps'], ['options', 'Job options', 'fields locations employment types work modes sources'], ['approval', 'Vacancy approval', 'approve publish'],
+    ['appform', 'Application form', 'questions cv upload'], ['screening', 'Screening', 'criteria knockout shortlist'], ['interviews', 'Interviews', 'interview slots calendar'],
+    ['assess', 'Scorecard', 'rating criteria assessment'], ['offers', 'Offers & onboarding', 'offer letter onboarding documents']],
+    'settings.manage', 'daily', 'How vacancies are set up and approved, and the steps from application to offer.'],
+  ['ai', 'AI assistant', 'spark', [['ai', 'Team assistant', 'claude anthropic key artificial intelligence suggestions pdf vacancy'],
+    ['employer-ai', 'For employers', 'employer ai read adverts tasks tone daily limit approve']],
+    'settings.manage', 'portals', 'All AI in one place: the team’s assistant and its Claude connection, and what employers may do with AI.'],
+  // Admins only: the settings employers and job seekers have in their own portal, for any of them.
+  ['portals', 'Employer & job seeker portals', 'globe', [['employer', 'Employer settings', 'logo company details signature hiring inbox reports'], ['employer-people', 'Employer people', 'email notifications copy'],
+    ['features', 'Messaging & alerts', 'messages candidates whatsapp sms alerts quiet hours daily summary previews careers scorecards offer letters integrations'], ['seekers', 'Job seekers', 'job alerts applicant'], ['pages', 'Portal pages', 'menu hide rename']],
+    'admin', 'portals', 'Each employer’s settings and people, what employers may use for messages and alerts, job seekers and the portal pages.'],
+  ['email', 'Email & phone', 'mail', [['sender', 'Sender', 'from name address company test email'], ['sending', 'Sending', 'smtp resend brevo provider test mode'], ['receiving', 'Receiving', 'inbound replies'],
+    ['phone', 'WhatsApp & SMS', 'whatsapp sms text africas talking twilio meta connection']],
+    'settings.manage', 'tech', 'Every way the portal sends and receives: email, and the WhatsApp and SMS connection.'],
+  ['people', 'Users & security', 'lock', [['defaults', 'User defaults', 'new users preferences'], ['security', 'Security', 'password sign-in lockout sessions inactive'], ['access', 'Who changes settings', 'admin only shared team permissions lock who can change settings']],
+    'settings.manage', 'tech', 'Sign-in rules, passwords and sessions, and defaults for new people.'],
+  ['integrations', 'API & integrations', 'link', [['keys', 'API keys', 'token'], ['webhooks', 'Webhooks', 'events callback'], ['api', 'API settings', 'rate limits'], ['reference', 'Reference', 'documentation docs'], ['website', 'Website connection', 'site github publishing']],
+    'api.manage', 'tech', 'Connect other systems with keys and webhooks, and the website.'],
+  ['data', 'Privacy & data', 'check', [['candidates', 'Candidates & privacy', 'applicant link blind screening reading cvs consent'], ['privacy', 'Keeping data', 'retention delete keep export cv files activity log talent pool months gdpr'], ['system', 'System', 'health status checks']],
+    'settings.manage', 'tech', 'How long data is kept, candidates’ privacy, exports and system checks.'],
 ]
+/** Old addresses of groups that were renamed or merged. */
+const SETTINGS_OLD = { messages: 'emails', workflow: 'inbox', recruitment: 'hiring' }
+/** The group a sub-tab is in. */
+const settingsGroupOf = (sub) => SETTINGS_GROUPS.find((g) => g[3].some(([id]) => id === sub))?.[0]
+/**
+ * Who may change each Settings group (Users & security → Who changes settings): admins only,
+ * people who manage settings (the default) or the whole team. Portals and integrations have fixed access.
+ */
+const SET_ACCESS_LEVELS = [['admin', 'Admins only'], ['managers', 'Settings managers'], ['team', 'Whole team']]
+const settingAccess = (g) => state.settings?.settings?.settingsAccess?.[g] || 'managers'
+const sharedSettings = () => Object.values(state.settings?.settings?.settingsAccess || {}).includes('team')
+const SHAREABLE = ['general', 'inbox', 'emails', 'hiring', 'ai', 'email', 'people', 'data']
+/** Can I change this group? */
+function mayChangeGroup(g) {
+  if (state.user?.role === 'admin') return true
+  if (!SHAREABLE.includes(g)) return can(SETTINGS_GROUPS.find((x) => x[0] === g)?.[4] || 'admin')
+  const l = settingAccess(g)
+  return l === 'team' || (l === 'managers' && can('settings.manage'))
+}
+/** Groups I can open: the ones my permissions allow, and, once something is shared with the whole team, every shareable group (read-only where locked). */
+const settingsAllowed = () => SETTINGS_GROUPS.filter((g) => can(g[4]) || (g[4] === 'settings.manage' && sharedSettings()))
+const anySettings = () => can('settings.manage') || can('api.manage') || sharedSettings()
+const lockedText = (g) => (settingAccess(g) === 'admin' || !SHAREABLE.includes(g) ? 'Only admins can change these settings.' : 'Only people who manage settings can change these.')
+/** Keeps everything inside read-only (navigation still works), including parts drawn later. */
+function lockInside(el) {
+  const NAV = '[role=tab], .ts-sec, .ts-item, .ts .seg-ctl button, summary'
+  const lock = () => el.querySelectorAll('input, textarea, select, button').forEach((x) => { if (!x.matches(NAV)) x.disabled = true })
+  lock()
+  new MutationObserver(lock).observe(el, { childList: true, subtree: true })
+}
+
+/** "Find a setting": every part of every group this person can open, matched on its name, group and search words. */
+function settingsFinder(onPick, placeholder = 'Find a setting, e.g. password, WhatsApp, rejection email') {
+  const index = settingsAllowed().flatMap(([g, gl, ic, subs]) => subs.map(([id, label, words]) => ({ g, id, label, gl, ic, hay: `${label} ${gl} ${words || ''}`.toLowerCase() })))
+  const list = h('ul', { class: 'set-find-list', role: 'listbox', hidden: true })
+  const input = h('input', { type: 'search', class: 'set-find-input', placeholder, 'aria-label': 'Find a setting', autocomplete: 'off' })
+  const go = (x) => { state.sub = { ...(state.sub || {}), [`settings-${x.g}`]: x.id }; onPick?.(); location.hash = `#/settings/${x.g}/${x.id}` }
+  const draw = () => {
+    const q = input.value.trim().toLowerCase()
+    const words = q.split(/\s+/).filter(Boolean)
+    const hits = words.length ? index.filter((x) => words.every((w) => x.hay.includes(w))).slice(0, 8) : []
+    list.hidden = !q
+    fill(list, ...(hits.length ? hits.map((x, n) => h('li', {}, h('a', { href: `#/settings/${x.g}/${x.id}`, class: n === 0 ? 'first' : null, onclick: (e) => { e.preventDefault(); go(x) } },
+      icon(x.ic), h('span', {}, h('b', { text: x.label }), h('small', { text: x.gl }))))) : [h('li', { class: 'none', text: 'Nothing matches. Try another word.' })]))
+  }
+  input.addEventListener('input', draw)
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { const q = input.value.trim().toLowerCase().split(/\s+/).filter(Boolean); const x = index.find((y) => q.every((w) => y.hay.includes(w))); if (x) { e.preventDefault(); go(x) } }
+    if (e.key === 'Escape') { input.value = ''; draw() }
+  })
+  return h('div', { class: 'set-find' }, icon('search'), input, list)
+}
 
 /** Settings → General. */
 function generalPanels(draft, touch, panel, note) {
@@ -1809,7 +2052,7 @@ function navSettingsPanels(g, touch, panel) {
     h('div', { class: 'pad stack' },
       h('div', { class: 'grid-form' },
         fieldBox('When someone signs in, groups are', h('select', { onchange: (e) => { g.navGroups = e.target.value; n.groupsReset = new Date().toISOString(); touch(); preview() } },
-          ...options([['open', 'All open'], ['current', 'Closed, except the one you are in'], ['closed', 'All closed']], g.navGroups || 'open')),
+          ...options([['current', 'Only the one you are in (opening one closes the others)'], ['open', 'All open'], ['closed', 'All closed']], g.navGroups || 'current')),
           'Applies to everyone when you save. After that, the menu remembers the groups each person opens or closes.'),
         h('div', {})),
       h('div', {},
@@ -1906,7 +2149,7 @@ function navSettingsPanels(g, touch, panel) {
   return [appearance, behaviour, items, phone]
 }
 
-/** Settings → Workflow → Website forms. */
+/** Settings → Inbox & forms → Website forms. */
 function intakePanel(draft, touch, panel, note) {
   const x = draft.intake = { ...(draft.intake || {}) }
   const set = (k, v) => { x[k] = v; touch() }
@@ -2106,8 +2349,8 @@ const SETTINGS_TABS = [
 
 async function renderSettings() {
   const box = document.getElementById('content')
-  if (!can('settings.manage') && !can('api.manage')) { fill(box, h('div', { class: 'card empty' }, h('span', { text: 'You don’t have access to portal settings.' }))); return }
   await loadSettings()
+  if (!anySettings()) { fill(box, h('div', { class: 'card empty' }, h('span', { text: 'You don’t have access to portal settings.' }))); return }
   if (state.page !== 'settings' || !state.settings) return
   const { settings: saved, defaults: defs, meta } = state.settings
   const draft = JSON.parse(JSON.stringify(saved))
@@ -2119,7 +2362,9 @@ async function renderSettings() {
   const touch = () => { dirty = true; bar.hidden = false; renderPreview() }
   async function saveAll() {
     try {
-      const res = await call('/api/settings', { method: 'PUT', body: JSON.stringify(draft) })
+      // Only what was changed here, so settings someone else changed meanwhile (or ones I can't change) are left alone.
+      const change = Object.fromEntries(Object.entries(draft).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(saved[k])))
+      const res = await call('/api/settings', { method: 'PUT', body: JSON.stringify(change) })
       state.settings.settings = res.settings
       dirty = false
       toast('Settings saved')
@@ -2151,41 +2396,7 @@ async function renderSettings() {
     return group
   }
 
-  // ---- Messages: confirmation emails with live preview ----
-  let confForm = 'enquiry'
-  const confKey = () => (confForm === 'cv' ? 'confirmCv' : 'confirmContact')
-  const subj = h('input', { value: draft.confirmContact.subject, oninput: (e) => { draft[confKey()].subject = e.target.value; touch() } })
-  const body = h('textarea', { rows: 9, oninput: (e) => { draft[confKey()].body = e.target.value; touch() } }, draft.confirmContact.body)
-  const sig = h('textarea', { rows: 4, oninput: (e) => { draft.signature = e.target.value; touch() } }, draft.signature)
-  const preview = h('div', { class: 'mail-preview', 'aria-live': 'polite' })
-  function renderPreview() {
-    const sample = confForm === 'cv' ? { name: 'Brian Otieno', ref: 'CV-1043' } : { name: 'Amina Hassan', ref: 'AVG-1042' }
-    const keep = state.settings.settings
-    state.settings.settings = draft
-    const subjText = fillIn(draft[confKey()].subject, sample)
-    const bodyText = `${fillIn(draft[confKey()].body, sample)}\n\nWhat you sent us:\nReference: ${sample.ref}\nName: ${sample.name}\n…\n\n${draft.signature || ''}`
-    state.settings.settings = keep
-    fill(preview, h('div', { class: 'mp-head' }, h('span', { class: 'fine', text: `From: ${draft.senderName} <${draft.senderEmail}>` }), h('b', { text: subjText })), h('div', { class: 'mp-body', text: bodyText.trim() }))
-  }
-
-  // ---- Templates ----
-  let tplForm = 'enquiry'
-  const tplBox = h('div', { class: 'tpl-list' })
-  let lastTplArea = null
-  function renderTemplates() {
-    const list = draft.templates[tplForm]
-    fill(tplBox, ...list.map((t, i) => h('div', { class: 'tpl' },
-      h('div', { class: 'tpl-top' },
-        h('input', { value: t.name, 'aria-label': 'Template name', placeholder: 'Template name', oninput: (e) => { t.name = e.target.value; touch() } }),
-        h('button', { type: 'button', class: 'icon-btn sm', title: 'Move up', 'aria-label': `Move ${t.name} up`, disabled: i === 0 ? true : null, onclick: () => { list.splice(i - 1, 0, list.splice(i, 1)[0]); touch(); renderTemplates() }, text: '↑' }),
-        h('button', { type: 'button', class: 'icon-btn sm', title: 'Move down', 'aria-label': `Move ${t.name} down`, disabled: i === list.length - 1 ? true : null, onclick: () => { list.splice(i + 1, 0, list.splice(i, 1)[0]); touch(); renderTemplates() }, text: '↓' }),
-        h('button', { type: 'button', class: 'btn btn-quiet btn-small', onclick: () => { list.splice(i, 1); touch(); renderTemplates() }, text: 'Remove' }),
-      ),
-      h('textarea', { rows: 5, 'aria-label': `${t.name} text`, onfocus: (e) => { lastTplArea = e.target }, oninput: (e) => { t.body = e.target.value; touch() } }, t.body),
-    )),
-    list.length < 15 ? h('button', { type: 'button', class: 'btn btn-quiet btn-small', onclick: () => { list.push({ name: 'New template', body: 'Dear {first_name},\n\n\n\nKind regards,\n{my_name}' }); touch(); renderTemplates() }, text: '+ Add template' }) : null)
-  }
-  renderTemplates()
+  function renderPreview() { /* the template editor draws its own preview */ }
 
   // ---- Tab contents ----
   const connBox = h('div', { class: 'stack' }, h('p', { class: 'muted pad', text: 'Loading…' }))
@@ -2226,30 +2437,6 @@ async function renderSettings() {
           h('div', {}, input('Reply time promised to senders', draft.replyPromise, (v) => { draft.replyPromise = v }, { maxlength: 80 }), hint('Fills {reply_time} in emails, for example “within one working day”.')),
         )),
     ],
-    messages: [
-      panel('Confirmation emails', formSwitch('enquiry', (f) => { confForm = f; subj.value = draft[confKey()].subject; body.value = draft[confKey()].body; renderPreview() }),
-        h('div', { class: 'pad conf' },
-          h('div', { class: 'stack' },
-            h('label', { class: 'field' }, 'Subject', subj),
-            h('label', { class: 'field' }, 'Message', body),
-            chips(() => (document.activeElement === subj ? subj : body)),
-            h('label', { class: 'field' }, 'Signature (added to confirmations and replies)', sig),
-            h('div', {}, h('button', { class: 'table-toggle', type: 'button', onclick: () => {
-              draft[confKey()] = JSON.parse(JSON.stringify(defs[confKey()])); subj.value = draft[confKey()].subject; body.value = draft[confKey()].body; touch()
-            }, text: 'Restore the default wording' })),
-          ),
-          h('div', {}, h('p', { class: 'fine', style: 'margin: 0 0 6px', text: 'Preview' }), preview),
-        )),
-    ],
-    templates: [
-      panel('Reply templates', formSwitch('enquiry', (f) => { tplForm = f; renderTemplates() }),
-        h('div', { class: 'pad stack' },
-          h('p', { class: 'fine', style: 'margin: 0', text: 'The team picks these from “Insert a template” when replying. {first_name} and the other fields are filled in for them.' }),
-          chips(() => lastTplArea),
-          tplBox,
-        )),
-      quickRepliesPanel(draft, touch, panel, updatedNote('inbox')),
-    ],
     assignment: [assignmentPanel(draft, touch, updatedNote('assignment'))],
     inboxauto: [inboxAutomationPanel(draft, touch, panel, updatedNote('inbox', 'replyTargetHours'))],
     security: securityPanels(draft, touch, updatedNote('security'), panel),
@@ -2284,51 +2471,75 @@ async function renderSettings() {
   }
 
   const gen = generalPanels(draft, touch, panel, updatedNote('general'))
+  const portalBoxes = { employer: h('div', { class: 'stack' }), 'employer-people': h('div', { class: 'stack' }), features: h('div', { class: 'stack' }), 'employer-ai': h('div', { class: 'stack' }), phone: h('div', { class: 'stack' }), seekers: h('div', { class: 'stack' }), pages: h('div', { class: 'stack' }) }
   const intBoxes = { keys: h('div', { class: 'stack' }, h('p', { class: 'muted', text: 'Loading…' })), webhooks: h('div', { class: 'stack' }, h('p', { class: 'muted', text: 'Loading…' })), reference: h('div', {}, h('p', { class: 'muted', text: 'Loading…' })) }
   const subs = {
     portal: [gen.portal], display: [gen.display], navigation: gen.navigation,
     sender: [tabs.email[0]], sending: [tabs.email[1]], receiving: [tabs.email[2]],
-    alerts: tabs.alerts, confirm: tabs.messages, templates: tabs.templates,
-    assignment: tabs.assignment, inboxauto: tabs.inboxauto, forms: [intakePanel(draft, touch, panel, updatedNote('intake'))],
+    // One place for each setting: the reply-time target sits with follow-ups, which use it.
+    alerts: [tabs.alerts[0]],
+    assignment: tabs.assignment, inboxauto: [tabs.alerts[1], ...tabs.inboxauto], forms: [intakePanel(draft, touch, panel, updatedNote('intake'))],
     defaults: [userDefaultsPanel(draft, touch, panel, updatedNote('userDefaults'))], security: tabs.security,
     keys: [intBoxes.keys], webhooks: [intBoxes.webhooks], api: can('settings.manage') ? [apiSettingsPanel(draft, touch, panel, updatedNote('api'))] : null,
     reference: [intBoxes.reference], website: can('settings.manage') ? tabs.website : null,
-    privacy: tabs.data, system: tabs.system,
-    ...(can('settings.manage') ? (() => { const r = recruitmentPanels(draft, touch, panel, updatedNote('recruitment')); return { stages: [r.stages], appform: [r.appform], screening: [r.screening], interviews: [r.interviews], assess: [r.assess], offers: [r.offers], emails: [r.emails], stagemails: [r.stagemails], candidates: [r.candidates], options: [r.options], approval: [r.approval], ai: [r.ai] } })() : {}),
+    privacy: [tabs.data[0]], system: tabs.system, // Keeping data: also the candidate periods (keep) and the export, added below
+    ...(state.user?.role === 'admin' ? Object.fromEntries(Object.entries(portalBoxes).map(([k, el]) => [k, [el]])) : {}),
+    access: [settingsAccessPanel(draft, touch, panel, updatedNote('settingsAccess'))],
+    ...(anySettings() ? (() => { const r = recruitmentPanels(draft, touch, panel, updatedNote('recruitment')); return { stages: [r.stages], appform: [r.appform], screening: [r.screening], interviews: [r.interviews], assess: [r.assess], offers: [r.offers], candidates: [r.candidates], keep: [r.keep], options: [r.options], approval: [r.approval], ai: [r.ai] } })() : {}),
   }
-  const groups = SETTINGS_GROUPS.filter((g) => can(g[4]))
+  // Emails & templates: every email text in one editor, folded by kind.
+  if (anySettings()) subs.all = [panel('Every email, in one place', updatedNote('confirmContact', 'confirmCv', 'signature', 'templates', 'recruitment', 'inbox'), h('div', { class: 'pad' }, allEmailsStudio(draft, touch, meta, defs, panel)))]
+  // Privacy & data → Keeping data: every retention period in one place, then the export.
+  subs.privacy = [tabs.data[0], ...(subs.keep || []), tabs.data[1]]
+  const groups = settingsAllowed()
   state.integ = null
   const loaded = {}
   const current = groups.some((g) => g[0] === state.settingsTab) ? state.settingsTab : groups[0][0]
   const content = h('div', { class: 'tab-body' })
-  const tabBar = h('div', { class: 'tabs-bar', role: 'tablist', 'aria-label': 'Settings sections' })
+  // The groups down the side, under their sections (the same as on the Settings home page).
+  const tabBar = h('div', { class: 'set-side-tabs', role: 'tablist', 'aria-label': 'Settings groups', 'aria-orientation': 'vertical' })
+  const groupHead = h('div', { class: 'set-group-head' })
   const show = (key) => {
     state.settingsTab = key
     if (location.hash !== `#/settings/${key}`) history.replaceState(null, '', `#/settings/${key}`)
     updateNav()
     tabBar.querySelectorAll('[role=tab]').forEach((t) => { const on = t.dataset.tab === key; t.setAttribute('aria-selected', String(on)); t.tabIndex = on ? 0 : -1 })
     const g = groups.find((x) => x[0] === key)
+    const locked = !mayChangeGroup(key)
+    const lvl = SHAREABLE.includes(key) ? settingAccess(key) : null
+    fill(groupHead, h('h2', {}, icon(g[2]), g[1], lvl ? h('span', { class: `acc-tag acc-${lvl}`, title: 'Who can change these (Users & security → Who changes settings)', text: SET_ACCESS_LEVELS.find(([k]) => k === lvl)[1] }) : null), h('p', { class: 'fine', text: g[6] }),
+      locked ? h('div', { class: 'lock-note', role: 'note' }, icon('lock'), h('span', {}, h('b', { text: lockedText(key) }), ' You can look, but not change them.')) : null)
+    content.classList.toggle('is-locked', locked)
     fill(content, subTabs(`settings-${key}`, g[3].filter(([id]) => subs[id]).map(([id, label]) => [id, label, () => {
       if (intBoxes[id] && !loaded[id]) { loaded[id] = true; renderIntegrations(intBoxes[id], id) }
+      if (portalBoxes[id] && !loaded[id]) { loaded[id] = true; renderPortalSettings(portalBoxes[id], id) }
       return subs[id]
-    }]), (id) => { if (id === 'confirm') renderPreview() }))
+    }])))
+    if (locked) lockInside(content)
     if (location.hash !== `#/settings/${key}`) history.replaceState(null, '', `#/settings/${key}`)
     updateNav()
   }
-  groups.forEach(([key, text, ic]) => tabBar.append(h('button', { type: 'button', role: 'tab', 'data-tab': key, onclick: () => show(key),
-    onkeydown: (e) => {
-      if (!['ArrowRight', 'ArrowLeft'].includes(e.key)) return
-      const i = groups.findIndex(([k]) => k === key)
-      const next = groups[(i + (e.key === 'ArrowRight' ? 1 : groups.length - 1)) % groups.length][0]
-      show(next); tabBar.querySelector(`[data-tab=${next}]`).focus()
-    } }, icon(ic), text)))
+  SETTINGS_SECTIONS.forEach(([sec, secLabel]) => {
+    const mine = groups.filter((g) => g[5] === sec)
+    if (!mine.length) return
+    tabBar.append(h('p', { class: 'set-side-h', role: 'presentation', text: secLabel }))
+    mine.forEach(([key, text, ic]) => tabBar.append(h('button', { type: 'button', role: 'tab', 'data-tab': key, onclick: () => show(key),
+      onkeydown: (e) => {
+        const back = ['ArrowUp', 'ArrowLeft'].includes(e.key), fwd = ['ArrowDown', 'ArrowRight'].includes(e.key)
+        if (!back && !fwd) return
+        e.preventDefault()
+        const i = groups.findIndex(([k]) => k === key)
+        const next = groups[(i + (fwd ? 1 : groups.length - 1)) % groups.length][0]
+        show(next); tabBar.querySelector(`[data-tab=${next}]`).focus()
+      } }, icon(ic), text, mayChangeGroup(key) ? null : h('span', { class: 'side-lock', title: 'You can look, but not change these', 'aria-label': 'Locked' }, icon('lock')))))
+  })
 
   fill(box, h('div', { class: 'settings' },
     h('a', { class: 'back-link', href: '#/settings' }, icon('back'), 'All settings'),
-    pageHead('Settings', 'Pick a group, then a part of it. Changes apply straight away once saved.',
-      can('users.manage') ? h('a', { class: 'btn btn-quiet btn-small', href: '#/users' }, icon('users'), 'Users') : null,
-      can('roles.manage') ? h('a', { class: 'btn btn-quiet btn-small', href: '#/roles' }, icon('shield'), 'Roles') : null),
-    tabBar, content, bar))
+    h('div', { class: 'set-layout' },
+      h('aside', { class: 'set-side' }, settingsFinder(null, 'Find a setting'), tabBar),
+      h('div', { class: 'set-main' }, groupHead, content)),
+    bar))
   show(current)
   window.onbeforeunload = () => (dirty ? true : undefined)
 
@@ -2478,12 +2689,13 @@ function navKey() {
   if (state.page === 'inbox') {
     return 'inbox'
   }
-  if (state.page === 'settings') return state.settingsTab ? `settings-${state.settingsTab}` : 'settings'
+  if (state.page === 'settings' || state.page === 'setup') return state.page === 'settings' && state.settingsTab === 'portals' && state.user?.role === 'admin' ? 'settings-portals' : 'settings'
+  if (state.page === 'portal-pages') return 'settings-portals'
   if (state.page === 'tasks') return state.taskKind === 'interviews' ? 'interviews' : 'tasks'
   if (state.page === 'users' || state.page === 'user') return 'users-list'
-  if (state.page === 'contacts' || state.page === 'contact') return 'contacts-people'
-  if (state.page === 'analytics') return state.anTab && state.anTab !== 'overview' ? `analytics-${state.anTab}` : 'analytics'
-  if (state.page === 'activity' && state.actSecurity) return 'security'
+  if (['contacts', 'contact', 'companies', 'company'].includes(state.page)) return 'contacts'
+  if (['analytics', 'recruit-reports', 'reports'].includes(state.page)) return 'analytics'
+  if (state.page === 'activity') return 'activity'
   return NAV_PARENT[state.page] || state.page
 }
 
@@ -2501,9 +2713,28 @@ function updateNav() {
   // Open the menu group (and sub-items) holding the current page, unless this person closed it on purpose.
   const cur = document.querySelector('.nav-list [aria-current="page"]')
   const grp = cur?.closest('.nav-group')
-  if (grp?.classList.contains('closed') && !(grp.dataset.group in navSaved()) && general().navGroups !== 'closed') grp.classList.remove('closed')
   const par = cur?.closest('.nav-parent')
-  if (par?.classList.contains('subs-closed') && cur.classList.contains('sub')) par.classList.remove('subs-closed')
+  if (navOneAtATime()) {
+    // Only on moving to another page, so a group someone opened by hand stays open until they go somewhere.
+    // Kept on the list itself, so a redrawn menu (settings preview, new frame) is put right again.
+    const list = document.querySelector('.nav-list')
+    if (list && list.dataset.synced !== key) {
+      list.dataset.synced = key
+      document.querySelectorAll('.nav-list > .nav-group:not(.nav-top)').forEach((g) => {
+        const on = g === grp
+        g.classList.toggle('closed', !on)
+        g.querySelector(':scope > .nav-label')?.setAttribute('aria-expanded', String(on))
+      })
+      document.querySelectorAll('.nav-list .nav-parent').forEach((p) => {
+        const on = p === par
+        p.classList.toggle('subs-closed', !on)
+        p.querySelector(':scope > .nav-row > .sub-toggle')?.setAttribute('aria-expanded', String(on))
+      })
+    }
+  } else {
+    if (grp?.classList.contains('closed') && !(grp.dataset.group in navSaved()) && general().navGroups !== 'closed') grp.classList.remove('closed')
+    if (par?.classList.contains('subs-closed') && cur.classList.contains('sub')) par.classList.remove('subs-closed')
+  }
   const s = state.stats
   if (!s) return
   const mc = state.mail?.counts || {}
@@ -2895,12 +3126,15 @@ function bulkMail() {
   ]
 }
 
+/** A steady colour for each person, so the same person is easy to spot down the list. */
+const avTint = (key) => { let n = 0; for (const c of String(key || '')) n = (n * 31 + c.charCodeAt(0)) >>> 0; return `av-${n % 6}` }
+
 function rowItem(e) {
   const picked = state.selectedRefs.has(e.ref)
   const due = e.follow_up_on && e.follow_up_on <= isoDate(0)
   const late = e.follow_up_on && e.follow_up_on < isoDate(0)
   const toggle = () => { if (picked) state.selectedRefs.delete(e.ref); else state.selectedRefs.add(e.ref); renderRows() }
-  const av = h('span', { class: `avatar form-${e.form}`, text: initials(e.name) })
+  const av = h('span', { class: `avatar form-${e.form} ${avTint(e.email || e.name)}`, text: initials(e.name) })
   const star = h('button', { class: `row-star${e.starred ? ' on' : ''}`, type: 'button', 'aria-pressed': String(!!e.starred), 'aria-label': e.starred ? `Remove the star from ${e.name}` : `Star ${e.name}`, title: e.starred ? 'Starred' : 'Star',
     onclick: () => { e.starred = e.starred ? 0 : 1; renderRows(); mailAct([e.ref], 'star', !!e.starred, null, () => refresh(false)) } }, icon('star'))
   const labels = (e.labels || []).map(labelById).filter(Boolean)
@@ -2920,7 +3154,9 @@ function rowItem(e) {
           h('span', { class: 'name', text: e.name }),
           h('span', { class: 'time', title: `Last activity ${full(touched)}`, text: ago(touched) })),
         h('span', { class: 'l2' }, h('span', { class: 'l2-main' }, e.organisation ? h('b', { text: e.organisation }) : null, e.organisation ? ' · ' : null,
-          h('span', { class: e.form === 'cv' ? 'vac' : null, text: e.form === 'cv' && !state.form ? `Application: ${subject}` : subject }))),
+          e.form === 'cv' && !state.form ? h('span', { class: 'kind-mark cv', title: 'Application', text: 'CV' }) : null,
+          h('span', { class: e.form === 'cv' ? 'vac' : null, text: subject })),
+          e.form === 'cv' ? (() => { const st = stageList().find((x) => x.key === e.stage) || stageList()[0]; return st ? h('span', { class: `stage-chip st-${st.status}`, text: st.label }) : null })() : null),
         mailSnip ? h('span', { class: 'l-snip', text: mailSnip }) : null,
         // Only what helps decide what to open next. Status, stage, rating and the rest are inside.
         h('span', { class: 'l3' },
@@ -3099,7 +3335,7 @@ function renderDetail() {
   }
   let stepper = statusPick(MAIN_STEPS.map((st) => [st, label(form, st)]), OUTCOMES.map((st) => [st, label(form, st)]), e.status,
     (v) => patch(e, { status: v }, `Moved to ${label(form, v)}`), 'Status')
-  // Applications follow the recruitment stages from Settings → Recruitment.
+  // Applications follow the recruitment stages from Settings → Hiring process.
   if (form === 'cv' && (state.detail.stages || []).length) {
     const sts = state.detail.stages
     stepper = statusPick(sts.filter((x) => !isFinal(x)).map((x) => [x.key, x.label]), sts.filter(isFinal).map((x) => [x.key, x.label]), e.stage,
@@ -3229,7 +3465,7 @@ function renderDetail() {
         // Who they are, what state it is in, and what to do next.
         h('section', { class: 'card hero', 'aria-label': form === 'cv' ? 'Candidate' : 'Contact' },
           h('div', { class: 'hero-top' },
-            h('span', { class: `avatar md form-${form}`, text: initials(e.name) }),
+            h('span', { class: `avatar md form-${form} ${avTint(e.email || e.name)}`, text: initials(e.name) }),
             h('div', { class: 'who2' },
               h('div', { class: 'meta' }, formTag(form), h('span', { class: 'ref', text: e.ref }), copy(e.ref, 'reference'),
                 e.job ? h('a', { class: 'job-link', href: can('jobs.view') || can('jobs.manage') ? `#/jobs/${e.job.id}` : null, text: e.job.title }) : null,
@@ -3245,6 +3481,8 @@ function renderDetail() {
                 e.follow_up_on ? h('span', { text: `${e.owner !== me() ? '· ' : ''}Follow up ${shortDate(e.follow_up_on)}` }) : null) : null,
               mailStatus(e),
             ),
+            // Where it is: the stage (applications) or status, at the top right where the eye looks for it.
+            h('div', { class: 'hero-stage' }, stepper),
           ),
           h('div', { class: 'actions' },
             !composer.hidden ? h('button', { class: 'btn btn-primary btn-small', type: 'button', title: 'R', onclick: () => focusComposer(can('inbox.reply') ? 'reply' : 'note') }, icon('reply'), can('inbox.reply') ? 'Reply' : 'Add note') : null,
@@ -3261,7 +3499,6 @@ function renderDetail() {
               ].filter(Boolean)
               return more.length ? dropMenu(h('button', { class: 'btn btn-quiet btn-small', type: 'button' }, 'More', h('span', { class: 'caret', 'aria-hidden': 'true', text: ' ▾' })), more) : null
             })(),
-            stepper,
           ),
           form === 'cv' ? h('div', { class: 'cand-bar' },
             h('span', { class: 'fine', text: 'Rating' }), stars(e.rating, editable ? (n) => patch(e, { rating: n }, n ? `Rated ${n} of 5` : 'Rating removed') : null),
@@ -3572,6 +3809,8 @@ const CHOICES = {
 const LONG_KEYS = /^(text|body|intro|lede|description|answer|quote|support|delivery|summary|hero|introduction|idealFor|ctaText|metaDescription|roles|emptyText|noteText|caption|detail)$/
 const IMAGE_KEYS = /^(image|image2|src|photo)$/
 const LINK_KEYS = /(href|Href|link|Link|url|Url|^to)$/
+/** Fields most people never need to touch: kept under “More options” in the page editor. */
+const ADVANCED_KEYS = /(Short$|Link$|Href$|^href$|^url$|Url$|^to$|^anchor$|Alt$|^alt$|^noindex$|^themeColor$)/
 
 const BLOCK_TYPES = [
   ['text', 'Text', 'A heading and paragraphs, with bold, links and lists.', { eyebrow: '', heading: '', body: '', align: 'left', background: 'plain' }],
@@ -3642,7 +3881,7 @@ async function uploadImage(file, alt = '') {
   if (width) fd.append('width', String(width))
   if (height) fd.append('height', String(height))
   fd.append('alt', alt)
-  const res = await fetch('/api/cms/media', { method: 'POST', body: fd, headers: { 'x-crm': '1' }, credentials: 'same-origin' })
+  const res = await confirmAndSend('POST', '/api/cms/media', null, (extra) => fetch('/api/cms/media', { method: 'POST', body: fd, headers: { 'x-crm': '1', ...extra }, credentials: 'same-origin' }))
   const data = await res.json().catch(() => ({ ok: false, error: `Error ${res.status}` }))
   if (!res.ok || !data.ok) throw new Error(data.error || 'The image could not be uploaded.')
   return data.path
@@ -3719,7 +3958,13 @@ function imageField(label, value, onChange) {
 }
 
 // ----- the generic editor: draws fields for any value -----
+/** Draws fields for any value. Each field is marked with its place in the document (data-path), for the preview and the change check. */
 function editor(value, onChange, ctx = {}) {
+  const el = editorInner(value, onChange, ctx)
+  if (el && (ctx.path || []).length) el.dataset.path = ctx.path.join('.')
+  return el
+}
+function editorInner(value, onChange, ctx = {}) {
   const { key = '', path = [], docKey = '' } = ctx
   const changed = (v) => onChange(v)
 
@@ -3760,7 +4005,7 @@ function editor(value, onChange, ctx = {}) {
     // Article, page, block or settings group: one field per key.
     const obj = value
     // A top-level item's “hidden” has its own “Show on the website” switch above the fields.
-    const keys = Object.keys(obj).filter((k) => k !== 'type' && k !== 'id' && !(k === 'hidden' && path.length === 1))
+    const keys = Object.keys(obj).filter((k) => k !== 'type' && k !== 'id' && !(k === 'hidden' && path.length === 1 && !ctx.simple))
     const wrap = h('div', { class: 'ed-fields' })
     for (const k of keys) {
       const sub = obj[k]
@@ -3773,10 +4018,16 @@ function editor(value, onChange, ctx = {}) {
           const s = wrap.querySelector('input[data-slug]'); if (s) s.value = obj.slug
         }
         changed(obj)
-      }, { key: k, path: [...path, k], docKey, template: obj.type && BLOCK_INFO[obj.type] ? BLOCK_INFO[obj.type].tpl[k]?.[0] : undefined })
+      }, { key: k, path: [...path, k], docKey, simple: ctx.simple, template: obj.type && BLOCK_INFO[obj.type] ? BLOCK_INFO[obj.type].tpl[k]?.[0] : undefined })
       if (!el) continue
       const nested = sub && typeof sub === 'object' && k !== 'paragraphs'
-      wrap.append(nested ? h('fieldset', { class: 'ed-group' }, h('legend', { text: humanize(k) }), el) : el)
+      const part = nested ? h('fieldset', { class: 'ed-group', 'data-path': [...path, k].join('.') }, h('legend', { text: humanize(k) }), el) : el
+      // For the page editor: links, phone versions and photo descriptions fold away under “More options”.
+      if (ctx.simple && !nested && !('src' in obj) && ADVANCED_KEYS.test(k)) {
+        let more = wrap.querySelector(':scope > .ed-more')
+        if (!more) more = h('details', { class: 'ed-more' }, h('summary', { text: 'More options: links, phone versions, photo descriptions' }))
+        more.append(part); wrap.append(more)
+      } else wrap.insertBefore(part, wrap.querySelector(':scope > .ed-more'))
     }
     // A photo with its description: { src, alt } shown together.
     if ('src' in obj && 'alt' in obj && keys.length === 2) wrap.classList.add('ed-pic')
@@ -3823,7 +4074,7 @@ function listEditor(arr, onChange, ctx) {
     if (!objects) {
       // A list of short texts: one row each.
       fill(box,
-        ...arr.map((item, i) => h('div', { class: 'ed-row' },
+        ...arr.map((item, i) => h('div', { class: 'ed-row', 'data-path': [...path, i].join('.') },
           (String(item).length > 80 ? h('textarea', { rows: 2, oninput: (e) => { arr[i] = e.target.value; onChange(arr) } }, item) : h('input', { value: item, 'aria-label': `${humanize(key)} ${i + 1}`, oninput: (e) => { arr[i] = e.target.value; onChange(arr) } })),
           h('button', { type: 'button', class: 'icon-btn sm', title: 'Move up', 'aria-label': 'Move up', onclick: () => move(i, -1), text: '↑' }),
           h('button', { type: 'button', class: 'icon-btn sm', title: 'Move down', 'aria-label': 'Move down', onclick: () => move(i, 1), text: '↓' }),
@@ -3839,7 +4090,7 @@ function listEditor(arr, onChange, ctx) {
         const hidden = item && typeof item === 'object' && item.hidden === true
         const thumb = item && typeof item === 'object' ? thumbOf(item.image || item.src || '') : ''
         const sub = key === 'blocks' ? BLOCK_INFO[item?.type]?.desc : item?.slug ? `/${docKey === 'articles' ? 'insights/' : docKey === 'pages' ? '' : 'services/'}${item.slug}` : item?.page ? `${item.page} · ${item.position === 'start' ? 'top' : 'bottom'} · ${(item.blocks || []).length} section(s)` : ''
-        return h('div', { class: `ed-item${isOpen ? ' open' : ''}${hidden ? ' is-hidden' : ''}` },
+        return h('div', { class: `ed-item${isOpen ? ' open' : ''}${hidden ? ' is-hidden' : ''}`, 'data-path': [...path, i].join('.') },
           h('div', { class: 'ed-item-h' },
             h('button', { type: 'button', class: 'ed-item-title', 'aria-expanded': String(isOpen), onclick: () => { open = isOpen ? -1 : i; draw() } },
               thumb ? h('img', { src: thumb, alt: '' }) : h('span', { class: 'ed-num', text: String(i + 1).padStart(2, '0') }),
@@ -3857,7 +4108,7 @@ function listEditor(arr, onChange, ctx) {
             top && item && typeof item === 'object' && ['articles', 'services', 'industries', 'pillars', 'pages', 'sections'].includes(docKey)
               ? h('label', { class: 'toggle' }, h('input', { type: 'checkbox', checked: item.hidden ? null : true, onchange: (e) => { item.hidden = !e.target.checked; commit() } }), h('span', { text: 'Show on the website' }))
               : null,
-            editor(item, (v) => { arr[i] = v; onChange(arr) }, { key: '', path: [...path, i], docKey })) : null,
+            editor(item, (v) => { arr[i] = v; onChange(arr) }, { key: '', path: [...path, i], docKey, simple: ctx.simple })) : null,
         )
       }),
       h('div', {}, h('button', { type: 'button', class: 'btn btn-quiet btn-small', onclick: addItem, text: key === 'blocks' ? '+ Add section' : top ? '+ Add new' : '+ Add' })))
@@ -3947,6 +4198,7 @@ async function renderDocEditor(key) {
   if (state.page !== 'doc' || state.docKey !== key) return
   if (key === 'articles') state.cmsCategories = await call('/api/cms/doc/insightCategories').then((r) => r.value).catch(() => [])
   const value = clone(doc.value)
+  const saved = clone(doc.value)
   let dirty = false
   let saving = false
   const info = DOC_INFO[key] || { title: key, desc: '' }
@@ -3958,19 +4210,38 @@ async function renderDocEditor(key) {
       : h('span', { class: 'tag', text: 'The website’s built-in text' }))
   const bar = h('div', { class: 'save-bar', hidden: true },
     h('span', { text: 'You have unsaved changes.' }),
-    h('button', { class: 'btn btn-quiet btn-small', type: 'button', onclick: () => { dirty = false; renderDocEditor(key) }, text: 'Undo' }),
-    h('button', { class: 'btn btn-primary btn-small', type: 'button', onclick: () => save(), text: 'Save draft' }))
-  const touch = () => { dirty = true; bar.hidden = false; drawStatus() }
+    h('button', { class: 'btn btn-quiet btn-small', type: 'button', onclick: () => { dirty = false; renderDocEditor(key) }, text: 'Undo all' }),
+    h('button', { class: 'btn btn-primary btn-small', type: 'button', onclick: () => review(false), text: 'Save draft' }))
+  const touch = () => { dirty = true; bar.hidden = false; drawStatus(); body?.onTouch?.() }
   state.leaveGuard = () => !dirty || confirm('Leave without saving your changes?')
+
+  // Before saving: every change, before and after, so nothing is changed by mistake.
+  function review(thenPublish) {
+    const changes = diffDoc(saved, value)
+    if (!changes.length) { if (thenPublish) save(true); else toast('Nothing has changed.'); return }
+    const show = (v) => (v === undefined || v === '' ? h('i', { class: 'fine', text: '(empty)' }) : typeof v === 'boolean' ? (v ? 'On' : 'Off') : typeof v === 'object' ? 'Changed' : String(v).length > 220 ? `${String(v).slice(0, 220)}…` : String(v))
+    let close = null
+    close = openModal('Check your changes', h('div', { class: 'stack' },
+      h('p', { class: 'fine', text: `${changes.length === 1 ? 'One change' : `${changes.length} changes`} to ${info.title}. Check each one, then save.${thenPublish ? ' Publishing puts them on the website.' : ' A draft is not on the website until it is published.'}` }),
+      h('ul', { class: 'rv-list' }, ...changes.slice(0, 60).map((c) => h('li', {},
+        h('b', { class: 'rv-where', text: pathLabel(value, saved, c.path) }),
+        c.list ? h('span', { class: 'rv-new', text: `${c.before} → ${c.after}` })
+          : h('span', { class: 'rv-pair' }, h('span', { class: 'rv-old' }, show(c.before)), h('span', { class: 'rv-arrow', 'aria-hidden': 'true', text: '→' }), h('span', { class: 'rv-new' }, show(c.after))),
+        h('button', { type: 'button', class: 'link-btn', text: 'Show me', onclick: () => { close(); body?.jumpTo?.(c.path.join('.')) } })))),
+      changes.length > 60 ? h('p', { class: 'fine', text: `And ${changes.length - 60} more.` }) : null,
+      h('div', { class: 'btn-row' },
+        h('button', { class: 'btn btn-primary', type: 'button', onclick: () => { close(); save(thenPublish) }, text: thenPublish ? 'Save and publish' : 'Save draft' }),
+        h('button', { class: 'btn btn-quiet', type: 'button', onclick: () => close(), text: 'Keep editing' }))), true)
+  }
 
   async function save(thenPublish = false) {
     if (saving) return
     saving = true
     try {
-      if (dirty || thenPublish) await call(`/api/cms/doc/${key}`, { method: 'PUT', body: JSON.stringify({ value }) })
+      if (dirty || thenPublish) await call(`/api/cms/doc/${key}`, { method: 'PUT', body: JSON.stringify({ value }), checked: true })
       dirty = false
       if (thenPublish) {
-        const res = await call('/api/cms/publish', { method: 'POST', body: JSON.stringify({ keys: [key] }) }).catch((x) => {
+        const res = await call('/api/cms/publish', { method: 'POST', body: JSON.stringify({ keys: [key] }), checked: true }).catch((x) => {
           if (/no drafts/i.test(x.message)) return { published: [], deploy: null, nothing: true }
           throw x
         })
@@ -3996,18 +4267,165 @@ async function renderDocEditor(key) {
     }, text: 'Reset to built-in' }) : null,
     siteLink(path) ? h('a', { class: 'link-btn', href: siteLink(path), target: '_blank', rel: 'noopener', text: 'View on website ↗' }) : null)
 
-  const body = key === 'settings' ? settingsTabs(value, touch) : editor(value, () => touch(), { key: '', path: [], docKey: key })
+  const pageMode = key !== 'settings' && value && typeof value === 'object' && !Array.isArray(value)
+  let body = null
+  body = key === 'settings' ? settingsTabs(value, touch) : pageMode ? pageEditor(value, saved, touch, key) : editor(value, () => touch(), { key: '', path: [], docKey: key })
   fill(box, h('div', { class: 'page doc-page' },
     h('a', { class: 'back-link', href: '#/website' }, icon('back'), 'Website'),
     pageHead(info.title, info.desc || null,
-      h('button', { class: 'btn btn-quiet', type: 'button', onclick: () => save(false), text: 'Save draft' }),
-      canPublish ? h('button', { class: 'btn btn-primary', type: 'button', onclick: () => save(true), text: 'Save and publish' }) : null),
+      h('button', { class: 'btn btn-quiet', type: 'button', onclick: () => review(false), text: 'Save draft' }),
+      canPublish ? h('button', { class: 'btn btn-primary', type: 'button', onclick: () => review(true), text: 'Save and publish' }) : null),
     h('div', { class: 'row-between doc-status' }, status, more),
     key === 'pages' ? h('p', { class: 'fine hint-under', text: 'Each page gets its own address, such as /team or /faq. New pages start hidden: tick “Show on the website” when it is ready.' }) : null,
     key === 'sections' ? h('p', { class: 'fine hint-under', text: 'Pick a page, then add the sections to show on it. They appear after the page’s opening, or before the footer.' }) : null,
-    h('div', { class: 'panel pad doc-body' }, body),
+    pageMode ? body : h('div', { class: 'panel pad doc-body' }, body),
     bar))
   drawStatus()
+}
+
+// ----- the page editor: one part of the page at a time, with a preview you can click -----
+const getAt = (o, path) => path.reduce((x, k) => (x == null ? undefined : x[k]), o)
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
+/** Every change between two versions of a document: [{ path, before, after, list? }]. */
+function diffDoc(a, b, path = [], out = []) {
+  if (same(a, b)) return out
+  const obj = (x) => x && typeof x === 'object'
+  if (Array.isArray(a) && Array.isArray(b)) {
+    if (a.length !== b.length) out.push({ path, before: `${a.length} ${a.length === 1 ? 'item' : 'items'}`, after: `${b.length} ${b.length === 1 ? 'item' : 'items'}`, list: true })
+    for (let i = 0; i < Math.min(a.length, b.length); i++) diffDoc(a[i], b[i], [...path, i], out)
+    return out
+  }
+  if (obj(a) && obj(b) && !Array.isArray(a) && !Array.isArray(b)) {
+    for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) diffDoc(a[k], b[k], [...path, k], out)
+    return out
+  }
+  out.push({ path, before: a, after: b })
+  return out
+}
+/** “About › Cards › Item 2 › Title”, in the words the editor uses. */
+const pathLabel = (value, saved, path) => path.map((p, i) => (typeof p === 'number' ? itemName(getAt(value, path.slice(0, i + 1)) ?? getAt(saved, path.slice(0, i + 1)), p) : humanize(p))).join(' › ') || 'Everything'
+const plainText = (t) => String(t || '').replace(/\*\*|__|\*|^#+\s|^- /gm, '').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+
+const PV_LABEL = /^(eyebrow|chip|photoTag|badgeTitle|label|step|category|role|date|author|value)$/
+const PV_TITLE = /^(title|headline|heading|photoTitle|noteTitle|ctaTitle|homeTitle|emptyTitle|enquiryTitle|name|question)$/
+const PV_BUTTON = /^(ctaPrimary|ctaSecondary|buttonLabel|secondaryLabel|ctaLabel|ctaButton|link|linkLabel|apply|emptyButton|emptyLink|ctaEyebrow)$/
+const PV_SKIP = /(Short$|Link$|Href$|^href$|^url$|Url$|^to$|^anchor$|Alt$|^alt$|^type$|^id$|^icon$|^tone$|^background$|^imageSide$|^align$|^columns$|^position$|^height$|^slug$|^themeColor$)/
+/** A simple picture of a part of the page, drawn from its fields. Each piece is clickable (data-pv). */
+function previewOf(v, path, depth = 0) {
+  const p = (k) => [...path, k].join('.')
+  if (typeof v === 'string') return v ? h('p', { class: 'pv-text', 'data-pv': path.join('.'), text: plainText(v).slice(0, 600) }) : null
+  if (!v || typeof v !== 'object') return null
+  if (Array.isArray(v)) {
+    if (v.every((x) => typeof x !== 'object')) return h('div', { class: 'pv-chips', 'data-pv': path.join('.') }, ...v.map((x, i) => h('span', { class: 'pv-chip', 'data-pv': p(i), text: String(x) || '…' })))
+    return h('div', { class: `pv-cards${v.length > 3 ? ' many' : ''}`, 'data-pv': path.join('.') }, ...v.map((x, i) => previewOf(x, [...path, i], depth + 1)))
+  }
+  const box = h('div', { class: `pv-block d${Math.min(depth, 2)}${v.hidden ? ' is-hidden' : ''}`, 'data-pv': path.join('.') })
+  let btns = null // the row of buttons, placed where the first button is
+  for (const [k, x] of Object.entries(v)) {
+    if (PV_SKIP.test(k) || typeof x === 'boolean' || typeof x === 'number') continue
+    if (typeof x === 'string') {
+      if (IMAGE_KEYS.test(k)) { const t = thumbOf(x) || (/^https:/.test(x) ? x : ''); box.append(t ? h('img', { class: 'pv-img', src: t, alt: '', 'data-pv': p(k) }) : h('div', { class: 'pv-img empty', 'data-pv': p(k), text: 'No photo yet' })); continue }
+      if (!x) continue
+      if (PV_BUTTON.test(k)) { if (!btns) box.append(btns = h('div', { class: 'pv-btns' })); btns.append(h('span', { class: `pv-btn${btns.children.length ? ' alt' : ''}`, 'data-pv': p(k), text: x })) }
+      else if (PV_LABEL.test(k)) box.append(h('span', { class: 'pv-label', 'data-pv': p(k), text: x }))
+      else if (PV_TITLE.test(k)) box.append(h(depth ? 'b' : 'h4', { class: 'pv-title', 'data-pv': p(k), text: x }))
+      else box.append(h('p', { class: 'pv-text', 'data-pv': p(k), text: plainText(x).slice(0, 600) }))
+      continue
+    }
+    if (x && typeof x === 'object') {
+      const inner = previewOf(x, [...path, k], depth + 1)
+      if (inner) box.append(depth < 1 && !Array.isArray(x) ? h('div', { class: 'pv-sub' }, h('small', { class: 'pv-cap', text: humanize(k) }), inner) : inner)
+    }
+  }
+  return box
+}
+
+/**
+ * A document like a page's text: the parts of the page on the left, the chosen part's fields in
+ * the middle and a preview of it on the right. Click the preview to go to that field. Changed
+ * fields are marked, each with its own Undo.
+ */
+function pageEditor(value, saved, touch, docKey) {
+  const prims = Object.keys(value).filter((k) => !value[k] || typeof value[k] !== 'object')
+  const parts = [...(prims.length ? [['_', 'General']] : []), ...Object.keys(value).filter((k) => value[k] && typeof value[k] === 'object').map((k) => [k, humanize(k)])]
+  let cur = parts.some(([k]) => k === state.pagePart?.[docKey]) ? state.pagePart[docKey] : parts[0]?.[0]
+  const list = h('div', { class: 'pe-list', role: 'tablist', 'aria-orientation': 'vertical', 'aria-label': 'Parts of the page' })
+  const fields = h('div', { class: 'pe-fields' })
+  const preview = h('div', { class: 'pe-preview', 'aria-label': 'Preview' })
+  const partChanged = (k) => (k === '_' ? prims.some((p) => !same(value[p], saved[p])) : !same(value[k], saved[k]))
+  const drawList = () => fill(list, h('p', { class: 'pe-h', text: 'Parts of the page' }), ...parts.map(([k, label]) => h('button', { type: 'button', role: 'tab', class: 'pe-item', 'aria-selected': String(k === cur), onclick: () => { cur = k; state.pagePart = { ...(state.pagePart || {}), [docKey]: k }; draw() } },
+    h('span', { class: 'pe-name', text: label }), partChanged(k) ? h('span', { class: 'pe-dot', title: 'Changed', 'aria-label': 'Changed' }) : null)))
+  const drawPreview = () => {
+    const part = cur === '_' ? null : value[cur]
+    const pv = docKey === 'copy.meta' && part && typeof part.title === 'string'
+      // Search & sharing: how the page shows in Google
+      ? h('div', { class: 'pv-serp' }, h('span', { class: 'pv-url', text: `${(state.cms?.website?.siteUrl || 'https://avenyraglobal.com').replace(/\/$/, '')}${PAGE_PATH[`copy.${cur}`] || `/${cur}`}` }),
+        h('b', { class: 'pv-serp-t', 'data-pv': `${cur}.title`, text: part.title || 'Page title' }), h('p', { 'data-pv': `${cur}.description`, text: (part.description || '').slice(0, 160) + ((part.description || '').length > 160 ? '…' : '') }),
+        h('p', { class: 'fine', text: `${(part.description || '').length} characters. Search engines show about 155.` }))
+      : cur === '_' ? previewOf(Object.fromEntries(prims.map((k) => [k, value[k]])), []) : previewOf(part, [cur])
+    fill(preview, h('div', { class: 'pe-pv-h' }, h('span', { text: 'Preview' }), h('span', { class: 'fine', text: 'Click any part to change it' })), h('div', { class: 'pe-canvas' }, pv || h('p', { class: 'fine', text: 'Nothing to show yet.' })))
+  }
+  // Changed fields: marked, with an Undo that puts back the saved wording.
+  const markChanges = () => {
+    for (const el of fields.querySelectorAll('[data-path]')) {
+      if (!el.matches('label.field, label.toggle, .img-field, .ed-row')) continue
+      const path = el.dataset.path.split('.').map((x) => (/^\d+$/.test(x) ? Number(x) : x))
+      const changed = !same(getAt(value, path), getAt(saved, path)) && getAt(saved, path) !== undefined
+      el.classList.toggle('is-changed', changed)
+      let u = el.querySelector(':scope > .undo-f')
+      if (changed && !u && !el.matches('.img-field')) {
+        u = h('button', { type: 'button', class: 'undo-f', title: 'Put back the saved wording', text: 'Undo', onclick: (e) => {
+          e.preventDefault()
+          const old = getAt(saved, path)
+          const inp = el.querySelector('input, textarea, select')
+          if (!inp) return
+          if (inp.type === 'checkbox') { inp.checked = !!old; inp.dispatchEvent(new Event('change')) } else { inp.value = old ?? ''; inp.dispatchEvent(new Event(inp.tagName === 'SELECT' ? 'change' : 'input')) }
+        } })
+        el.append(u)
+      } else if (!changed && u) u.remove()
+    }
+  }
+  const draw = () => {
+    drawList()
+    if (cur === '_') fill(fields, h('div', { class: 'ed-fields' }, ...prims.map((k) => editor(value[k], (v) => { value[k] = v; touch() }, { key: k, path: [k], docKey, simple: true }))))
+    else fill(fields, editor(value[cur], (v) => { value[cur] = v; touch() }, { key: cur, path: [cur], docKey, simple: true }))
+    drawPreview(); markChanges()
+  }
+  const flash = (el) => { el.classList.remove('pe-flash'); void el.offsetWidth; el.classList.add('pe-flash') }
+  /** Go to a field: opens its part, its list item and “More options” if needed. */
+  const jumpTo = (p) => {
+    const top = p.split('.')[0]
+    const part = parts.some(([k]) => k === top) ? top : '_'
+    if (part !== cur) { cur = part; draw() }
+    const find = (x) => fields.querySelector(`[data-path="${CSS.escape(x)}"]`)
+    const bits = p.split('.')
+    for (let n = 1; n < bits.length; n++) {
+      const it = find(bits.slice(0, n).join('.'))
+      if (it?.classList.contains('ed-item') && !it.classList.contains('open')) it.querySelector('.ed-item-title')?.click()
+    }
+    let el = null
+    for (let n = bits.length; n > 0 && !el; n--) el = find(bits.slice(0, n).join('.'))
+    if (!el) return
+    const more = el.closest('details'); if (more) more.open = true
+    el.scrollIntoView({ block: 'center', behavior: 'smooth' })
+    flash(el)
+    el.querySelector('input:not([type=checkbox]), textarea, select')?.focus({ preventScroll: true })
+  }
+  preview.addEventListener('click', (e) => { const t = e.target.closest('[data-pv]'); if (t) jumpTo(t.dataset.pv) })
+  // Typing in a field lights up its place in the preview.
+  const highlight = (target) => {
+    const f = target?.closest?.('[data-path]'); if (!f || !fields.contains(f)) return
+    preview.querySelectorAll('.pv-on').forEach((x) => x.classList.remove('pv-on'))
+    const bits = f.dataset.path.split('.')
+    for (let n = bits.length; n > 0; n--) { const t = preview.querySelector(`[data-pv="${CSS.escape(bits.slice(0, n).join('.'))}"]`); if (t) { t.classList.add('pv-on'); break } }
+  }
+  fields.addEventListener('focusin', (e) => highlight(e.target))
+  draw()
+  const root = h('div', { class: 'pe' }, list, h('div', { class: 'panel pad pe-main' },
+    h('p', { class: 'fine pe-help', text: 'Change the words here; the preview follows as you type. Changed fields are marked, and you check every change before it is saved.' }), fields), preview)
+  root.onTouch = () => { drawList(); drawPreview(); markChanges(); highlight(document.activeElement) }
+  root.jumpTo = jumpTo
+  return root
 }
 
 /** The site's built-in values, for “Add” templates and the list of pages. */
@@ -4363,6 +4781,496 @@ async function renderCompanies() {
         h('td', {}, String(c.submissions), c.open ? h('span', { class: 'tag tag-due', text: `${c.open} open` }) : null),
         h('td', { text: c.last_contact ? agoLong(c.last_contact) : '–' }))))))
       : h('div', { class: 'card empty' }, icon('briefcase'), h('span', { text: q ? 'No company matches.' : 'No companies yet.' })),
+  ))
+}
+
+/**
+ * Admin → Portals → Accounts: every job seeker and employer account in one list. Open one as them,
+ * send a sign-in link, pause or reactivate it, or delete it. Admins only (the server checks too).
+ */
+async function renderPortalAccounts(r) {
+  const box = document.getElementById('content')
+  if (state.user?.role !== 'admin') { fill(box, emptyCard('Only admins can manage portal accounts.')); return }
+  const { kind, q, status, offset } = r
+  const link = (o) => { const p = new URLSearchParams(Object.entries({ kind, q, status, offset: 0, ...o }).filter(([k, v]) => v && !(k === 'kind' && v === 'applicant'))); const t = p.toString(); return `#/portal-accounts${t ? `?${t}` : ''}` }
+  let d
+  try { d = await call(`/api/clients/accounts?kind=${kind}&q=${encodeURIComponent(q)}&status=${status}&offset=${offset}`) } catch (e) { if (e.message !== 'signed out') fill(box, emptyCard(e.message)); return }
+  if (state.page !== 'portal-accounts') return
+  const isClient = kind === 'client'
+  const act = async (fn, msg) => { try { await fn(); toast(msg); renderPortalAccounts(r) } catch (x) { toast(x.message, true) } }
+  const statusTag = (a) => a.status === 'disabled' ? h('span', { class: 'tag', text: 'Paused' })
+    : isClient && !a.company_id ? h('span', { class: 'tag tag-due', text: 'Waiting for approval' })
+    : h('span', { class: 'tag tag-ok', text: 'Active' })
+  const row = (a) => {
+    const paused = a.status === 'disabled'
+    return h('tr', {},
+      h('td', {}, h('div', { class: 'cell-main' }, h('span', { class: 'avatar sm', text: initials(a.name || a.email) }),
+        h('span', {}, h('b', { text: a.name || a.email }), h('span', { class: 'fine block', text: [a.name ? a.email : '', a.username ? `@${a.username}` : ''].filter(Boolean).join(' · ') })))),
+      isClient ? h('td', {}, a.company_id ? h('a', { href: `#/companies/${a.company_id}`, text: a.company || 'Company' }) : h('a', { href: '#/companies', class: 'fine', text: 'Not linked yet' }),
+        a.company_id ? h('span', { class: 'fine block', text: [a.job_title, a.client_role === 'viewer' ? 'Viewer' : 'Manager'].filter(Boolean).join(' · ') }) : null)
+        : h('td', {}, a.contact_id ? h('a', { href: `#/contacts/${a.contact_id}`, text: `${a.applications} application${a.applications === 1 ? '' : 's'}` }) : h('span', { class: 'fine', text: 'None yet' })),
+      h('td', {}, statusTag(a)),
+      h('td', { class: 'fine', text: a.last_seen_at ? agoLong(a.last_seen_at) : 'Never' }),
+      h('td', { class: 'fine', text: agoLong(a.created_at) }),
+      h('td', { class: 'r' }, h('div', { class: 'row-acts' },
+        paused ? null : openAsBtn(a, 'btn btn-quiet btn-small'),
+        paused ? null : h('button', { class: 'link-btn', type: 'button', text: 'Send sign-in link', title: 'Emails them a one-time code and link to sign in', onclick: () => act(() => call(`/api/clients/accounts/${a.id}/link`, { method: 'POST', body: '{}' }), `Sign-in link sent to ${a.email}`) }),
+        h('button', { class: 'link-btn', type: 'button', text: paused ? 'Reactivate' : 'Pause', onclick: () => {
+          if (!paused && !confirm(`Pause ${a.name || a.email}'s account? They are signed out straight away and can't sign in until you reactivate it.`)) return
+          act(() => call(`/api/clients/accounts/${a.id}`, { method: 'PATCH', body: JSON.stringify({ status: paused ? 'active' : 'disabled' }) }), paused ? 'Account reactivated' : 'Account paused')
+        } }),
+        h('button', { class: 'link-btn danger', type: 'button', text: 'Delete', onclick: () => {
+          if (!confirm(`Delete ${a.name || a.email}'s ${isClient ? 'employer' : 'job seeker'} account?\n\nThey can no longer sign in. ${isClient ? 'Their company and its vacancies stay.' : 'Their applications stay with the team.'} This can't be undone.`)) return
+          act(() => call(`/api/clients/accounts/${a.id}`, { method: 'DELETE' }), 'Account deleted')
+        } }))))
+  }
+  const c = d.counts[kind] || { total: 0, paused: 0 }
+  const filters = [['', 'All'], ['active', 'Active'], ['recent', 'Signed in this month'], ...(isClient ? [['pending', 'Waiting for approval']] : []), ['disabled', 'Paused']]
+  const search = h('input', { class: 'mini-search wide', type: 'search', placeholder: isClient ? 'Search by name, email or company' : 'Search by name, email or username', value: q, onkeydown: (e) => { if (e.key === 'Enter') location.hash = link({ q: e.target.value.trim() }) } })
+  fill(box, h('div', { class: 'page' },
+    pageHead('Portal accounts', 'Everyone who signs in to the employer portal or a job seeker account. Open an account as them to see what they see and act for them.',
+      h('a', { class: 'btn btn-quiet', href: '#/settings/portals' }, icon('gear'), 'Portal settings')),
+    h('div', { class: 'row-between wrap-gap' },
+      h('div', { class: 'seg-ctl range', role: 'group', 'aria-label': 'Which portal' },
+        ...[['applicant', 'Job seekers'], ['client', 'Employers']].map(([k, t]) => h('button', { type: 'button', 'aria-pressed': String(kind === k), onclick: () => { location.hash = link({ kind: k, status: '', q: '' }) } },
+          t, h('span', { class: 'c', text: String(d.counts[k]?.total ?? 0) })))),
+      h('div', { class: 'seg-ctl mini', role: 'group', 'aria-label': 'Show' },
+        ...filters.map(([k, t]) => h('button', { type: 'button', 'aria-pressed': String(status === k), onclick: () => { location.hash = link({ status: k }) } }, t)))),
+    search,
+    d.accounts.length ? h('div', { class: 'panel table-wrap' }, h('table', { class: 'table portal-accounts' },
+      h('thead', {}, h('tr', {}, ...[isClient ? 'Person' : 'Job seeker', isClient ? 'Company' : 'Applications', 'Status', 'Last signed in', 'Joined', ''].map((t) => h('th', { text: t })))),
+      h('tbody', {}, ...d.accounts.map(row))))
+      : h('div', { class: 'card empty' }, icon('users'), h('span', { text: q || status ? 'No account matches.' : isClient ? 'No employer accounts yet.' : 'No job seeker accounts yet.' })),
+    d.total > 50 ? h('div', { class: 'row-between' },
+      h('span', { class: 'fine', text: `${offset + 1}–${Math.min(offset + 50, d.total)} of ${d.total}` }),
+      h('div', { class: 'btn-row' },
+        offset > 0 ? h('a', { class: 'btn btn-quiet btn-small', href: link({ offset: Math.max(0, offset - 50) }), text: 'Previous' }) : null,
+        offset + 50 < d.total ? h('a', { class: 'btn btn-quiet btn-small', href: link({ offset: offset + 50 }), text: 'Next' }) : null))
+      : h('p', { class: 'fine', text: `${d.total} account${d.total === 1 ? '' : 's'}${c.paused ? ` · ${c.paused} paused in all` : ''}.` }),
+  ))
+  if (q) { search.focus(); search.setSelectionRange(q.length, q.length) }
+}
+
+/**
+ * The pages of one portal side, each with a switch and a name. catalogue: [[key, default name, always on]].
+ * set: { hidden, labels }, changed in place; onChange runs after each change.
+ */
+function portalPageEditor(catalogue, set, onChange = () => {}) {
+  return h('div', { class: 'pp-list' }, ...catalogue.map(([key, name, always]) => {
+    const on = !set.hidden.includes(key)
+    const input = h('input', { type: 'text', maxlength: 40, value: set.labels[key] || '', placeholder: name, 'aria-label': `Name of ${name}`, oninput: (e) => {
+      const v = e.target.value.trim()
+      if (v && v !== name) set.labels[key] = v; else delete set.labels[key]
+      onChange()
+    } })
+    const sw = h('input', { type: 'checkbox', role: 'switch', checked: on || always ? true : null, disabled: always ? true : null, 'aria-label': `Show ${name}`, onchange: (e) => {
+      set.hidden = e.target.checked ? set.hidden.filter((k) => k !== key) : [...set.hidden, key]
+      row.classList.toggle('off', !e.target.checked)
+      onChange()
+    } })
+    const row = h('div', { class: `pp-row${on || always ? '' : ' off'}` },
+      h('span', { class: 'pp-name' }, h('b', { text: name }), always ? h('span', { class: 'fine', text: 'Always shown' }) : null),
+      input, sw)
+    return row
+  }))
+}
+
+// ---------- Settings → Portals (admins) ----------
+// The settings employers and job seekers have under Settings in their own portal, managed here for
+// any of them: a company's logo, details, hiring inbox and report emails; each employer person's
+// email choices; job seekers' job alerts; and the portal pages. Passwords, photos and display
+// choices stay with each person (use Open as them to help with those).
+
+/** What an employer can be emailed about, as their portal names it. */
+const PORTAL_EVENTS = {
+  application: ['New applications', 'Each time someone applies for one of their vacancies (if they see every applicant).'],
+  shared: ['Candidates we share', 'When the team shortlists a candidate for them.'],
+  reply: ['Candidates’ replies', 'When a candidate answers an email about the job.'],
+  booking: ['Interview bookings', 'When a candidate picks one of the interview times offered.'],
+}
+
+function renderPortalSettings(box, id) {
+  if (id === 'pages') return renderPortalPages(box)
+  if (id === 'seekers') return renderSeekerSettings(box)
+  if (id === 'features') return renderEmployerFeatures(box, 'messaging')
+  if (id === 'employer-ai') return renderEmployerFeatures(box, 'ai')
+  if (id === 'phone') return renderEmployerFeatures(box, 'phone')
+  return renderEmployerSettings(box, id === 'employer-people')
+}
+
+/** A choice of company, remembered between the two employer tabs. */
+async function portalCompanyPicker(onPick) {
+  state.portalCos ||= (await call('/api/clients/portal-companies')).companies
+  const list = state.portalCos
+  if (state.portalCo && !list.some((c) => c.id === state.portalCo)) state.portalCo = null
+  state.portalCo ||= (list.find((c) => c.people) || list[0])?.id || null
+  const sel = h('select', { 'aria-label': 'Company', onchange: (e) => { state.portalCo = Number(e.target.value); onPick() } },
+    ...list.map((c) => h('option', { value: c.id, selected: c.id === state.portalCo ? true : null, text: `${c.name}${c.people ? ` · ${c.people} ${c.people === 1 ? 'person' : 'people'}` : ' · no one yet'}` })))
+  return list.length ? fieldBox('Company', sel, 'Companies with employer portal access or anyone signed up for one.') : null
+}
+
+/** A small panel with a heading and a body, the same look as the rest of Settings. */
+const setPanel = (title, note, ...body) => h('section', { class: 'panel' }, h('div', { class: 'panel-h' }, h('h3', { text: title }), note || null), ...body)
+
+async function renderEmployerSettings(box, peopleTab) {
+  const redraw = () => renderEmployerSettings(box, peopleTab)
+  let picker
+  try { picker = await portalCompanyPicker(redraw) } catch (e) { fill(box, emptyCard(e.message)); return }
+  if (!picker) { fill(box, emptyCard('No company has the employer portal yet. Give one access on its company page (Companies → company → Client portal).')); return }
+  fill(box, picker, h('p', { class: 'muted', text: 'Loading…' }))
+  let d
+  try { d = await call(`/api/clients/company/${state.portalCo}/settings`) } catch (e) { fill(box, picker, emptyCard(e.message)); return }
+  const co = d.company
+  const active = d.people.filter((p) => p.status === 'active')
+  const head = h('div', { class: 'row-between wrap-gap' }, picker,
+    h('div', { class: 'btn-row' },
+      h('a', { class: 'btn btn-quiet btn-small', href: `#/companies/${co.id}` }, icon('building'), 'Company page'),
+      active[0] ? openAsBtn(active.find((p) => p.client_role !== 'viewer') || active[0], 'btn btn-quiet btn-small') : null))
+  const put = async (body, msg) => {
+    const r = await call(`/api/clients/company/${co.id}/settings`, { method: 'PUT', body: JSON.stringify(body) })
+    toast(msg); return r
+  }
+  if (peopleTab) { fill(box, head, ...employerPeople(d, redraw)); return }
+
+  const cs = d.settings
+  // Logo
+  const logoImg = co.logo ? h('img', { class: 'ps-logo', src: `/api/clients/company/${co.id}/logo?v=${encodeURIComponent(co.logo)}`, alt: `${co.name} logo` })
+    : h('span', { class: 'ps-logo none', text: initials(co.name) })
+  const file = h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp', hidden: true, onchange: async (e) => {
+    const f = e.target.files[0]; if (!f) return
+    try { await put({ logo: await logoDataUrl(f, 400) }, 'Logo saved'); redraw() } catch (x) { toast(x.message, true) }
+  } })
+  const logo = setPanel('Logo', null, h('div', { class: 'pad ps-logo-row' }, logoImg,
+    h('div', { class: 'stack-sm' }, h('p', { class: 'fine', text: 'Shown at the top of their portal. JPG, PNG or WebP.' }),
+      h('div', { class: 'btn-row' }, file,
+        h('button', { class: 'btn btn-quiet btn-small', type: 'button', onclick: () => file.click() }, co.logo ? 'Change' : 'Upload'),
+        co.logo ? h('button', { class: 'link-btn danger', type: 'button', text: 'Remove', onclick: async () => { if (!confirm(`Remove ${co.name}'s logo?`)) return; try { await put({ logo: '' }, 'Logo removed'); redraw() } catch (x) { toast(x.message, true) } } }) : null))))
+
+  // Company details
+  const website = h('input', { value: cs.website, maxlength: 200, placeholder: 'company.com' })
+  const about = h('textarea', { rows: 3, maxlength: 1000, placeholder: 'A few lines candidates and the team can read about them.' }, cs.about)
+  const signature = h('textarea', { rows: 3, maxlength: 500, placeholder: '{name}\nHiring team, Their Company Ltd' }, cs.signature)
+  const saveDetails = h('button', { class: 'btn btn-primary btn-small', type: 'button', text: 'Save details', onclick: async (e) => {
+    e.target.disabled = true
+    try { await put({ website: website.value, about: about.value, signature: signature.value }, 'Company details saved') } catch (x) { toast(x.message, true) }
+    e.target.disabled = false
+  } })
+  const details = setPanel('Company details', null, h('div', { class: 'pad grid-form' },
+    fieldBox('Company name', h('input', { value: co.name, disabled: true }), 'Change it on the company page.'),
+    fieldBox('Website', website),
+    h('div', { class: 'span-2' }, fieldBox('About the company', about)),
+    h('div', { class: 'span-2' }, fieldBox('Email signature', signature, '{name} becomes the sender’s name. Used on messages their people send to candidates.')),
+    h('div', { class: 'span-2' }, saveDetails)))
+
+  // Hiring inbox
+  const inbox = h('input', { type: 'email', value: cs.inbox, maxlength: 254, placeholder: 'hr@theircompany.com' })
+  const events = { ...cs.inboxEvents }
+  const saveInbox = h('button', { class: 'btn btn-primary btn-small', type: 'button', text: 'Save hiring inbox', onclick: async (e) => {
+    if (inbox.value && !inbox.checkValidity()) { inbox.reportValidity(); return }
+    e.target.disabled = true
+    try { await put({ inbox: inbox.value.trim(), inboxEvents: events }, inbox.value.trim() ? 'Hiring inbox saved' : 'Hiring inbox removed') } catch (x) { toast(x.message, true) }
+    e.target.disabled = false
+  } })
+  const hiring = setPanel('Hiring inbox', null, h('div', { class: 'pad stack' },
+    h('p', { class: 'fine', text: 'A shared address that hears about their candidates as well as each person’s own email. Leave it empty if they don’t have one.' }),
+    fieldBox('Address', inbox),
+    ...d.events.map((k) => h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: events[k] ? true : null, onchange: (e) => { events[k] = e.target.checked } }),
+      h('span', {}, h('b', { text: PORTAL_EVENTS[k]?.[0] || k }), h('span', { class: 'fine', text: ` · ${PORTAL_EVENTS[k]?.[1] || ''}` })))),
+    h('div', {}, saveInbox)))
+
+  // Hiring reports
+  const reports = setPanel('Hiring reports by email', co.reports ? null : h('span', { class: 'tag', text: `Not in the ${co.plan} plan` }),
+    h('div', { class: 'pad stack' },
+      co.reports ? null : h('p', { class: 'fine', text: 'You can set them up, but they are only sent once the company’s plan includes hiring reports (Admin → Portals → Employer plans, or the company page).' }),
+      reportSchedule({
+        value: cs.reports, editable: true, csv: true, btn: { primary: 'btn btn-primary', quiet: 'btn btn-quiet', small: 'btn-small' }, toast: (t, bad) => toast(t, bad),
+        contents: 'Their pipeline, new applications, live vacancies and the interviews coming up. Anyone: their team, their hiring inbox, or a director.',
+        save: async (r) => { await call(`/api/clients/company/${co.id}/settings`, { method: 'PUT', body: JSON.stringify({ reports: r }) }) },
+      })))
+
+  // Pages in their portal
+  const pages = setPanel('Pages in their portal', null, h('div', { class: 'pad client-portal ps-pages' }, companyPagesSection(co.id, co)))
+
+  fill(box, head, h('p', { class: 'fine', text: `The same settings ${co.name}’s hiring managers see under Settings → Company in their portal. Changes apply straight away and are logged under your name.` }),
+    logo, details, hiring, reports, pages)
+}
+
+/** Settings → Portals → Employer people: each person at the company, their role and what they're emailed about. */
+function employerPeople(d, redraw) {
+  if (!d.people.length) return [emptyCard('No one from this company has an employer portal account yet. Invite people from the company page (Client portal → People).')]
+  return d.people.map((p) => {
+    const m = { ...p.mail, notify: { ...p.mail.notify } }
+    const to = h('input', { type: 'email', value: m.to, maxlength: 254, placeholder: p.email, 'aria-label': `Where ${p.name || p.email}'s emails go` })
+    const save = h('button', { class: 'btn btn-primary btn-small', type: 'button', text: 'Save', onclick: async (e) => {
+      if (to.value && !to.checkValidity()) { to.reportValidity(); return }
+      e.target.disabled = true
+      try { await call(`/api/clients/accounts/${p.id}/settings`, { method: 'PUT', body: JSON.stringify({ mail: { ...m, to: to.value.trim() } }) }); toast(`Saved for ${p.name || p.email}`) } catch (x) { toast(x.message, true) }
+      e.target.disabled = false
+    } })
+    const paused = p.status !== 'active'
+    return setPanel(p.name || p.email, h('span', { class: 'btn-row' },
+      h('span', { class: `tag ${paused ? '' : 'tag-ok'}`, text: paused ? 'Paused' : p.client_role === 'viewer' ? 'Viewer' : 'Hiring manager' }),
+      paused ? null : openAsBtn(p, 'btn btn-quiet btn-small')),
+    h('div', { class: 'pad stack' },
+      h('p', { class: 'fine', text: `${p.email} · ${p.last_seen_at ? `last signed in ${agoLong(p.last_seen_at)}` : 'never signed in'}` }),
+      fieldBox('Send their emails to', to, `Empty: their sign-in address, ${p.email}.`),
+      h('div', { class: 'stack-sm' }, h('b', { text: 'What to email them about' }),
+        ...Object.keys(m.notify).map((k) => h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: m.notify[k] ? true : null, onchange: (e) => { m.notify[k] = e.target.checked } }),
+          h('span', {}, h('b', { text: PORTAL_EVENTS[k]?.[0] || k }), h('span', { class: 'fine', text: ` · ${PORTAL_EVENTS[k]?.[1] || ''}` })))),
+        h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: m.copyMe ? true : null, onchange: (e) => { m.copyMe = e.target.checked } }),
+          h('span', {}, h('b', { text: 'A copy of each message they send' }), h('span', { class: 'fine', text: ' · to candidates, from the portal' })))),
+      h('div', {}, save)))
+  })
+}
+
+/** Settings → Portals → Job seekers: find someone, then their job alerts. */
+async function renderSeekerSettings(box) {
+  const results = h('div', { class: 'stack' })
+  const detail = h('div', { class: 'stack' })
+  const search = h('input', { class: 'mini-search wide', type: 'search', placeholder: 'Search job seekers by name, email or username, then press Enter', value: state.seekerQ || '' })
+  const find = async () => {
+    state.seekerQ = search.value.trim()
+    fill(results, h('p', { class: 'muted', text: 'Searching…' }))
+    let d
+    try { d = await call(`/api/clients/accounts?kind=applicant&q=${encodeURIComponent(state.seekerQ)}`) } catch (e) { fill(results, emptyCard(e.message)); return }
+    if (!d.accounts.length) { fill(results, emptyCard(state.seekerQ ? 'No job seeker matches.' : 'No job seeker accounts yet.')); return }
+    fill(results, h('div', { class: 'panel table-wrap' }, h('table', { class: 'table portal-accounts' },
+      h('thead', {}, h('tr', {}, ...['Job seeker', 'Status', 'Last signed in', ''].map((t) => h('th', { text: t })))),
+      h('tbody', {}, ...d.accounts.map((a) => h('tr', {},
+        h('td', {}, h('b', { text: a.name || a.email }), a.name ? h('span', { class: 'fine block', text: a.email }) : null),
+        h('td', {}, h('span', { class: `tag ${a.status === 'active' ? 'tag-ok' : ''}`, text: a.status === 'active' ? 'Active' : 'Paused' })),
+        h('td', { class: 'fine', text: a.last_seen_at ? agoLong(a.last_seen_at) : 'Never' }),
+        h('td', { class: 'r' }, h('button', { class: 'btn btn-quiet btn-small', type: 'button', text: 'Settings', onclick: () => seekerDetail(detail, a) }))))))),
+    d.total > d.accounts.length ? h('p', { class: 'fine', text: `Showing ${d.accounts.length} of ${d.total}. Search to narrow it down.` }) : null)
+  }
+  search.addEventListener('keydown', (e) => { if (e.key === 'Enter') find() })
+  fill(box, h('p', { class: 'fine', text: 'Job seekers choose their own photo, display and password. From here you can change their job alerts, and open their account as them for anything else. Pausing and deleting accounts is under Admin → Portals → Accounts.' }),
+    search, detail, results)
+  find()
+}
+
+async function seekerDetail(box, a) {
+  fill(box, h('p', { class: 'muted', text: 'Loading…' }))
+  let d
+  try { d = await call(`/api/clients/accounts/${a.id}/settings`) } catch (e) { fill(box, emptyCard(e.message)); return }
+  const al = { ...d.alerts, fields: [...d.alerts.fields] }
+  const words = h('input', { value: al.words, maxlength: 200, placeholder: 'e.g. remote, Nairobi, accountant' })
+  const save = h('button', { class: 'btn btn-primary btn-small', type: 'button', text: 'Save job alerts', onclick: async (e) => {
+    e.target.disabled = true
+    try { await call(`/api/clients/accounts/${a.id}/settings`, { method: 'PUT', body: JSON.stringify({ alerts: { ...al, words: words.value } }) }); toast(`Job alerts saved for ${a.name || a.email}`) } catch (x) { toast(x.message, true) }
+    e.target.disabled = false
+  } })
+  fill(box, setPanel(a.name || a.email, h('span', { class: 'btn-row' },
+    a.status === 'active' ? openAsBtn(a, 'btn btn-quiet btn-small') : null,
+    h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Close', onclick: () => fill(box) }, icon('x'))),
+  h('div', { class: 'pad stack' },
+    h('p', { class: 'fine', text: `${a.email} · application updates are always emailed; job alerts are at most once a day.` }),
+    h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: al.on ? true : null, onchange: (e) => { al.on = e.target.checked } }),
+      h('span', {}, h('b', { text: 'Job alerts' }), h('span', { class: 'fine', text: ' · new vacancies that match, by email' }))),
+    d.fields.length ? h('div', { class: 'stack-sm' }, h('b', { text: 'Fields' }), h('div', { class: 'chips-row' },
+      ...d.fields.map((f) => h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: al.fields.includes(f) ? true : null, onchange: (e) => { al.fields = e.target.checked ? [...al.fields, f] : al.fields.filter((x) => x !== f) } }), f))),
+      h('span', { class: 'fine', text: 'None chosen: every field.' })) : null,
+    fieldBox('Words to look for', words),
+    h('div', {}, save))))
+  box.scrollIntoView({ block: 'nearest' })
+}
+
+/** A logo file as a data URL no wider or taller than max pixels (read without blob links, which the page's rules block). */
+function logoDataUrl(file, max) {
+  return new Promise((done, fail) => {
+    const r = new FileReader()
+    r.onerror = () => fail(new Error('That file couldn’t be read.'))
+    r.onload = () => {
+      const img = new Image()
+      img.onload = () => {
+        const k = Math.min(1, max / Math.max(img.width, img.height))
+        const c = document.createElement('canvas')
+        c.width = Math.round(img.width * k); c.height = Math.round(img.height * k)
+        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height)
+        done(c.toDataURL(file.type === 'image/png' ? 'image/png' : 'image/webp', 0.9))
+      }
+      img.onerror = () => fail(new Error('That file isn’t a picture we can read. Use JPG, PNG or WebP.'))
+      img.src = r.result
+    }
+    r.readAsDataURL(file)
+  })
+}
+
+/**
+ * Settings → Portals → AI & messaging (admins): what employers may use in their portal — the AI
+ * assistant and how far it may go, messages to candidates, WhatsApp and SMS alerts, quiet hours,
+ * the daily summary and the previews — and the WhatsApp / SMS connection. Employers make their own
+ * choices inside these limits; their company details and personal settings stay theirs.
+ */
+async function renderEmployerFeatures(box, part = 'messaging') {
+  let d
+  try { d = await call('/api/clients/employer-features') } catch (e) { fill(box, emptyCard(e.message)); return }
+  const pol = structuredClone(d.policy)
+  const saved = JSON.stringify(d.policy)
+  const save = h('button', { class: 'btn btn-primary', type: 'button', text: 'Save changes', disabled: true })
+  const touch = () => { save.disabled = JSON.stringify(pol) === saved }
+  save.addEventListener('click', async () => {
+    save.disabled = true
+    try { await call('/api/clients/employer-features', { method: 'PUT', body: JSON.stringify({ policy: pol }) }); toast('Saved. Employers see it the next time their portal loads.'); renderEmployerFeatures(box, part) }
+    catch (x) { toast(x.message, true); save.disabled = false }
+  })
+  const check = (obj, k, title, text, after) => h('label', { class: 'check' },
+    h('input', { type: 'checkbox', checked: obj[k] ? true : null, onchange: (e) => { obj[k] = e.target.checked; touch(); after?.() } }),
+    h('span', {}, h('b', { text: title }), text ? h('span', { class: 'fine', text: ` · ${text}` }) : null))
+  const pickSel = (obj, k, opts, label) => h('select', { 'aria-label': label, onchange: (e) => { obj[k] = /^\d+$/.test(e.target.value) ? Number(e.target.value) : e.target.value; touch() } },
+    ...opts.map(([v, t]) => h('option', { value: v, text: t, selected: String(obj[k]) === String(v) ? true : null })))
+  const hours = [...Array(24)].map((_, i) => { const t = `${String(i).padStart(2, '0')}:00`; return [t, t] })
+  const MODES = [['off', 'Off'], ['suggest', 'Suggest only'], ['approve', 'Act with their OK'], ['auto', 'Act on its own']]
+  const TASKS = [['screen', 'Screen new applicants'], ['reply', 'Draft replies to candidates'], ['schedule', 'Arrange interviews'], ['chase', 'Follow up'], ['brief', 'Weekly hiring brief']]
+  const EVENTS = [['shared', 'A candidate shared with them'], ['booking', 'An interview booked'], ['reply', 'A candidate’s reply'], ['offer', 'An offer accepted or declined']]
+
+  // ---- AI ----
+  const aiBody = h('div', { class: 'stack' })
+  const drawAi = () => fill(aiBody,
+    check(pol.ai, 'readAdverts', 'Read job adverts', 'When posting a vacancy, AI fills the form from a pasted advert, Word file or PDF. Works today.'),
+    h('div', { class: 'stack-sm' }, h('b', { text: 'The assistant: how far each task may go' }),
+      h('p', { class: 'fine', text: 'Employers choose for themselves, up to this. “Off” hides the task from them. (The assistant is a preview in their portal for now; these limits apply when it goes live.)' }),
+      h('div', { class: 'ps-grid' }, ...TASKS.map(([k, t]) => fieldBox(t, pickSel(pol.ai.tasks, k, MODES, t))))),
+    check(pol.ai, 'approveEmails', 'Always ask before emailing candidates', 'Employers can’t switch this off.'),
+    h('div', { class: 'ps-grid' },
+      fieldBox('Most AI actions a day, per company', pickSel(pol.ai, 'dailyLimit', d.limits.map((n) => [n, String(n)]), 'Daily limit')),
+      fieldBox('Tone of messages', pickSel(pol.ai, 'tone', [['warm', 'Warm'], ['formal', 'Formal'], ['brief', 'Brief']], 'Tone'))),
+    check(pol.ai, 'ownTone', 'Employers can choose their own tone', ''),
+    h('p', { class: 'fine' }, d.aiKey ? 'Uses the Claude connection under ' : 'No Claude key yet: AI uses the built-in reader. Connect one under ', h('a', { href: '#/settings/ai/ai', text: 'Team assistant' }), '.'))
+  drawAi()
+  const ai = panel2('AI for employers', check(pol.ai, 'on', 'On', '', () => { aiBody.hidden = !pol.ai.on }), aiBody)
+  aiBody.hidden = !pol.ai.on
+
+  // ---- Messages and alerts ----
+  const phoneBody = h('div', { class: 'stack' },
+    h('div', { class: 'chips-row' }, check(pol.phone, 'whatsapp', 'WhatsApp', ''), check(pol.phone, 'sms', 'SMS', '')),
+    h('div', { class: 'stack-sm' }, h('b', { text: 'What they can be alerted about' }), ...EVENTS.map(([k, t]) => check(pol.phone.events, k, t, ''))),
+    h('p', { class: 'fine', text: 'Short alerts only, never candidates’ personal details. Each employer adds their own number and picks from what you allow.' }))
+  phoneBody.hidden = !pol.phone.on
+  const quietBody = h('div', { class: 'ps-grid' },
+    fieldBox('From', pickSel(pol.quiet, 'from', hours, 'From')), fieldBox('Until', pickSel(pol.quiet, 'to', hours, 'Until')),
+    check(pol.quiet, 'weekends', 'Weekends too', ''))
+  const messages = panel2('Messages and alerts', null, h('div', { class: 'stack' },
+    check(pol.messages, 'on', 'Employers can message candidates', 'From a candidate’s page; sent from your address with their name. Their plan must include messaging too.'),
+    check(pol.phone, 'on', 'WhatsApp and SMS alerts to employers', '', () => { phoneBody.hidden = !pol.phone.on }), phoneBody,
+    check(pol.summary, 'on', 'Daily summary email', 'One email with everything new, instead of one per thing.'),
+    h('div', { class: 'ps-grid' },
+      fieldBox('Summary: default for new employers', pickSel(pol.summary, 'freq', [['instant', 'Each alert as it happens'], ['daily', 'Once a day'], ['weekly', 'Once a week']], 'Default')),
+      fieldBox('Sent at (Nairobi time)', pickSel(pol.summary, 'at', hours.slice(5, 20), 'Time'))),
+    check(pol.quiet, 'on', 'Quiet hours by default', 'No alerts at night; they wait until the morning.'), quietBody,
+    check(pol.quiet, 'ownHours', 'Employers can set their own quiet hours', '')))
+
+  // ---- Previews ----
+  const previews = panel2('Sections still being built', null, h('div', { class: 'stack' },
+    h('p', { class: 'fine', text: 'Employers can look around these previews in their Settings. Switch one off to hide it from every employer.' }),
+    check(pol.previews, 'careers', 'Careers page for their website', ''), check(pol.previews, 'scorecards', 'Scorecards', ''),
+    check(pol.previews, 'offers', 'Offer letters', ''), check(pol.previews, 'integrations', 'Integrations (Gmail, Outlook, HR systems, API)', '')))
+
+  // One rule set, shown in three places: AI assistant → For employers, Portals → Messaging & alerts,
+  // and Email & phone → WhatsApp & SMS (the connection, which has its own saves).
+  if (part === 'phone') { fill(box, phoneConnectionPanel(d.phone)); return }
+  fill(box,
+    h('div', { class: 'row-between' }, h('p', { class: 'fine', text: part === 'ai'
+      ? 'What employers can do with AI in their portal, and how far. Each employer chooses within these limits.'
+      : 'What every employer can use in their portal. Each company’s plan still decides its tools; each employer keeps their own details and choices within these limits. The WhatsApp and SMS connection is under Email & phone.' }), save),
+    ...(part === 'ai' ? [ai] : [messages, previews]))
+}
+
+/** A settings panel with a heading, an optional control on the right, and a padded body. */
+const panel2 = (title, right, body) => h('section', { class: 'panel' }, h('div', { class: 'panel-h' }, h('h3', { text: title }), right), h('div', { class: 'pad' }, body))
+
+/** WhatsApp and SMS: connect a sending service, and send a test. Keys are never shown again. */
+function phoneConnectionPanel(st) {
+  const box = h('div', { class: 'stack' })
+  const draw = (st) => {
+    const status = (c, name) => c.ready ? h('p', { class: 'status-line ok', text: `${name} connected by ${c.by} ${agoLong(c.at)}.` }) : h('p', { class: 'status-line', text: `${name} isn’t connected.` })
+    const remove = (ch, name) => h('button', { class: 'link-btn danger', type: 'button', text: 'Disconnect', onclick: async () => {
+      if (!confirm(`Disconnect ${name}? No ${name} alerts can be sent until it's connected again.`)) return
+      try { draw(await call(`/api/clients/phone/${ch}`, { method: 'DELETE' })); toast(`${name} disconnected`) } catch (x) { toast(x.message, true) }
+    } })
+    // WhatsApp
+    const waId = h('input', { value: st.whatsapp.phoneId || '', placeholder: 'e.g. 109876543210987', inputmode: 'numeric' })
+    const waTok = h('input', { type: 'password', autocomplete: 'off', placeholder: st.whatsapp.ready ? 'Saved. Leave empty to keep it.' : 'EAAG…' })
+    // SMS
+    let provider = st.sms.provider || 'africastalking'
+    const smsUser = h('input', { value: st.sms.user || '', placeholder: 'sandbox' })
+    const smsKey = h('input', { type: 'password', autocomplete: 'off', placeholder: st.sms.ready ? 'Saved. Leave empty to keep it.' : '' })
+    const smsFrom = h('input', { value: st.sms.from || '', placeholder: 'Optional sender ID, e.g. AVENYRA' })
+    const userLbl = h('span', {}), keyLbl = h('span', {}), fromLbl = h('span', {})
+    const label = () => {
+      userLbl.textContent = provider === 'twilio' ? 'Account SID' : 'Username'
+      keyLbl.textContent = provider === 'twilio' ? 'Auth token' : 'API key'
+      fromLbl.textContent = provider === 'twilio' ? 'From number' : 'Sender ID (optional)'
+      smsFrom.placeholder = provider === 'twilio' ? '+1 555 …' : 'e.g. AVENYRA'
+      smsUser.placeholder = provider === 'twilio' ? 'AC…' : 'sandbox'
+    }
+    label()
+    const testTo = h('input', { type: 'tel', placeholder: '+254 7…', 'aria-label': 'Send a test to' })
+    const result = h('p', { class: 'fine', 'aria-live': 'polite' })
+    const test = (channel) => async (e) => {
+      e.currentTarget.disabled = true; result.textContent = 'Sending…'
+      try { result.textContent = (await call('/api/clients/phone/test', { method: 'POST', body: JSON.stringify({ channel, to: testTo.value }) })).message } catch (x) { result.textContent = x.message }
+      e.currentTarget.disabled = false
+    }
+    const lf = (lbl, el) => h('label', { class: 'field' }, lbl, el)
+    fill(box,
+      h('h4', { text: 'WhatsApp (WhatsApp Business Cloud API)' }), status(st.whatsapp, 'WhatsApp'),
+      h('div', { class: 'ps-grid' }, fieldBox('Phone number ID', waId, 'In Meta for Developers → WhatsApp → API setup.'), fieldBox('Access token', waTok, 'A permanent token from a system user is best.')),
+      h('div', { class: 'btn-row' },
+        h('button', { class: 'btn btn-primary btn-small', type: 'button', text: 'Save WhatsApp', onclick: async () => {
+          try { draw(await call('/api/clients/phone/whatsapp', { method: 'PUT', body: JSON.stringify({ phoneId: waId.value.trim(), secret: waTok.value.trim() }) })); toast('WhatsApp saved. Send a test to check it.') } catch (x) { toast(x.message, true) }
+        } }), st.whatsapp.ready ? remove('whatsapp', 'WhatsApp') : null),
+      h('h4', { text: 'SMS' }), status(st.sms, 'SMS'),
+      h('div', { class: 'seg-ctl mini', role: 'group', 'aria-label': 'SMS service' }, ...[['africastalking', 'Africa’s Talking'], ['twilio', 'Twilio']].map(([k, t]) =>
+        h('button', { type: 'button', 'aria-pressed': String(provider === k), onclick: (e) => { provider = k; e.currentTarget.parentElement.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b === e.currentTarget))); label() } }, t))),
+      h('div', { class: 'ps-grid' }, lf(userLbl, smsUser), lf(keyLbl, smsKey), lf(fromLbl, smsFrom)),
+      h('div', { class: 'btn-row' },
+        h('button', { class: 'btn btn-primary btn-small', type: 'button', text: 'Save SMS', onclick: async () => {
+          try { draw(await call('/api/clients/phone/sms', { method: 'PUT', body: JSON.stringify({ provider, user: smsUser.value.trim(), secret: smsKey.value.trim(), from: smsFrom.value.trim() }) })); toast('SMS saved. Send a test to check it.') } catch (x) { toast(x.message, true) }
+        } }), st.sms.ready ? remove('sms', 'SMS') : null),
+      st.whatsapp.ready || st.sms.ready ? h('div', { class: 'stack-sm' }, h('h4', { text: 'Send a test' }),
+        h('div', { class: 'btn-row' }, testTo,
+          st.whatsapp.ready ? h('button', { class: 'btn btn-quiet btn-small', type: 'button', text: 'Test WhatsApp', onclick: test('whatsapp') }) : null,
+          st.sms.ready ? h('button', { class: 'btn btn-quiet btn-small', type: 'button', text: 'Test SMS', onclick: test('sms') }) : null), result) : null,
+      h('p', { class: 'fine', text: 'Keys are stored encrypted and never shown again. Messages are billed by the provider to your account.' }))
+  }
+  draw(st)
+  return panel2('WhatsApp and SMS connection', null, box)
+}
+
+/** Admin → Portals → Portal pages: which pages employers and job seekers see, and what they're called. */
+async function renderPortalPages(target = null) {
+  const box = target || document.getElementById('content')
+  if (state.user?.role !== 'admin') { fill(box, emptyCard('Only admins can change the portal pages.')); return }
+  let d
+  try { d = await call('/api/clients/portal-pages') } catch (e) { if (e.message !== 'signed out') fill(box, emptyCard(e.message)); return }
+  if (!target && state.page !== 'portal-pages') return
+  const draft = structuredClone(d.portalPages)
+  const save = h('button', { class: 'btn btn-primary', type: 'button', text: 'Save changes', disabled: true })
+  const dirty = () => JSON.stringify(draft) !== JSON.stringify(d.portalPages)
+  const touch = () => { save.disabled = !dirty() }
+  if (!target) state.leaveGuard = () => !dirty() || confirm('Leave without saving your changes to the portal pages?')
+  save.addEventListener('click', async () => {
+    save.disabled = true
+    try { await call('/api/clients/portal-pages', { method: 'PUT', body: JSON.stringify({ portalPages: draft }) }); toast('Portal pages saved. People see them the next time a page loads.'); state.leaveGuard = null; renderPortalPages(target) }
+    catch (x) { toast(x.message, true); save.disabled = false }
+  })
+  const side = (k, title, text) => h('section', { class: 'panel' },
+    h('div', { class: 'panel-h' }, h('h3', { text: title })),
+    h('div', { class: 'pad stack' }, h('p', { class: 'fine', text }), portalPageEditor(d.catalogue[k], draft[k], touch)))
+  fill(box, h('div', { class: target ? 'stack' : 'page' },
+    target ? h('div', { class: 'row-between' }, h('p', { class: 'fine', text: 'Which pages employers and job seekers see in their menu, and what they’re called. Pages switched off lead back to the overview.' }), save)
+      : pageHead('Portal pages', 'Choose which pages employers and job seekers see in their menu, and rename them. Pages switched off lead back to the overview.',
+        h('a', { class: 'btn btn-quiet', href: '#/portal-accounts' }, icon('users'), 'Portal accounts'), save),
+    h('div', { class: 'pp-grid' },
+      side('client', 'Employer portal', 'For every employer, unless their company has its own choice (Employer settings → Pages in their portal). What a company can use also depends on its plan.'),
+      side('applicant', 'Job seeker accounts', 'For everyone with a job seeker account.')),
+    h('section', { class: 'panel' },
+      h('div', { class: 'panel-h' }, h('h3', { text: 'Companies with their own pages' })),
+      d.companies.length ? h('ul', { class: 'pp-cos' }, ...d.companies.map((c) => h('li', {},
+        h('a', { href: '#/settings/portals/employer', onclick: () => { state.portalCo = c.id }, text: c.name }),
+        h('span', { class: 'fine', text: [c.hidden.length ? `${c.hidden.length} page${c.hidden.length === 1 ? '' : 's'} off` : 'All pages on', Object.keys(c.labels).length ? `${Object.keys(c.labels).length} renamed` : ''].filter(Boolean).join(' · ') }))))
+        : h('p', { class: 'pad fine', text: 'None. Every employer sees the pages above. To give one company its own, choose it under Employer settings → Pages in their portal.' })),
   ))
 }
 
@@ -4996,7 +5904,7 @@ async function askAssistant(task, d, extra = {}) {
   } catch (e) { toast(e.message, true); return null }
 }
 const sourceNote = (res) => h('p', { class: 'fine assist-src' },
-  res.source === 'ai' ? 'Written by AI (Claude). Check every suggestion before using it.' : 'From the built-in role library. Add an AI key in Settings → Recruitment for suggestions written for each vacancy.',
+  res.source === 'ai' ? 'Written by AI (Claude). Check every suggestion before using it.' : 'From the built-in role library. Add an AI key in Settings → Hiring process for suggestions written for each vacancy.',
   res.notice ? h('span', { class: 'assist-warn', text: ` ${res.notice}` }) : null)
 
 const JOB_STEPS = [['info', 'Job information'], ['desc', 'Job description'], ['questions', 'Application questions'], ['review', 'Review & preview'], ['publish', 'Publish']]
@@ -5300,7 +6208,7 @@ async function renderJobEditor(id) {
           fieldBox('Certifications', area('certifications', 3, { maxlength: 2000, placeholder: 'e.g. CPA (K)' })))),
       screeningCriteriaEditor(),
       h('section', { class: 'panel pad stack' },
-        h('div', {}, h('h3', { text: 'Interview scorecard' }), h('p', { class: 'fine', text: 'What interviewers score each candidate on (1 to 5), one per line. Not shown to applicants. Empty: the company defaults from Settings → Recruitment.' })),
+        h('div', {}, h('h3', { text: 'Interview scorecard' }), h('p', { class: 'fine', text: 'What interviewers score each candidate on (1 to 5), one per line. Not shown to applicants. Empty: the company defaults from Settings → Hiring process.' })),
         crit))
   }
 
@@ -5314,7 +6222,7 @@ async function renderJobEditor(id) {
     return h('section', { class: 'panel pad stack' },
       h('div', {}, h('h3', { text: 'Screening criteria' }), h('p', { class: 'fine', text: 'How applications are checked before shortlisting. Must-haves are marked “meets” or “does not meet”; the rest are rated 1 to 5. Not shown to applicants.' })),
       host,
-      !draft.screening ? h('p', { class: 'fine', text: 'Using the company defaults from Settings → Recruitment. Change any line to set this vacancy’s own.' }) : null)
+      !draft.screening ? h('p', { class: 'fine', text: 'Using the company defaults from Settings → Hiring process. Change any line to set this vacancy’s own.' }) : null)
   }
 
   // ---- 3. Application questions ----
@@ -5380,7 +6288,7 @@ async function renderJobEditor(id) {
         h('h3', { text: 'Standard company form' }),
         h('div', { class: 'ff-readonly' }, formFieldsEditor({ ...(r.formFields || {}) }, () => {})),
         std.length ? h('div', {}, h('b', { text: `Plus ${std.length} standard ${std.length === 1 ? 'question' : 'questions'}:` }), h('ul', { class: 'fine' }, ...std.map((q) => h('li', { text: `${q.label} (${qTypeName(q.type)})` })))) : null,
-        h('p', { class: 'fine', text: 'Change the standard form in Settings → Recruitment. Published vacancies keep the form they were published with.' })) : null,
+        h('p', { class: 'fine', text: 'Change the standard form in Settings → Hiring process. Published vacancies keep the form they were published with.' })) : null,
       !usingStandard() && genOpen && editable ? h('section', { class: 'panel pad stack assist-panel' },
         h('div', {}, h('h3', { text: assist.ai ? '✨ Generate questions with AI' : '✨ Suggest questions' }),
           h('p', { class: 'fine', text: 'Reads the job title and description, then suggests job-related questions with the best answer type. Nothing is added or published by itself.' })),
@@ -5393,7 +6301,7 @@ async function renderJobEditor(id) {
       !usingStandard() ? h('section', { class: 'panel pad stack' },
         h('div', {}, h('h3', { text: 'Core questions' }), h('p', { class: 'fine', text: 'Asked on every application for this vacancy.' })),
         formFieldsEditor(draft.form_fields, touch),
-        std.length ? switchRow(`Keep the ${std.length} standard ${std.length === 1 ? 'question' : 'questions'} (recommended)`, `From Settings → Recruitment: ${std.map((q) => q.label).join('; ')}. Asked before the questions below.`, draft.form_std, (v) => { draft.form_std = v; touch() }) : null) : null,
+        std.length ? switchRow(`Keep the ${std.length} standard ${std.length === 1 ? 'question' : 'questions'} (recommended)`, `From Settings → Hiring process: ${std.map((q) => q.label).join('; ')}. Asked before the questions below.`, draft.form_std, (v) => { draft.form_std = v; touch() }) : null) : null,
       !usingStandard() ? h('section', { class: 'panel pad stack' },
         h('div', { class: 'row-between' }, h('div', {}, h('h3', { text: 'Questions for this vacancy' }), h('p', { class: 'fine', text: 'Use follow-ups to ask only the people they apply to, for example “How many people have you supervised?” only after “Yes”.' })),
           editable ? h('div', { class: 'btn-row' },
@@ -5613,8 +6521,8 @@ function pipelineBoard(res, redraw) {
   h('div', { class: 'p-foot' }, stars(a.rating), a.score != null ? h('span', { class: `score s${Math.round(a.score)}`, title: `Scorecard average from ${a.evaluations} ${a.evaluations === 1 ? 'person' : 'people'}`, text: a.score.toFixed(1) }) : null, a.owner ? h('span', { class: 'avatar xxs', title: `Owner: ${a.owner}`, text: initials(a.owner) }) : null),
   a.screening ? h('span', { class: 'tag tag-due', title: a.screening, text: 'Check answers' }) : null,
   a.screen_decision || a.offer ? h('div', { class: 'chips-row' }, decisionTag(a.screen_decision), offerTag(a.offer)) : null,
-  editable ? h('select', { class: 'p-move', 'aria-label': `Move ${a.name}`, onchange: (e) => { if (e.target.value) move(a.ref, e.target.value) } },
-    h('option', { value: '', text: 'Move to…' }), ...stagesAll.filter((s) => s.key !== a.stage).map((s) => h('option', { value: s.key, text: s.label }))) : null)
+  editable ? stageMover({ name: a.name, current: a.stage, onMove: (k) => move(a.ref, k),
+    stages: stagesAll.map((s) => ({ key: s.key, label: s.label, tone: s.status === 'won' ? 'good' : s.status === 'lost' ? 'bad' : s.status === 'closed' ? 'muted' : '' })) }) : null)
   const column = (s) => {
     const list = apps.filter((a) => a.stage === s.key)
     return h('section', { class: `p-col st-${s.status}`, ondragover: (e) => { if (editable) { e.preventDefault(); e.currentTarget.classList.add('over') } }, ondragleave: (e) => e.currentTarget.classList.remove('over'),
@@ -5633,7 +6541,7 @@ function pipelineBoard(res, redraw) {
       h('ul', { class: 'task-list' }, ...res.tasks.map((t) => taskRow(t, redraw, { compact: true })))) : null)
 }
 
-// ---------- Settings → Recruitment ----------
+// ---------- Settings → Hiring process ----------
 function recruitmentPanels(draft, touch, panel, note) {
   const r = draft.recruitment = JSON.parse(JSON.stringify(draft.recruitment || {}))
   const stagesBox = h('div', { class: 'stage-list' })
@@ -5683,34 +6591,22 @@ function recruitmentPanels(draft, touch, panel, note) {
     offers: panel('Offers and onboarding', note, h('div', { class: 'pad stack' },
       switchRow('Selections need approval', 'Before an offer is prepared, someone who can approve hiring decisions approves the selected candidate. They are notified.', r.offerApproval !== false, (v) => { r.offerApproval = v; touch() }),
       h('div', { class: 'grid-form' }, fieldBox('Usual currency', h('input', { value: r.currency || 'KES', maxlength: 6, oninput: (e) => { r.currency = e.target.value.toUpperCase(); touch() } }))),
-      fieldBox('Offer letter', h('textarea', { rows: 14, class: 'letter', oninput: (e) => { r.offerLetter = e.target.value; touch() } }, r.offerLetter || ''),
-        'Fill-ins: {date}, {name}, {first_name}, {position}, {department}, {salary}, {start_date}, {expiry_date}, {company}, {my_name}. Each letter can be edited before sending.'),
+      templateStudio({ label: 'Offer letter', sample: () => tplSample(draft), items: () => [{ key: 'letter', label: 'Offer letter', letter: true,
+        fields: ['{date}', '{name}', '{first_name}', '{position}', '{department}', '{salary}', '{start_date}', '{expiry_date}', '{company}', '{my_name}'],
+        body: [() => r.offerLetter || '', (v) => { r.offerLetter = v; touch() }], hint: 'Each letter can be changed before it is sent.' }] }),
       list('Onboarding checklist', 'onboarding', 'One step per line. Each accepted offer gets this list to tick off.'))),
-    stagemails: panel('Emails when the stage changes', note, h('div', { class: 'pad stack' },
-      h('p', { class: 'fine', text: 'When someone moves an application to one of these stages, the portal offers this email. They see it first and can change it or move without emailing. Fill-ins: {first_name}, {job}, {company}, {my_name}, {ref} and {status_link} (the applicant’s private page).' }),
-      ...(r.stages || []).map((st) => {
-        r.stageEmails = r.stageEmails || {}
-        const cur = r.stageEmails[st.key] || { on: false, text: '' }
-        const area = h('textarea', { rows: 6, placeholder: `Dear {first_name},\n\n…`, oninput: (e) => { r.stageEmails[st.key] = { ...(r.stageEmails[st.key] || { on: false }), text: e.target.value }; touch() } }, cur.text || '')
-        return h('div', { class: 'stage-mail' }, switchRow(`Offer an email when moved to “${st.label}”`, '', !!cur.on, (on) => { r.stageEmails[st.key] = { ...(r.stageEmails[st.key] || { text: '' }), on }; touch() }), area)
-      }),
-      fieldBox('Invitation to choose an interview time', h('textarea', { rows: 7, oninput: (e) => { r.slotEmail = e.target.value; touch() } }, r.slotEmail || ''), 'Sent when you offer interview times (Interviews → Offer interview times). {status_link} is where they choose; {round} is the interview round.'))),
     candidates: panel('Candidates and privacy', note, h('div', { class: 'pad stack' },
       switchRow('Applicant link', 'Each applicant gets a private page to follow their application, send documents, choose interview times, answer the offer, withdraw, and keep or delete their details. The link is in the confirmation email and in stage emails.', r.applicantLink !== false, (on) => { r.applicantLink = on; touch() }),
       switchRow('Blind screening', 'On the Screening page, names, contact details and personal answers (age, gender, nationality and similar) are hidden until an application is screened. The CV may still show them.', !!r.blindScreening, (on) => { r.blindScreening = on; touch() }),
       fieldBox('Reading CVs', h('select', { onchange: (e) => { r.cvReading = e.target.value; touch() } }, ...options([['auto', 'Read each new CV into the candidate’s profile'], ['manual', 'Only when someone clicks “Read CV”']], r.cvReading || 'auto')),
         'Fills empty profile fields (summary, education, experience, skills, certifications) and makes the CV searchable. Word CVs are read by the portal; PDF CVs need the AI assistant. Nothing personal like age or gender is recorded.'),
-      h('h3', { class: 'sub-h', text: 'Keeping candidate data' }),
+      h('p', { class: 'fine', text: 'Exporting or deleting one person’s data on request: open the candidate and use “Their data”. It needs the “Candidate data requests” permission.' }))),
+    // Candidate data periods: shown with the other retention periods (Privacy & data → Keeping data).
+    keep: panel('Keeping candidate data', note, h('div', { class: 'pad stack' },
       fieldBox('Candidates who didn’t join the talent pool', h('select', { onchange: (e) => { r.candidateMonths = Number(e.target.value); touch() } }, ...options([[0, 'Keep until deleted by hand'], [6, 'Delete 6 months after their last application ends'], [12, 'After 12 months'], [24, 'After 24 months'], [36, 'After 36 months']], r.candidateMonths ?? 12))),
       fieldBox('Candidates who agreed to stay in the talent pool', h('select', { onchange: (e) => { r.poolMonths = Number(e.target.value); touch() } }, ...options([[0, 'Keep until deleted by hand'], [12, '12 months, then ask them'], [24, '24 months, then ask them'], [36, '36 months, then ask them']], r.poolMonths ?? 24)),
         'A month before, they get an email with a “Keep my details” button. People with an open application, and people who were hired, are never deleted automatically.'),
-      h('p', { class: 'fine', text: 'Exporting or deleting one person’s data on request: open the candidate and use “Their data”. It needs the “Candidate data requests” permission.' }))),
-    emails: panel('Candidate emails', note, h('div', { class: 'pad stack' },
-      h('p', { class: 'fine', text: 'The starting text of emails to candidates. Each can be changed before it is sent. Fill-ins: {first_name}, {job}, {company}, {my_name}; invitations also {round}, {date}, {time}, {place}; offers {position}, {expiry_date}.' }),
-      ...[['invite', 'Interview invitation'], ['shortlist', 'Shortlisted'], ['regret', 'Not successful'], ['offer', 'Offer (the letter is added below it)']].map(([k, label]) => {
-        r.emails = { ...(r.emails || {}) }
-        return fieldBox(label, h('textarea', { rows: 7, oninput: (e) => { r.emails[k] = e.target.value; touch() } }, r.emails[k] || ''))
-      }))),
+    )),
     appform: panel('Standard application form', note, h('div', { class: 'pad stack' },
       h('p', { class: 'fine', text: 'The company form. The core questions are asked on general CVs and every vacancy; the standard questions on vacancies only (vacancies with their own questions can keep them).' }),
       h('h3', { class: 'sub-h', text: 'Core questions' }),
@@ -5729,44 +6625,115 @@ function recruitmentPanels(draft, touch, panel, note) {
   }
 }
 
-// ---------- Settings landing page ----------
-const SETTINGS_CARDS = {
-  everyday: [
-    ['general', 'gear', 'General', 'Portal name, compact or roomy lists, page size.'],
-    ['messages', 'reply', 'Messages and templates', 'Who gets alerts, confirmation emails and reply templates.'],
-    ['workflow', 'inbox', 'Workflow and forms', 'Automatic assignment, and which website forms are open.'],
-    ['recruitment', 'briefcase', 'Recruitment', 'Stages, the application form, assessment criteria, approval and the AI assistant.'],
-  ],
-  advanced: [
-    ['email', 'mail', 'Email connection', 'How emails are sent and replies received. Test the connection.'],
-    ['people', 'lock', 'Users and security', 'Sign-in rules, passwords, sessions and defaults for new people.'],
-    ['integrations', 'link', 'API and webhooks', 'Connect other systems with keys and webhooks.'],
-    ['data', 'check', 'Data and privacy', 'How long to keep data, exports and system checks.'],
-  ],
+/**
+ * Settings → Emails & templates: every email text in one editor. The list folds by kind
+ * (confirmations, reply templates, candidate emails, stage emails); you can add as many reply
+ * templates as you need, and more than one version of each stage email.
+ */
+function allEmailsStudio(draft, touch, meta, defs, panel) {
+  const r = draft.recruitment = draft.recruitment || {}
+  r.emails = { ...(r.emails || {}) }
+  r.stageEmails = r.stageEmails || {}
+  const se = (k) => (r.stageEmails[k] = r.stageEmails[k] || { on: false, text: '', more: [] })
+  const cand = ['{first_name}', '{name}', '{job}', '{company}', '{my_name}']
+  const reply = meta.placeholders
+  const versionsOf = (get, label, fields, extra = {}) => (get().more || []).map((v, i, l) => ({
+    key: `${extra.base}:v${i}`, section: extra.section, sub: true, label: v.name || `Version ${i + 2}`, fields,
+    name: (t) => { v.name = t; touch() }, body: [() => v.text, (t) => { v.text = t; touch() }],
+    hint: 'Another version of this email. When you move an application, you choose which one to send.',
+    remove: () => { l.splice(i, 1); touch() },
+  }))
+  const items = () => [
+    // Sent automatically when the website forms are used
+    ...[['confirmContact', 'Contact form'], ['confirmCv', 'CV or application']].map(([k, label]) => ({
+      key: k, section: 'Confirmations', label, sign: true, fields: reply,
+      extra: k === 'confirmCv' ? 'What you sent us:\nReference: {ref}\nName: {name}\n…' : 'What you sent us:\nReference: AVG-1042\nName: {name}\n…',
+      hint: k === 'confirmCv' ? 'Sent straight away when someone sends a CV or applies for a vacancy.' : 'Sent straight away when someone sends the contact form.',
+      subject: [() => draft[k].subject, (v) => { draft[k].subject = v; touch() }], body: [() => draft[k].body, (v) => { draft[k].body = v; touch() }],
+      restore: () => { draft[k] = JSON.parse(JSON.stringify(defs[k])); touch() } })),
+    { key: 'signature', section: 'Confirmations', label: 'Company signature', fields: ['{company}'], body: [() => draft.signature, (v) => { draft.signature = v; touch() }],
+      hint: 'Added under confirmations and the emails the portal sends candidates. Emails someone writes in the mailbox use their own signature (My account → Email signature).' },
+    // Picked from “Insert a template” when replying
+    ...['enquiry', 'cv'].flatMap((f) => draft.templates[f].map((t, i, l) => ({
+      key: `${f}:${i}`, section: 'Reply templates', group: f === 'cv' ? 'For CVs and applications' : 'For contact form enquiries', label: t.name, sign: true, fields: reply,
+      name: (v) => { t.name = v; touch() }, body: [() => t.body, (v) => { t.body = v; touch() }],
+      hint: 'Offered under “Insert a template” when someone replies. The fill-ins are completed for them.',
+      remove: () => { l.splice(i, 1); touch() },
+      move: (d) => { const j = i + d; if (j < 0 || j >= l.length) return null; l.splice(j, 0, l.splice(i, 1)[0]); touch(); return `${f}:${j}` } }))),
+    // Starting texts for emails to candidates
+    ...[['invite', 'Interview invitation', ['{round}', '{date}', '{time}', '{place}']], ['shortlist', 'Shortlisted', []], ['regret', 'Not successful', []], ['offer', 'Offer', ['{position}', '{expiry_date}'], 'The offer letter (Hiring process → Offers & onboarding) is added below it.']]
+      .map(([k, label, more, hint]) => ({ key: `e:${k}`, section: 'Candidate emails', label, sign: true, fields: [...cand, ...more],
+        body: [() => r.emails[k] || '', (v) => { r.emails[k] = v; touch() }], hint: hint || 'The starting text. It can be changed before it is sent.' })),
+    // Offered when an application is moved to a stage
+    ...(r.stages || []).flatMap((st) => [{
+      key: `s:${st.key}`, section: 'Stage emails', label: st.label, sign: true, fields: [...cand, '{ref}', '{status_link}'],
+      on: [() => !!se(st.key).on, (v) => { se(st.key).on = v; touch() }], body: [() => se(st.key).text, (v) => { se(st.key).text = v; touch() }],
+      hint: `Offered when an application is moved to “${st.label}”. They see it first and can change it, or move without emailing.`,
+      addVersion: () => { const e = se(st.key); e.more = e.more || []; if (e.more.length >= 10) { toast('Up to 10 versions of each email.', true); return null }
+        e.more.push({ name: `Version ${e.more.length + 2}`, text: e.text || 'Dear {first_name},\n\n\n\nKind regards,\n{my_name}' }); touch(); return `s:${st.key}:v${e.more.length - 1}` },
+    }, ...versionsOf(() => se(st.key), st.label, [...cand, '{ref}', '{status_link}'], { base: `s:${st.key}`, section: 'Stage emails' })]),
+    { key: 's:_slots', section: 'Stage emails', label: 'Choose an interview time', sign: true, fields: [...cand, '{round}', '{status_link}'],
+      body: [() => r.slotEmail || '', (v) => { r.slotEmail = v; touch() }], hint: 'Sent when you offer interview times (Interviews → Offer interview times). The link is where they choose.' },
+  ]
+  const studio = templateStudio({ label: 'Emails and templates', items, sample: () => tplSample(draft), from: () => `${draft.senderName} <${draft.senderEmail}>`, signature: () => draft.signature,
+    adds: ['enquiry', 'cv'].map((f) => ({ section: 'Reply templates', label: f === 'cv' ? '+ New template for CVs' : '+ New template for enquiries', onAdd: () => {
+      const l = draft.templates[f]
+      if (l.length >= 50) { toast('Up to 50 templates for each form.', true); return null }
+      l.push({ name: 'New template', body: 'Dear {first_name},\n\n\n\nKind regards,\n{my_name}' }); touch(); return `${f}:${l.length - 1}`
+    } })) })
+  return h('div', { class: 'stack' }, studio,
+    h('details', { class: 'ts-more' }, h('summary', { text: 'Quick replies: short lines added with one click in the reply box' }), quickRepliesPanel(draft, touch, panel, null)))
 }
+
+/** Users & security → Who changes settings: for each group, admins only, settings managers or the whole team. Only admins change it. */
+function settingsAccessPanel(draft, touch, panel, note) {
+  draft.settingsAccess = { ...(draft.settingsAccess || {}) }
+  const admin = state.user?.role === 'admin'
+  const box = h('div', { class: 'acc-rows' })
+  const draw = () => fill(box, ...SETTINGS_GROUPS.map(([g, label, ic, , , , blurb]) => {
+    const fixed = !SHAREABLE.includes(g)
+    const cur = draft.settingsAccess[g] || 'managers'
+    return h('div', { class: 'acc-row' },
+      h('span', { class: 'set-ic' }, icon(ic)),
+      h('span', { class: 'acc-text' }, h('b', { text: label }), h('span', { class: 'fine', text: blurb })),
+      fixed ? h('span', { class: 'acc-fixed fine', text: g === 'portals' ? 'Admins only (always)' : 'People with API access' })
+        : h('div', { class: 'seg-ctl mini', role: 'group', 'aria-label': `Who can change ${label}` }, ...SET_ACCESS_LEVELS.map(([k, t]) => h('button', { type: 'button', 'aria-pressed': String(cur === k), disabled: admin ? null : true,
+          onclick: () => { if (k === 'managers') delete draft.settingsAccess[g]; else draft.settingsAccess[g] = k; touch(); draw() } }, t))))
+  }))
+  draw()
+  return panel('Who changes settings', note, h('div', { class: 'pad stack' },
+    h('p', { class: 'fine', text: 'Choose who can change each group. Admins only: just admins. Settings managers: people whose role has “Manage settings” (the usual choice). Whole team: everyone who signs in to the portal, for things the team keeps up to date themselves, such as email templates.' }),
+    h('p', { class: 'fine', text: 'People who can’t change a group still see it, locked, so they know what is set. Admins can always change everything.' }),
+    admin ? null : h('div', { class: 'lock-note' }, icon('lock'), h('span', { text: 'Only an admin can change who changes settings.' })),
+    box))
+}
+
+// ---------- Settings landing page ----------
 async function renderSettingsHome() {
   const box = document.getElementById('content')
   let setup = null
   if (can('settings.manage')) { try { setup = await call('/api/setup') } catch { /* optional */ } }
+  if (!state.settings) await loadSettings()
   if (state.page !== 'settings') return
-  const allowed = new Set(SETTINGS_GROUPS.filter((g) => can(g[4])).map((g) => g[0]))
-  const card = ([key, ic, title, text]) => allowed.has(key) ? h('a', { class: 'set-card', href: `#/settings/${key}` }, h('span', { class: 'set-ic' }, icon(ic)), h('span', {}, h('b', { text: title }), h('span', { class: 'fine', text })), h('span', { class: 'go', text: '›' })) : null
+  const groups = settingsAllowed()
+  const link = (href, ic, title, text) => h('a', { class: 'set-card', href }, h('span', { class: 'set-ic' }, icon(ic)), h('span', {}, h('b', { text: title }), h('span', { class: 'fine', text })), h('span', { class: 'go', text: '›' }))
+  const card = ([key, title, ic, , , , text]) => link(`#/settings/${key}`, ic, title, text)
   const done = setup ? setup.steps.filter((s) => s.done).length : 0
   fill(box, h('div', { class: 'page settings-home' },
-    pageHead('Settings', 'Everyday settings first. Technical ones are under Advanced.'),
+    pageHead('Settings', 'Grouped by what you come to do. Search to jump straight to a setting.'),
+    settingsFinder(),
     setup && !setup.complete ? h('a', { class: 'setup-banner', href: '#/setup' }, h('span', { class: 'ring', style: `--p:${Math.round((done / setup.steps.length) * 100)}` }, `${done}/${setup.steps.length}`),
       h('span', {}, h('b', { text: 'Finish setting up the portal' }), h('span', { class: 'fine', text: 'A short checklist with the essentials. Each step takes a minute.' })), h('span', { class: 'go', text: '›' })) : null,
-    h('h3', { class: 'set-h', text: 'Everyday' }),
-    h('div', { class: 'set-grid' }, ...SETTINGS_CARDS.everyday.map(card)),
-    h('h3', { class: 'set-h', text: 'Advanced' }),
-    h('div', { class: 'set-grid' }, ...SETTINGS_CARDS.advanced.map(card)),
+    ...SETTINGS_SECTIONS.flatMap(([sec, label]) => {
+      const mine = groups.filter((g) => g[5] === sec)
+      return mine.length ? [h('h3', { class: 'set-h', text: label }), h('div', { class: 'set-grid' }, ...mine.map(card))] : []
+    }),
+    // People are managed on their own pages (also in the menu under Admin → Team).
     h('h3', { class: 'set-h', text: 'People' }),
     h('div', { class: 'set-grid' },
-      can('users.manage') ? h('a', { class: 'set-card', href: '#/users' }, h('span', { class: 'set-ic' }, icon('users')), h('span', {}, h('b', { text: 'Users' }), h('span', { class: 'fine', text: 'Invite people and change their access.' })), h('span', { class: 'go', text: '›' })) : null,
-      can('roles.manage') ? h('a', { class: 'set-card', href: '#/roles' }, h('span', { class: 'set-ic' }, icon('shield')), h('span', {}, h('b', { text: 'Roles and access' }), h('span', { class: 'fine', text: 'What each role can see and do.' })), h('span', { class: 'go', text: '›' })) : null,
-      state.user?.role === 'admin' ? h('a', { class: 'set-card', href: '#/plans' }, h('span', { class: 'set-ic' }, icon('shield')), h('span', {}, h('b', { text: 'Employer plans' }), h('span', { class: 'fine', text: 'Which employer portal tools each subscription includes, and how many people.' })), h('span', { class: 'go', text: '›' })) : null,
-      state.user?.role === 'admin' ? h('a', { class: 'set-card', href: '#/demo' }, h('span', { class: 'set-ic' }, icon('shield')), h('span', {}, h('b', { text: 'Demo accounts and portal access' }), h('span', { class: 'fine', text: 'Test sign-ins that can’t change anything, and job seeker + employer on one sign-in.' })), h('span', { class: 'go', text: '›' })) : null,
-      h('a', { class: 'set-card', href: '#/account' }, h('span', { class: 'set-ic' }, icon('users')), h('span', {}, h('b', { text: 'My account' }), h('span', { class: 'fine', text: 'Your profile, password and preferences.' })), h('span', { class: 'go', text: '›' }))),
+      can('users.manage') ? link('#/users', 'users', 'Users', 'Invite people and change their access.') : null,
+      can('roles.manage') ? link('#/roles', 'shield', 'Roles and access', 'What each role can see and do.') : null,
+      link('#/account', 'users', 'My account', 'Your profile, password and preferences.')),
   ))
 }
 
@@ -5899,14 +6866,173 @@ function renderOverview() {
     setupCard,
     h('div', { class: 'kpis' }, ...kpis),
     h('div', { class: 'quick-actions', role: 'group', 'aria-label': 'Quick actions' }, ...quick),
-    h('div', { class: 'dash-grid' },
-      h('div', { class: 'col-left' }, action, o ? trendCard(o) : null),
-      h('div', { class: 'col-right' },
-        o && can('inbox.cv') ? recruitCard(o) : null,
-        o ? askCard(o) : null,
-        o ? pipelineCard(o) : null,
-        o ? teamCard(o) : null)),
+    dashBoard(d, o, action),
   ))
+}
+
+// ---------- Overview → How we're doing: the company's results so far ----------
+
+const SVG_NS = 'http://www.w3.org/2000/svg'
+/** An SVG element: svgEl('path', { d: '…' }, …children). */
+function svgEl(tag, attrs = {}, ...kids) {
+  const el = document.createElementNS(SVG_NS, tag)
+  for (const [k, v] of Object.entries(attrs)) if (v != null) el.setAttribute(k, String(v))
+  for (const k of kids.flat()) if (k != null) el.append(k)
+  return el
+}
+const monthName = (ym, long = false) => new Date(`${ym}-15T12:00:00Z`).toLocaleDateString('en-GB', { month: long ? 'long' : 'short', ...(long ? { year: 'numeric' } : {}) })
+/** A round top for the y-axis, with four steps. */
+const niceTop = (max) => { const m = Math.max(4, max); const step = 10 ** Math.floor(Math.log10(m / 4)); const s = [1, 2, 2.5, 5, 10].map((x) => x * step).find((x) => x * 4 >= m); return s * 4 }
+const bizChange = (now, before) => (before ? Math.round(((now - before) / before) * 100) : null)
+
+/**
+ * Month-by-month chart for one or two counts: lines (trend) or grouped bars (results).
+ * series: [{ key, label, cls (colour class: enquiry | cv) }]. Hover or focus shows the month's numbers.
+ */
+function monthChart(rows, series, kind = 'line') {
+  const W = 420, H = 210, L = 30, R = kind === 'line' ? 86 : 8, T = 12, B = 24
+  const pw = W - L - R, ph = H - T - B
+  const top = niceTop(Math.max(...rows.flatMap((r) => series.map((s) => r[s.key]))))
+  const y = (v) => T + ph - (v / top) * ph
+  const step = pw / rows.length
+  const cx = (i) => L + step * i + step / 2
+  const grid = [0, 1, 2, 3, 4].map((k) => { const v = (top / 4) * k; return svgEl('g', {}, svgEl('line', { x1: L, x2: W - R, y1: y(v), y2: y(v), class: k ? 'ch-grid' : 'ch-base' }), svgEl('text', { x: L - 6, y: y(v) + 4, class: 'ch-ax', 'text-anchor': 'end' }, String(v))) })
+  const xl = rows.map((r, i) => svgEl('text', { x: cx(i), y: H - 6, class: 'ch-ax', 'text-anchor': 'middle' }, monthName(r.month)))
+  let marks = []
+  if (kind === 'line') {
+    marks = series.map((s) => {
+      const pts = rows.map((r, i) => [cx(i), y(r[s.key])])
+      const last = pts[pts.length - 1]
+      return svgEl('g', { class: `ch-s ch-${s.cls}` },
+        svgEl('path', { d: pts.map(([a, b], i) => `${i ? 'L' : 'M'}${a.toFixed(1)},${b.toFixed(1)}`).join(''), class: 'ch-line' }),
+        svgEl('circle', { cx: last[0], cy: last[1], r: 4, class: 'ch-dot' }),
+        svgEl('text', { x: last[0] + 9, y: last[1] + 4, class: 'ch-end' }, `${s.label} ${rows[rows.length - 1][s.key]}`))
+    })
+    // keep the two end labels apart
+    const ends = marks.map((g) => g.querySelector('.ch-end'))
+    if (ends.length === 2) { const [a, b] = ends.map((e) => Number(e.getAttribute('y'))); if (Math.abs(a - b) < 14) { const mid = (a + b) / 2; ends[0].setAttribute('y', a <= b ? mid - 7 : mid + 7); ends[1].setAttribute('y', a <= b ? mid + 7 : mid - 7) } }
+  } else {
+    const bw = Math.min(18, (step - 10) / series.length - 2)
+    marks = rows.map((r, i) => svgEl('g', {}, ...series.map((s, k) => {
+      const v = r[s.key]; if (!v) return null
+      const x = cx(i) - (series.length * (bw + 2)) / 2 + k * (bw + 2) + 1, yt = y(v), hgt = T + ph - yt, rr = Math.min(4, hgt)
+      return svgEl('path', { class: `ch-bar ch-${s.cls}`, d: `M${x},${T + ph}V${yt + rr}Q${x},${yt} ${x + rr},${yt}H${x + bw - rr}Q${x + bw},${yt} ${x + bw},${yt + rr}V${T + ph}Z` })
+    })))
+  }
+  const cross = svgEl('line', { class: 'ch-cross', y1: T, y2: T + ph, x1: 0, x2: 0, visibility: 'hidden' })
+  const tip = h('div', { class: 'tip ch-tip', hidden: true })
+  const hits = rows.map((r, i) => svgEl('rect', { x: L + step * i, y: T, width: step, height: ph + B, class: 'ch-hit', tabindex: 0, 'aria-label': `${monthName(r.month, true)}: ${series.map((s) => `${s.label} ${r[s.key]}`).join(', ')}` }))
+  const root = svgEl('svg', { viewBox: `0 0 ${W} ${H}`, class: 'ch-svg', role: 'img', 'aria-label': `${series.map((s) => s.label).join(' and ')} per month` }, grid, xl, marks, cross, hits)
+  const wrap = h('div', { class: 'ch-wrap' }, root, tip)
+  const show = (i) => {
+    const r = rows[i]
+    cross.setAttribute('x1', cx(i)); cross.setAttribute('x2', cx(i)); cross.setAttribute('visibility', kind === 'line' ? 'visible' : 'hidden')
+    hits.forEach((x, j) => x.classList.toggle('on', j === i))
+    fill(tip, h('b', { text: monthName(r.month, true) }), ...series.map((s) => h('div', {}, h('i', { class: `sw-${s.cls}` }), `${s.label}  ${r[s.key]}`)))
+    tip.hidden = false
+    const box = root.getBoundingClientRect(), k = box.width / W
+    tip.style.left = `${Math.min(Math.max(cx(i) * k, 70), box.width - 70)}px`
+    tip.style.top = `${Math.min(...series.map((s) => y(r[s.key]))) * k}px`
+  }
+  const hide = () => { tip.hidden = true; cross.setAttribute('visibility', 'hidden'); hits.forEach((x) => x.classList.remove('on')) }
+  hits.forEach((x, i) => { x.addEventListener('mouseenter', () => show(i)); x.addEventListener('focus', () => show(i)); x.addEventListener('mouseleave', hide); x.addEventListener('blur', hide) })
+  return wrap
+}
+const monthTable = (rows, series) => h('table', { class: 'data-table' },
+  h('thead', {}, h('tr', {}, h('th', { text: 'Month' }), ...series.map((s) => h('th', { class: 'num', text: s.label })))),
+  h('tbody', {}, ...rows.map((r) => h('tr', {}, h('td', { text: monthName(r.month, true) }), ...series.map((s) => h('td', { class: 'num', text: r[s.key] }))))))
+
+/** A horizontal bar list: label, bar, number (and an optional note). */
+const bizBars = (items, cls = 'cv') => {
+  const max = Math.max(1, ...items.map((x) => x.n))
+  return h('ul', { class: 'biz-bars' }, ...items.map((x) => h('li', {},
+    h('span', { class: 'lbl', text: x.label }), h('b', { text: x.n }), x.note ? h('span', { class: 'fine note', text: x.note }) : null,
+    h('span', { class: 'track', 'aria-hidden': 'true' }, h('span', { class: `fill sw-${cls}`, style: `width:${x.n ? Math.max(3, (x.n / max) * 100) : 0}%` })))))
+}
+
+function companyCard(b) {
+  const t = b.totals || {}
+  const m = b.months
+  const cur = m[m.length - 1], prev = m[m.length - 2] || { applications: 0, enquiries: 0 }
+  const tile = (label, value, sub, tone) => h('div', { class: `biz-tile${tone ? ` ${tone}` : ''}` }, h('span', { class: 'k', text: label }), h('b', { text: value ?? '–' }), sub ? h('span', { class: 'fine', text: sub }) : null)
+  const yoy = (now, before) => (before ? `${now >= before ? '▲' : '▼'} ${Math.abs(bizChange(now, before))}% on last year so far` : `${now} this year`)
+  // Plain-language notes, only from numbers big enough to mean something.
+  const notes = []
+  const best = [...m].sort((a, c) => (c.applications + c.enquiries) - (a.applications + a.enquiries))[0]
+  if (best && best.applications + best.enquiries) notes.push(`Busiest month: ${monthName(best.month, true)}, with ${best.applications} applications and ${best.enquiries} enquiries.`)
+  const ch = bizChange(prev.applications, m[m.length - 3]?.applications || 0)
+  if (ch !== null && (m[m.length - 3]?.applications || 0) >= 10 && Math.abs(ch) < 500) notes.push(`Applications in ${monthName(prev.month, true)} were ${ch >= 0 ? 'up' : 'down'} ${Math.abs(ch)}% on the month before.`)
+  if (b.sources[0] && t.applications) notes.push(`Most applications come through ${b.sources[0].label} (${Math.round((b.sources[0].n / b.sources.reduce((a, s) => a + s.n, 0)) * 100)}%).`)
+  const f = b.funnel, applied = f[0]?.n || 0
+  const iv = f.find((x) => /interview/i.test(x.label))
+  if (iv && applied >= 10) notes.push(`${Math.round((iv.n / applied) * 100)}% of applicants reach the ${iv.label.toLowerCase()} stage.`)
+  if (t.winRate != null) notes.push(`${t.winRate}% of decided enquiries became clients.`)
+  if (!t.hires) notes.push('No hires recorded yet: hires count when an application is moved to the “Hired” stage.')
+
+  const demand = [{ key: 'applications', label: 'Applications', cls: 'cv' }, { key: 'enquiries', label: 'Enquiries', cls: 'enquiry' }]
+  const results = [{ key: 'hires', label: 'People placed', cls: 'cv' }, { key: 'clients', label: 'Clients won', cls: 'enquiry' }]
+  const chartBox = (title, sub, series, kind) => h('div', { class: 'biz-chart' },
+    h('div', { class: 'biz-h' }, h('div', {}, h('h4', { text: title }), h('span', { class: 'fine', text: sub })),
+      h('div', { class: 'legend' }, ...series.map((s) => h('span', {}, h('i', { class: `sw-${s.cls}` }), s.label)))),
+    state.bizTable ? monthTable(m, series) : m.some((r) => series.some((x) => r[x.key])) ? monthChart(m, series, kind)
+      : h('div', { class: 'biz-empty' }, h('b', { text: 'Nothing recorded yet' }), h('span', { class: 'fine', text: series.map((x) => x.label).join(' and ') + ' will show here month by month.' })))
+  return h('section', { class: 'panel biz' },
+    h('div', { class: 'panel-h' }, h('h3', { text: 'How we’re doing' }), h('span', { class: 'fine', text: `${monthName(m[0].month, true)} to now` })),
+    h('div', { class: 'pad stack' },
+      h('div', { class: 'biz-tiles' },
+        tile('Clients won', t.clients ?? 0, yoy(b.year.clients, b.year.clientsBefore)),
+        tile('People placed', t.hires ?? 0, yoy(b.year.hires, b.year.hiresBefore)),
+        tile('Enquiry win rate', t.winRate == null ? '–' : `${t.winRate}%`, 'Won ÷ (won + lost)'),
+        tile('Applications to hire', t.hireRate == null ? '–' : `${t.hireRate}%`, `${t.hires ?? 0} of ${t.applications ?? 0} applications`),
+        tile('Employers', t.companies ?? 0, `${t.employerAccounts ?? 0} with a portal login`),
+        tile('Open vacancies', t.openJobs ?? 0, `${t.publishedJobs ?? 0} published in all · ${t.talentPool ?? 0} in the talent pool`)),
+      notes.length ? h('ul', { class: 'biz-notes' }, ...notes.slice(0, 4).map((n) => h('li', { text: n }))) : null,
+      h('div', { class: 'biz-grid' },
+        chartBox('Demand', 'Applications and enquiries each month', demand, 'line'),
+        chartBox('Results', 'People placed and clients won each month', results, 'bar')),
+      h('div', { class: 'biz-grid three' },
+        h('div', { class: 'biz-chart' }, h('div', { class: 'biz-h' }, h('div', {}, h('h4', { text: 'Hiring funnel' }), h('span', { class: 'fine', text: 'Applications in the last 12 months that got at least this far' }))),
+          bizBars(f.map((x, i) => ({ label: x.label, n: x.n, note: i && applied ? `${Math.round((x.n / applied) * 100)}%` : null })))),
+        h('div', { class: 'biz-chart' }, h('div', { class: 'biz-h' }, h('div', {}, h('h4', { text: 'Where applications come from' }), h('span', { class: 'fine', text: 'Last 12 months' }))),
+          b.sources.length ? bizBars(b.sources.map((x) => ({ label: x.label, n: x.n }))) : h('p', { class: 'fine', text: 'No applications yet.' })),
+        h('div', { class: 'biz-chart' }, h('div', { class: 'biz-h' }, h('div', {}, h('h4', { text: 'Busiest vacancies' }), h('span', { class: 'fine', text: 'Applications, and how many were hired' }))),
+          b.topJobs.length ? bizBars(b.topJobs.map((x) => ({ label: x.title, n: x.n, note: x.hired ? `${x.hired} hired` : null }))) : h('p', { class: 'fine', text: 'No applications to vacancies yet.' }))),
+      h('button', { class: 'table-toggle', type: 'button', onclick: () => { state.bizTable = !state.bizTable; renderOverview() }, text: state.bizTable ? 'Show as charts' : 'Show the months as tables' })))
+}
+
+/**
+ * The Overview's cards in one place: a short list of sections on the left (with a count where
+ * it helps), and the one chosen on the right. Nothing to scroll past; the choice is remembered.
+ */
+function dashBoard(d, o, action) {
+  const active = o?.recruitment ? o.recruitment.stages.filter((s) => !['won', 'lost', 'closed'].includes(s.status)).reduce((a, s) => a + s.n, 0) : null
+  const secs = [
+    o?.business ? ['company', 'How we’re doing', 'chart', null, () => companyCard(o.business)] : null,
+    ['now', 'Needs you now', 'check', d.groups.reduce((a, g) => a + g.items.length, 0), () => action],
+    o && can('inbox.cv') ? ['recruit', 'Recruitment', 'briefcase', active, () => recruitCard(o)] : null,
+    o ? ['trend', 'Submissions', 'chart', o.total, () => trendCard(o)] : null,
+    o ? ['pipeline', 'Pipeline', 'inbox', null, () => pipelineCard(o)] : null,
+    o && o.types?.length ? ['ask', 'Topics', 'reply', o.types.length, () => askCard(o)] : null,
+    o ? ['team', 'Team', 'users', null, () => teamCard(o)] : null,
+  ].filter(Boolean)
+  let cur = secs.some((x) => x[0] === localStorage.getItem('avg-dash')) ? localStorage.getItem('avg-dash') : secs[0][0]
+  const list = h('div', { class: 'db-list', role: 'tablist', 'aria-label': 'Overview sections', 'aria-orientation': 'vertical' })
+  const pane = h('div', { class: 'db-pane', role: 'tabpanel' })
+  const draw = () => {
+    fill(list, ...secs.map(([k, label, ic, n]) => h('button', { type: 'button', role: 'tab', class: 'db-item', 'aria-selected': String(k === cur),
+      onclick: () => { cur = k; try { localStorage.setItem('avg-dash', k) } catch { /* private mode */ } draw() },
+      onkeydown: (e) => {
+        if (!['ArrowDown', 'ArrowUp'].includes(e.key)) return
+        e.preventDefault()
+        const i = secs.findIndex((x) => x[0] === k)
+        cur = secs[(i + (e.key === 'ArrowDown' ? 1 : secs.length - 1)) % secs.length][0]
+        draw(); list.querySelector('[aria-selected="true"]')?.focus()
+      } },
+      h('span', { class: 'db-ic' }, icon(ic)), h('span', { class: 'db-name', text: label }), n != null ? h('span', { class: 'db-n', text: String(n) }) : null)))
+    fill(pane, secs.find((x) => x[0] === cur)[4]())
+  }
+  draw()
+  return h('div', { class: 'db' }, list, pane)
 }
 
 function recruitCard(o) {
@@ -5963,7 +7089,7 @@ const SEARCH_PAGES = () => [
   ['Analytics overview', '#/analytics', can('analytics.view')], ['Website analytics', '#/analytics/website', can('analytics.view')], ['Enquiry analytics', '#/analytics/enquiries', can('analytics.view')],
   ['Team performance', '#/analytics/team', can('analytics.team')], ['Reports and exports', '#/reports', can('reports.export')],
   ['Activity log', '#/activity', can('activity.view')], ['Security events', '#/security', can('audit.security')], ['Users', '#/users', can('users.manage')], ['Roles and access', '#/roles', can('roles.manage')],
-  ['Settings', '#/settings', can('settings.manage') || can('api.manage')], ['Setup guide', '#/setup', can('settings.manage')], ['My account', '#/account', true],
+  ['Settings', '#/settings', anySettings()], ['Setup guide', '#/setup', can('settings.manage')], ['My account', '#/account', true],
   ...SETTINGS_GROUPS.filter((g) => can(g[4])).map((g) => [`Settings: ${g[1]}`, `#/settings/${g[0]}`, true]),
 ].filter((x) => x[2])
 
@@ -6107,7 +7233,7 @@ async function loadScorecard(ref, body) {
       h('b', { text: x.author }), `: ${RECOMMEND.find((o) => o[0] === x.recommendation)?.[1] || 'no recommendation'}`, x.notes ? ` · “${x.notes.slice(0, 120)}”` : ''))) : null)
 }
 
-/** Settings → Recruitment → AI assistant: switch it on or off, and connect an Anthropic API key. */
+/** Settings → AI assistant: switch it on or off, and connect an Anthropic API key. */
 function aiPanel(r, touch) {
   const box = h('div', { class: 'pad stack' })
   const statusBox = h('div', {})
@@ -6385,7 +7511,7 @@ async function renderScreening(params = {}) {
       h('div', { class: 'grid-2' },
         h('ul', { class: 'crit-list' }, ...d.criteria.map((c) => h('li', {}, h('span', { class: `tag ${c.kind === 'must' ? 'tag-hot' : ''}`, text: c.kind === 'must' ? 'Must-have' : '1–5' }), c.label))),
         req.length ? h('dl', { class: 'facts' }, ...req.flatMap(([k, v]) => [h('dt', { text: k }), h('dd', { text: v })])) : null),
-      h('p', { class: 'fine', text: d.job ? 'Change the criteria on the vacancy (Edit vacancy → Job description). Scores support the screening officer’s judgement; nobody is rejected automatically.' : 'General CVs use the company criteria from Settings → Recruitment.' })),
+      h('p', { class: 'fine', text: d.job ? 'Change the criteria on the vacancy (Edit vacancy → Job description). Scores support the screening officer’s judgement; nobody is rejected automatically.' : 'General CVs use the company criteria from Settings → Hiring process.' })),
     bulk,
     d.items.length ? h('div', { class: 'panel table-wrap' }, h('table', { class: 'table screen-table' },
       h('thead', {}, h('tr', {}, d.canEdit ? h('th', { class: 'pick' }, h('input', { type: 'checkbox', 'aria-label': 'Select all', checked: sel.size === d.items.length ? true : null, onchange: (e) => { d.items.forEach((x) => (e.target.checked ? sel.add(x.ref) : sel.delete(x.ref))); redraw() } })) : null,
@@ -6852,7 +7978,7 @@ async function renderOffer(id) {
       h('div', { class: 'stack' },
         ['prepared', 'sent', 'accepted'].includes(o.status) || (d.canManage && o.status !== 'withdrawn') ? h('section', { class: 'panel pad stack' },
           h('div', { class: 'row-between' }, h('h3', { text: 'Offer letter' }), btn('btn-quiet', 'Print or save as PDF', printLetter)),
-          o.status === 'prepared' ? h('p', { class: 'fine', text: 'Check and edit the letter before sending. The template is in Settings → Recruitment → Offers.' }) : o.status === 'selection' || o.status === 'approval' ? h('p', { class: 'fine', text: 'A draft from the template. It can be edited once the selection is approved.' }) : null,
+          o.status === 'prepared' ? h('p', { class: 'fine', text: 'Check and edit the letter before sending. The template is in Settings → Hiring process → Offers.' }) : o.status === 'selection' || o.status === 'approval' ? h('p', { class: 'fine', text: 'A draft from the template. It can be edited once the selection is approved.' }) : null,
           letter) : null,
         h('section', { class: 'panel pad stack-sm' }, h('h3', { text: 'Decision record' }),
           h('ul', { class: 'mlist' }, ...timeline.map(([k, who, when]) => h('li', {}, h('div', { class: 'ml-main' }, h('span', { text: `${k}${who ? ` by ${who}` : ''}` }), h('span', { class: 'fine', text: full(when) }))))),
@@ -7056,7 +8182,7 @@ const jobPosting = () => {
     full: (prefill) => { state.jobPrefill = prefill; location.hash = '#/jobs/new'; if (state.page === 'job') renderJobEditor('new') },
     draft: (p) => call('/api/portal/jobs', { method: 'POST', body: JSON.stringify({ ...p, status: 'draft' }) }),
     jobLink: (x) => `#/jobs/${x.id}`,
-    notes: { ai: r.aiAssist ? 'With the AI assistant on, PDFs and unusual layouts are read too.' : 'PDFs need the AI assistant (Settings → Recruitment). Word files and pasted text work without it.' },
+    notes: { ai: r.aiAssist ? 'With the AI assistant on, PDFs and unusual layouts are read too.' : 'PDFs need the AI assistant (Settings → Hiring process). Word files and pasted text work without it.' },
     after: (kind, out) => {
       state.jobs = null
       if (kind === 'full') { state.sub = { ...(state.sub || {}), 'job-one': 'edit' }; location.hash = `#/jobs/${out.id}`; return }
@@ -7540,6 +8666,9 @@ async function renderActivity(opts = {}) {
   const search = h('input', { class: 'mini-search', type: 'search', placeholder: 'Search names, references and descriptions', value: f.q, 'aria-label': 'Search the log', onchange: (e) => set('q', e.target.value.trim()) })
   fill(box, h('div', { class: 'page' },
     pageHead(security ? 'Security events' : 'Activity log', security ? 'Sign-ins, failed sign-ins, lock-outs, password changes and changes to access, with the address they came from.' : 'A complete, unchangeable history of who did what across the portal, and what changed.',
+      can('activity.view') && can('audit.security') ? h('div', { class: 'seg-ctl mini', role: 'group', 'aria-label': 'Show' },
+        h('button', { type: 'button', 'aria-pressed': String(!security), onclick: () => { location.hash = '#/activity' }, text: 'Everything' }),
+        h('button', { type: 'button', 'aria-pressed': String(security), onclick: () => { location.hash = '#/security' }, text: 'Security events' })) : null,
       can('audit.security') ? h('a', { class: 'btn btn-quiet', href: `/api/activity.csv?${(() => { const p = params(); p.delete('limit'); return p })()}`, title: 'Download the entries matching these filters' }, icon('download'), 'Export') : null),
     h('div', { class: 'kpis an-kpis' },
       anKpi(filtersOn ? 'Matching entries' : security ? 'Security events' : 'Total activities', sum.total),
@@ -7600,7 +8729,7 @@ const AN_TITLES = { overview: 'Analytics overview', website: 'Website analytics'
 // ==================== applicant tracking: stage emails, interview times, candidate data ====================
 
 /**
- * Moves applications to a stage. If that stage has an email (Settings → Recruitment → Stage emails),
+ * Moves applications to a stage. If that stage has an email (Settings → Emails & templates → Stage emails),
  * it is shown first: send it as written, change it, or move without emailing. Resolves true when moved.
  */
 async function moveStage(refs, stage, after) {
@@ -7608,7 +8737,7 @@ async function moveStage(refs, stage, after) {
   const tpl = rec().stageEmails?.[stage]
   const go = async (email, text) => {
     try {
-      const r = await call('/api/recruit/move', { method: 'POST', body: JSON.stringify({ refs, stage, email, text }) })
+      const r = await call('/api/recruit/move', { method: 'POST', body: JSON.stringify({ refs, stage, email, text }), checked: true })
       toast(`${refs.length === 1 ? `Moved to ${st?.label || stage}` : `${r.moved} moved to ${st?.label || stage}`}${r.emailed ? ` · ${r.emailed} ${r.emailed === 1 ? 'email' : 'emails'} sent` : ''}${r.failed.length ? ` · ${r.failed.length} problem(s): ${r.failed[0]}` : ''}`, r.failed.length > 0)
       if (after) await after()
       return true
@@ -7619,10 +8748,16 @@ async function moveStage(refs, stage, after) {
   try { preview = refs.length === 1 ? (await call(`/api/recruit/stage-email?stage=${encodeURIComponent(stage)}&ref=${encodeURIComponent(refs[0])}`)).preview : '' } catch { /* the template is enough */ }
   return new Promise((resolve) => {
     const area = h('textarea', { rows: 12 }, refs.length === 1 && preview ? preview : tpl.text)
+    const versions = [{ name: 'The usual email', text: tpl.text }, ...(tpl.more || []).filter((v) => v.text)]
+    const pick = versions.length > 1 ? fieldBox('Which email', h('select', { onchange: async (e) => {
+      const v = Number(e.target.value)
+      area.value = versions[v].text
+      if (refs.length === 1) { try { area.value = (await call(`/api/recruit/stage-email?stage=${encodeURIComponent(stage)}&ref=${encodeURIComponent(refs[0])}&v=${v}`)).preview || area.value } catch { /* the template is enough */ } }
+    } }, ...versions.map((v, i) => h('option', { value: i, text: v.name || `Version ${i + 1}` })))) : null
     let close = null
     const body = h('div', { class: 'stack' },
       h('p', { class: 'fine', text: refs.length === 1 ? `This email goes to the candidate when you move them to “${st?.label}”. Change it if you need to.` : `Each of the ${refs.length} candidates gets this email, with their own name, vacancy and link filled in.` }),
-      area,
+      pick, area,
       h('div', { class: 'btn-row' },
         h('button', { class: 'btn btn-primary', type: 'button', onclick: async (e) => { e.currentTarget.disabled = true; close(); resolve(await go(true, area.value)) } }, icon('mail'), 'Move and send'),
         h('button', { class: 'btn btn-quiet', type: 'button', onclick: async () => { close(); resolve(await go(false)) } }, 'Move without email'),
@@ -7635,7 +8770,7 @@ async function moveStage(refs, stage, after) {
 async function copyApplicantLink(ref) {
   try {
     const r = await call(`/api/recruit/applicant-link?ref=${encodeURIComponent(ref)}`)
-    if (!r.on) toast('The applicant link is switched off (Settings → Recruitment → Candidates & privacy).', true)
+    if (!r.on) toast('The applicant link is switched off (Settings → Privacy & data → Candidates & privacy).', true)
     try { await navigator.clipboard.writeText(r.url); toast('Applicant link copied. Send it only to the applicant.') }
     catch { openModal('Applicant link', h('div', { class: 'stack' }, h('p', { class: 'fine', text: 'Send this only to the applicant: anyone with it can see their application.' }), h('input', { value: r.url, readonly: true, onfocus: (e) => e.target.select() }))) }
   } catch (x) { toast(x.message, true) }
@@ -7678,7 +8813,7 @@ async function showDataRequests() {
     h('h4', { text: 'Asked to be deleted' }),
     d.requests.length ? h('ul', { class: 'plain-list' }, ...d.requests.map((r) => h('li', {}, h('a', { href: `#/candidates/${r.id}`, text: r.name }), h('span', { class: 'fine', text: ` · asked ${dayName(r.erase_requested_at)}` })))) : h('p', { class: 'fine', text: 'No open requests.' }),
     h('h4', { text: 'Deleted automatically in the next 30 days' }),
-    h('p', { class: 'fine', text: `Candidates without an open application: ${d.candidateMonths ? `${d.candidateMonths} months after their last application` : 'kept until deleted by hand'}; talent pool: ${d.poolMonths ? `${d.poolMonths} months, after a reminder email` : 'kept until deleted by hand'} (Settings → Recruitment → Candidates & privacy).` }),
+    h('p', { class: 'fine', text: `Candidates without an open application: ${d.candidateMonths ? `${d.candidateMonths} months after their last application` : 'kept until deleted by hand'}; talent pool: ${d.poolMonths ? `${d.poolMonths} months, after a reminder email` : 'kept until deleted by hand'} (Settings → Privacy & data → Candidates & privacy).` }),
     d.due.length ? h('ul', { class: 'plain-list' }, ...d.due.slice(0, 50).map((r) => h('li', {}, h('a', { href: `#/candidates/${r.id}`, text: r.name }), h('span', { class: 'fine', text: ` · ${dayName(r.due)}${r.pool ? ' · talent pool, reminder sent' : ''}` })))) : h('p', { class: 'fine', text: 'None.' })), true)
 }
 
@@ -7760,7 +8895,7 @@ function stageTimesPanel(stages) {
     h('p', { class: 'pad fine', text: 'Days are counted from entering a stage to leaving it. A number in brackets means only that many stays were measured: too few to judge. Stage times start from when this version went live; older applications show only their current stage.' }))
 }
 
-/** Settings → Messages → Reply templates: short replies offered as one click above the reply box. */
+/** Settings → Emails & templates → Reply templates: short replies offered as one click above the reply box. */
 function quickRepliesPanel(draft, touch, panel, note) {
   draft.inbox = { followUpDays: 0, overdueAlerts: true, quickReplies: [], undoSeconds: 10, trackOpens: false, attachMaxMb: 10, ...(draft.inbox || {}) }
   const box = h('div', { class: 'stack-sm' })
@@ -7774,7 +8909,7 @@ function quickRepliesPanel(draft, touch, panel, note) {
     box))
 }
 
-/** Settings → Workflow → Follow-ups & alerts. Acknowledgement emails and assignment rules have their own tabs. */
+/** Settings → Inbox & forms → Follow-ups & reminders. Acknowledgement emails and assignment rules have their own tabs. */
 function inboxAutomationPanel(draft, touch, panel, note) {
   draft.inbox = { followUpDays: 0, overdueAlerts: true, quickReplies: [], undoSeconds: 10, trackOpens: false, attachMaxMb: 10, ...(draft.inbox || {}) }
   const x = draft.inbox
@@ -7794,8 +8929,8 @@ function inboxAutomationPanel(draft, touch, panel, note) {
         h('p', { class: 'fine hint-under', text: 'Per file; up to 25 MB for one email. Without file storage (R2) the limit is 5 MB.' }))),
     switchRow('Show when emails are opened', 'Adds an invisible image to emails written in the portal; the conversation then shows “Opened”. Some mail programs block it or open emails on their own, so it is a guide, not proof. Tell people in your privacy notice if you switch it on.', !!x.trackOpens, (v) => { x.trackOpens = v; touch() }),
     h('div', { class: 'status-line' }, 'Also part of the inbox’s automation: ',
-      h('a', { href: '#/settings/messages', text: 'acknowledgement emails' }), ' (Messages → Confirmations), ',
-      h('a', { href: '#/settings/workflow', onclick: () => { state.sub = { ...(state.sub || {}), 'settings-workflow': 'assignment' } }, text: 'automatic assignment' }), ' (Workflow → Assignment), the reply-time target (Messages → Alerts) and the daily digest email.')))
+      h('a', { href: '#/settings/emails/confirm', text: 'acknowledgement emails' }), ' (Emails & templates → Confirmations), ',
+      h('a', { href: '#/settings/inbox/assignment', text: 'automatic assignment' }), ' (Workflow → Assignment), the reply-time target (Messages → Alerts) and the daily digest email.')))
 }
 
 /** The Nairobi calendar day of a timestamp (YYYY-MM-DD). */
@@ -8020,7 +9155,7 @@ function editSignature(after) {
       close(); after?.()
     } catch (x) { toast(x.message, true) }
   } },
-  h('p', { class: 'fine', text: 'Added under the emails you write in the portal. Empty boxes use your profile. The company name comes from Settings → Messages.' }),
+  h('p', { class: 'fine', text: 'Added under the emails you write in the portal. Empty boxes use your profile. The company name comes from Settings → Email connection → Sender.' }),
   h('div', { class: 'grid-2' }, f('name', 'Name', state.user?.name || ''), f('position', 'Position', state.user?.job_title || 'e.g. Recruitment Lead'),
     f('phone', 'Phone', state.user?.phone || '+254 …'), f('website', 'Website', 'avenyraglobal.com')),
   switchRow('Show the company logo', 'The logo from the website, next to your name.', s.logo, (v) => { s.logo = v; draw() }),
@@ -8033,7 +9168,7 @@ function editSignature(after) {
 async function uploadAttachment(draftId, file) {
   const fd = new FormData()
   fd.append('draft', String(draftId)); fd.append('file', file)
-  const res = await fetch('/api/mail/files', { method: 'POST', body: fd, headers: { 'x-crm': '1' }, credentials: 'same-origin' })
+  const res = await confirmAndSend('POST', '/api/mail/files', null, (extra) => fetch('/api/mail/files', { method: 'POST', body: fd, headers: { 'x-crm': '1', ...extra }, credentials: 'same-origin' }))
   const data = await res.json().catch(() => ({ ok: false, error: `Error ${res.status}` }))
   if (!res.ok || !data.ok) throw new Error(data.error || `Error ${res.status}`)
   return data.file
@@ -8663,6 +9798,23 @@ function filesCard(e) {
 // Client portal (the team's side): access per company, and sharing candidates
 // =====================================================================
 
+/**
+ * "Open as" (admins): opens an employer's or job seeker's portal as them, in this tab, to see what they
+ * see and act for them. The portal shows a banner with the way back; the log names you on all of it.
+ */
+async function openAs(account) {
+  const side = account.kind === 'applicant' ? 'job seeker' : 'employer'
+  if (!confirm(`Open ${account.name || account.email}'s ${side} portal as them?
+
+What you do there is done for them and logged with your name. It lasts 2 hours, or until you go back to the team portal.`)) return
+  try {
+    const r = await call(`/api/clients/open-as/${account.id}`, { method: 'POST', body: '{}' })
+    location.assign(`/?as=${r.side}`)
+  } catch (x) { toast(x.message, true) }
+}
+const openAsBtn = (account, cls = 'link-btn') => state.user?.role === 'admin' && account.status !== 'disabled' && account.status !== 'paused'
+  ? h('button', { class: cls, type: 'button', title: 'See their portal exactly as they do, and act for them', onclick: () => openAs(account) }, 'Open as them') : null
+
 /** Company page: who at this company can use the client portal, and their vacancies. */
 function clientPortalPanel(companyId, company) {
   const box = h('section', { class: 'panel client-portal' }, h('div', { class: 'panel-h' }, h('h3', { text: 'Client portal' })), h('p', { class: 'muted pad', text: 'Loading…' }))
@@ -8684,21 +9836,27 @@ function clientPortalPanel(companyId, company) {
     const userRow = (u) => h('li', { class: 'cp-user' },
       h('span', { class: 'avatar sm', text: initials(u.name || u.email) }),
       h('span', { class: 't' }, h('b', { text: u.name || u.email }), h('span', { text: [u.job_title, u.email, u.status === 'disabled' ? 'paused' : u.last_seen_at ? `last signed in ${ago(u.last_seen_at)}` : 'not signed in yet'].filter(Boolean).join(' · ') })),
-      manage ? h('span', { class: 'r cp-acts' },
-        h('button', { class: 'link-btn', type: 'button', text: u.client_role === 'viewer' ? 'Viewer · make manager' : 'Manager · make viewer', title: 'Managers can move candidates, propose interviews, post vacancies and invite colleagues. Viewers only look.', onclick: async () => {
+      manage || state.user?.role === 'admin' ? h('span', { class: 'r cp-acts' },
+        openAsBtn({ ...u, kind: 'client' }),
+        manage ? h('button', { class: 'link-btn', type: 'button', text: u.client_role === 'viewer' ? 'Viewer · make manager' : 'Manager · make viewer', title: 'Managers can move candidates, propose interviews, post vacancies and invite colleagues. Viewers only look.', onclick: async () => {
           try { await call(`/api/clients/users/${u.id}`, { method: 'PATCH', body: JSON.stringify({ role: u.client_role === 'viewer' ? 'manager' : 'viewer' }) }); draw() } catch (x) { toast(x.message, true) }
-        } }),
-        h('button', { class: 'link-btn', type: 'button', text: u.status === 'disabled' ? 'Restore' : 'Pause', onclick: async () => {
+        } }) : null,
+        manage ? h('button', { class: 'link-btn', type: 'button', text: u.status === 'disabled' ? 'Restore' : 'Pause', onclick: async () => {
           try { await call(`/api/clients/users/${u.id}`, { method: 'PATCH', body: JSON.stringify({ status: u.status === 'disabled' ? 'active' : 'disabled' }) }); draw() } catch (x) { toast(x.message, true) }
-        } }),
-        h('button', { class: 'link-btn danger', type: 'button', text: 'Remove', onclick: async () => {
+        } }) : null,
+        manage ? h('button', { class: 'link-btn danger', type: 'button', text: 'Remove', onclick: async () => {
           if (!confirm(`Remove ${u.name || u.email}'s access to the client portal?`)) return
           try { await call(`/api/clients/users/${u.id}`, { method: 'DELETE' }); toast('Access removed'); draw() } catch (x) { toast(x.message, true) }
-        } })) : null)
+        } }) : null) : null)
     const cpField = (lbl, input) => h('label', { class: 'cp-field' }, h('span', { text: lbl }), input)
     fill(box,
       h('div', { class: 'panel-h' }, h('h3', { text: 'Client portal' }),
-        h('a', { class: 'btn btn-quiet btn-small', href: d.portal, target: '_blank', rel: 'noopener' }, 'Open the portal', h('span', { 'aria-hidden': 'true', text: ' ↗' }))),
+        // Admins open the company's portal as one of its managers (see openAs); others get the sign-in page.
+        (() => {
+          const lead = state.user?.role === 'admin' ? d.users.find((u) => u.status === 'active' && u.client_role !== 'viewer') || d.users.find((u) => u.status === 'active') : null
+          return lead ? h('button', { class: 'btn btn-quiet btn-small', type: 'button', title: `Open ${company.name}'s portal as ${lead.name || lead.email}`, onclick: () => openAs({ ...lead, kind: 'client' }) }, 'Open their portal')
+            : h('a', { class: 'btn btn-quiet btn-small', href: d.portal, target: '_blank', rel: 'noopener' }, 'Open the portal', h('span', { 'aria-hidden': 'true', text: ' ↗' }))
+        })()),
       h('div', { class: 'pad cp-body' },
         h('p', { class: 'fine cp-intro', text: `People at ${company.name} sign in to follow their vacancies, move candidates through their own pipeline, rate them, propose interview times and post new vacancies (which wait for your review before they go live).` }),
         planSection(companyId, company, d, draw),
@@ -8713,6 +9871,10 @@ function clientPortalPanel(companyId, company) {
               try { await call(`/api/clients/company/${companyId}`, { method: 'PATCH', body: JSON.stringify({ access: key }) }); toast('Access changed'); draw() } catch (x) { toast(x.message, true); draw() }
             } }),
             h('span', {}, h('b', { text: title }), h('span', { class: 'fine', text: note })))))),
+        // Their portal's own settings (logo, details, hiring inbox, reports, pages) live in one place: Settings → Portals.
+        state.user?.role === 'admin' ? h('div', { class: 'cp-sect' }, h('h4', { text: 'Their portal settings' }),
+          h('p', { class: 'fine', text: 'Logo, company details, hiring inbox, report emails, the pages in their portal and their people’s email choices.' }),
+          h('div', {}, h('a', { class: 'btn btn-quiet btn-small', href: '#/settings/portals/employer', onclick: () => { state.portalCo = Number(companyId) } }, icon('gear'), 'Open their portal settings'))) : null,
         h('div', { class: 'cp-sect' },
           h('h4', { text: `Who has access${d.users.length ? ` (${d.users.length})` : ''}` }),
           d.users.length ? h('ul', { class: 'todo' }, ...d.users.map(userRow)) : h('p', { class: 'cp-empty', text: manage ? 'No one has access yet. Invite someone below.' : 'No one has access yet.' })),
@@ -8727,6 +9889,41 @@ function clientPortalPanel(companyId, company) {
   }
   draw()
   return box
+}
+
+/** Settings → Portals → Employer settings → Pages in their portal (admins): the defaults, or this company's own choice. */
+function companyPagesSection(companyId, company) {
+  const sect = h('div', { class: 'cp-sect' }, h('h4', { text: 'Pages in their portal' }), h('p', { class: 'fine', text: 'Loading…' }))
+  ;(async () => {
+    let d
+    try { d = await call('/api/clients/portal-pages') } catch { sect.remove(); return }
+    const own = d.companies.find((c) => c.id === Number(companyId))
+    let custom = !!own
+    const draft = own ? { hidden: [...own.hidden], labels: { ...own.labels } } : structuredClone(d.portalPages.client)
+    const save = h('button', { class: 'btn btn-primary btn-small', type: 'button', text: 'Save pages' })
+    const editor = h('div', { hidden: !custom }, portalPageEditor(d.catalogue.client, draft), h('div', { class: 'chips-row' }, save))
+    save.addEventListener('click', async () => {
+      save.disabled = true
+      try { await call(`/api/clients/company/${companyId}/pages`, { method: 'PUT', body: JSON.stringify({ pages: draft }) }); toast(`${company.name}'s portal pages saved`) } catch (x) { toast(x.message, true) }
+      save.disabled = false
+    })
+    const pick = (value, title, note) => h('label', { class: `cp-choice${custom === value ? ' on' : ''}` },
+      h('input', { type: 'radio', name: `cp-pages-${companyId}`, checked: custom === value, onchange: async () => {
+        custom = value
+        sect.querySelectorAll('.cp-choice').forEach((el, i) => el.classList.toggle('on', (i === 1) === value))
+        editor.hidden = !value
+        if (!value && own) {
+          try { await call(`/api/clients/company/${companyId}/pages`, { method: 'PUT', body: JSON.stringify({ pages: null }) }); toast('Back to the default pages') } catch (x) { toast(x.message, true) }
+        }
+      } }),
+      h('span', {}, h('b', { text: title }), h('span', { class: 'fine', text: note })))
+    sect.replaceChildren(h('h4', { text: 'Pages in their portal' }),
+      h('div', { class: 'cp-access' },
+        pick(false, 'The default pages', 'As set in Settings → Portals → Portal pages, for every employer.'),
+        pick(true, `Pages just for ${company.name}`, 'Switch pages off or rename them for this company only.')),
+      editor)
+  })()
+  return sect
 }
 
 /** Company page → Client portal: the subscription. Admins change it; others see it. */
@@ -8795,4 +9992,321 @@ function clientCard(e) {
   }
   draw()
   return box
+}
+
+// ---------- System (Admin): what changed, what is being worked on, and maintenance ----------
+const SYS_STATUS = [['planned', 'Planned'], ['in-progress', 'In progress'], ['testing', 'Testing'], ['done', 'Done']]
+async function renderSystem() {
+  const box = document.getElementById('content')
+  if (state.user?.role !== 'admin') { fill(box, emptyCard('System is for admins.')); return }
+  let d
+  try { d = await call('/api/system') } catch (e) { if (e.message !== 'signed out') fill(box, emptyCard(e.message)); return }
+  if (state.page !== 'system') return
+  const again = () => renderSystem()
+  const downList = d.modules.filter((m) => d.down[m.key])
+  const banner = downList.length ? h('div', { class: 'sys-banner', role: 'status' }, icon('alert'),
+    h('span', {}, h('b', { text: 'Down for maintenance now: ' }), downList.map((m) => m.label).join(', '), '. Admins can still use everything, to check the update.')) : null
+
+  // ----- Maintenance -----
+  const takeDown = (m) => {
+    const msg = h('textarea', { rows: 3, maxlength: 400, text: m.message || 'We’re making some improvements. Please come back shortly.' })
+    const until = h('input', { type: 'datetime-local' })
+    const go = h('button', { class: 'btn btn-primary', type: 'button', text: `Take down ${m.label.toLowerCase()}` })
+    const close = openModal(`Take down: ${m.label}`, h('div', { class: 'stack' },
+      h('p', { class: 'muted', text: m.desc }),
+      h('label', { class: 'field' }, 'Message people see', msg, h('span', { class: 'hint', text: 'Shown on the page and to anyone who tries to use it.' })),
+      h('label', { class: 'field' }, 'Back by (optional)', until, h('span', { class: 'hint', text: 'It comes back by itself at this time. Leave empty to bring it back yourself.' })),
+      m.key === 'all' || m.key === 'team' ? h('p', { class: 'sys-warn', text: 'Everyone except admins is stopped at once. Unsaved work on their pages can be lost, so warn the team first.' }) : null,
+      h('div', { class: 'btn-row' }, go, h('button', { class: 'btn btn-quiet', type: 'button', text: 'Cancel', onclick: () => close() }))))
+    go.addEventListener('click', () => act(async () => {
+      await call('/api/system/maintenance', { method: 'PUT', checked: true, body: JSON.stringify({ module: m.key, on: true, message: msg.value, until: until.value ? new Date(until.value).toISOString() : '' }) })
+      close()
+    }, `${m.label} is down for maintenance`, again))
+  }
+  const bringBack = (m) => act(() => call('/api/system/maintenance', { method: 'PUT', body: JSON.stringify({ module: m.key, on: false, message: m.message }) }), `${m.label} is back online`, again)
+  const maint = () => h('div', { class: 'stack' },
+    h('p', { class: 'muted', text: 'Switch off a part of the system while it is being updated. People see your message instead; admins can still get in to check the update. Payments already sent are always recorded.' }),
+    h('div', { class: 'sys-mods' }, ...d.modules.map((m) => {
+      const down = d.down[m.key]
+      const viaAll = !down && d.down.all && m.key !== 'all'
+      return h('article', { class: `sys-mod${down ? ' down' : ''}${m.key === 'all' ? ' all' : ''}` },
+        h('div', { class: 'sys-mod-t' },
+          h('b', { text: m.label }),
+          h('span', { class: `sys-pill ${down ? 'down' : viaAll ? 'via' : 'up'}`, text: down ? 'Down' : viaAll ? 'Down (everything)' : 'Online' })),
+        h('p', { class: 'fine', text: m.desc }),
+        down ? h('p', { class: 'sys-msg' }, h('span', { text: `“${down.message}”` }), h('small', { text: `${down.until ? `Back by ${new Date(down.until).toLocaleString()}` : 'Until switched back on'} · ${m.by || ''}` })) : null,
+        h('div', { class: 'btn-row' }, down
+          ? h('button', { class: 'btn btn-primary btn-small', type: 'button', text: 'Bring back online', onclick: () => bringBack(m) })
+          : h('button', { class: `btn ${m.key === 'all' ? 'btn-danger' : 'btn-quiet'} btn-small`, type: 'button', text: m.key === 'all' ? 'Take everything down…' : 'Take down…', onclick: () => takeDown(m) })))
+    })))
+
+  // ----- Changes -----
+  let ongoing = d.ongoing.map((x) => ({ ...x }))
+  const saveOngoing = (msg) => act(async () => { ongoing = (await call('/api/system/changes', { method: 'PUT', checked: true, body: JSON.stringify({ ongoing }) })).ongoing; d.ongoing = ongoing }, msg, again)
+  const editChange = (c) => {
+    const x = c || { title: '', area: '', status: 'in-progress', note: '', due: '' }
+    const title = h('input', { value: x.title, maxlength: 160, required: true, placeholder: 'e.g. Pay invoices by M-Pesa' })
+    const area = h('input', { value: x.area, maxlength: 60, placeholder: 'e.g. Payments, Website, Employer portal' })
+    const status = h('select', {}, ...SYS_STATUS.map(([k, l]) => h('option', { value: k, text: l, selected: x.status === k })))
+    const due = h('input', { type: 'date', value: x.due || '' })
+    const note = h('textarea', { rows: 3, maxlength: 1000, text: x.note || '' })
+    const close = openModal(c ? 'Edit change' : 'Add a change', h('div', { class: 'stack' },
+      h('label', { class: 'field' }, 'What is changing', title),
+      h('div', { class: 'grid-2' }, h('label', { class: 'field' }, 'Part of the system', area), h('label', { class: 'field' }, 'Status', status)),
+      h('label', { class: 'field' }, 'Expected (optional)', due),
+      h('label', { class: 'field' }, 'Notes', note),
+      h('div', { class: 'btn-row' },
+        h('button', { class: 'btn btn-primary', type: 'button', text: 'Save', onclick: () => {
+          if (!title.value.trim()) { title.focus(); return }
+          const next = { ...x, title: title.value.trim(), area: area.value.trim(), status: status.value, due: due.value, note: note.value.trim(), by: x.by || state.user.name, at: new Date().toISOString() }
+          ongoing = c ? ongoing.map((y) => (y === c ? next : y)) : [next, ...ongoing]
+          close(); saveOngoing(c ? 'Change updated' : 'Change added')
+        } }),
+        c ? h('button', { class: 'btn btn-quiet danger', type: 'button', text: 'Remove', onclick: () => { ongoing = ongoing.filter((y) => y !== c); close(); saveOngoing('Change removed') } }) : null,
+        h('button', { class: 'btn btn-quiet', type: 'button', text: 'Cancel', onclick: () => close() }))))
+  }
+  const work = () => h('div', { class: 'stack' },
+    h('div', { class: 'row-between' }, h('p', { class: 'muted', text: 'What is being built or fixed, so the team knows what to expect. Move a change along as it goes.' }),
+      h('button', { class: 'btn btn-primary btn-small', type: 'button', onclick: () => editChange(null) }, icon('plus'), 'Add a change')),
+    h('div', { class: 'sys-lanes' }, ...SYS_STATUS.map(([k, l]) => {
+      const list = ongoing.filter((x) => x.status === k)
+      return h('section', { class: `sys-lane st-${k}` },
+        h('div', { class: 'sys-lane-h' }, h('b', { text: l }), h('span', { class: 'c', text: list.length })),
+        ...list.map((c) => h('button', { class: 'sys-card', type: 'button', onclick: () => editChange(c) },
+          c.area ? h('span', { class: 'area', text: c.area }) : null,
+          h('b', { text: c.title }),
+          c.note ? h('span', { class: 'fine', text: c.note }) : null,
+          h('span', { class: 'fine sys-card-f', text: [c.due ? `Expected ${c.due}` : '', c.by].filter(Boolean).join(' · ') }))),
+        list.length ? null : h('p', { class: 'fine sys-empty', text: 'Nothing here' }))
+    })))
+  const recent = () => h('div', { class: 'stack' },
+    h('div', { class: 'row-between' }, h('p', { class: 'muted', text: 'Changes made in the portal: settings, security, the website, connections and users.' }),
+      can('activity.view') ? h('a', { class: 'btn btn-quiet btn-small', href: '#/activity', text: 'Full activity log' }) : null),
+    d.recent.length ? h('ol', { class: 'sys-time' }, ...d.recent.map((a) => h('li', {},
+      h('span', { class: `sys-dot c-${a.category}` }),
+      h('div', {}, h('b', { text: a.summary }), h('span', { class: 'fine', text: `${a.actor} · ${agoLong(a.created_at)} · ${a.category}` }))))) : emptyCard('No changes yet.'))
+  const released = () => h('div', { class: 'stack' },
+    h('p', { class: 'muted', text: 'Every update to the portal and the website, newest first. “Ready, not yet released” is finished and waiting for the next release.' }),
+    ...d.releases.map((r, i) => h('details', { class: 'sys-rel', open: i < 2 ? true : null },
+      h('summary', {}, h('b', { text: r.version === 'Unreleased' ? 'Ready, not yet released' : `Version ${r.version}` }), r.date ? h('span', { class: 'fine', text: r.date }) : null,
+        h('span', { class: 'c', text: r.sections.reduce((n, s) => n + s.items.length, 0) })),
+      ...r.sections.map((s) => h('div', { class: 'sys-rel-s' }, h('span', { class: `sys-kind k-${s.kind.toLowerCase()}`, text: s.kind }),
+        h('ul', {}, ...s.items.map((t) => { const m = t.match(/^\*\*(.+?)\*\*:?\s*(.*)$/); return h('li', {}, m ? [h('b', { text: m[1].replace(/:$/, '') }), m[2] ? ` ${m[2].replace(/\*\*/g, '').replace(/\*/g, '')}` : ''] : t.replace(/\*\*/g, '').replace(/\*/g, '')) })))))))
+
+  // ----- Check before changes: require the confirmation box, portal by portal -----
+  const CONFIRM_SIDES = [['team', 'Team portal', 'Everyone on the team, admins included.'], ['employer', 'Employer portal', 'Employers’ managers and viewers.'], ['applicant', 'Job seeker portal', 'Job seekers in their account.']]
+  const CONFIRM_LEVELS = [['choice', 'Each person chooses', 'The box asks before important actions; each person can change that, or switch it off.'],
+    ['important', 'Always before important actions', 'Sending, deleting, publishing, approving, moving, payments and access. Nobody can switch it off.'],
+    ['all', 'Before every change', 'Every save, too, naming what is being changed. Nobody can switch it off.']]
+  const confirmTab = () => {
+    const pol = { ...(d.confirm || {}) }
+    const save = (k, v) => act(async () => { d.confirm = (await call('/api/system/confirm', { method: 'PUT', checked: true, body: JSON.stringify({ [k]: v }) })).confirm }, 'Saved. It applies the next time each page opens.', again)
+    return h('div', { class: 'stack' },
+      h('p', { class: 'muted', text: 'Before a change is made, a short box says what is about to happen, and what is being changed, with Continue and Cancel. Require it here so nobody changes anything without seeing what it does. Every change is still recorded in the activity log, with who made it.' }),
+      ...CONFIRM_SIDES.map(([k, label, who]) => h('section', { class: 'card sys-conf' },
+        h('div', { class: 'sys-conf-h' }, h('b', { text: label }), h('span', { class: 'fine', text: who })),
+        h('div', { class: 'sys-conf-opts', role: 'radiogroup', 'aria-label': `${label}: when to ask` }, ...CONFIRM_LEVELS.map(([v, t, sub]) => h('button', {
+          type: 'button', role: 'radio', 'aria-checked': String((pol[k] || 'choice') === v), class: `sys-conf-opt${(pol[k] || 'choice') === v ? ' on' : ''}`,
+          onclick: () => { if ((pol[k] || 'choice') !== v) save(k, v) },
+        }, h('span', { class: 'sys-radio' }), h('span', {}, h('b', { text: t }), h('small', { text: sub }))))))))
+  }
+
+  fill(box, h('div', { class: 'stack' },
+    pageHead('System', 'What has changed, what is being worked on, and taking parts down for an update.'),
+    banner,
+    subTabs('system', [
+      ['maintenance', 'Maintenance', maint, downList.length || ''],
+      ['confirm', 'Check before changes', confirmTab],
+      ['work', 'In progress', work, ongoing.filter((x) => x.status !== 'done').length || ''],
+      ['recent', 'Recent changes', recent],
+      ['released', 'Released', released],
+    ])))
+}
+
+// ---------- Billing (Admin): invoices to employers, payments, and the payment connection ----------
+const billMoney = (n, cur = 'KES') => `${cur} ${Math.round(Number(n) || 0).toLocaleString()}`
+const INV_STATUS = { draft: ['Draft', 'muted'], open: ['Waiting for payment', 'warn'], paid: ['Paid', 'ok'], void: ['Cancelled', 'muted'], refunded: ['Refunded', 'muted'] }
+const invTag = (i) => i.overdue ? h('span', { class: 'bill-tag bad', text: 'Overdue' }) : h('span', { class: `bill-tag ${INV_STATUS[i.status]?.[1] || ''}`, text: INV_STATUS[i.status]?.[0] || i.status })
+const PAY_METHOD = { mpesa: 'M-Pesa', card: 'Card', manual: 'Bank or cheque' }
+async function renderBilling() {
+  const box = document.getElementById('content')
+  if (!can('billing.manage')) { fill(box, emptyCard('Billing needs the “Billing” permission.')); return }
+  const f = state.billFilter || (state.billFilter = { status: '', company: '' })
+  let d
+  try { d = await call(`/api/billing?${new URLSearchParams(Object.entries(f).filter(([, v]) => v))}`) } catch (e) { if (e.message !== 'signed out') fill(box, emptyCard(e.message)); return }
+  if (state.page !== 'billing') return
+  const cur = d.terms.currency
+  const again = () => renderBilling()
+
+  // A new invoice: by hand, or for a hired candidate (pre-filled).
+  const newInvoice = (pre = {}) => {
+    const company = h('select', { required: true }, h('option', { value: '', text: 'Choose the employer…' }), ...d.companies.map((c) => h('option', { value: c.id, text: c.name, selected: String(pre.company_id) === String(c.id) })))
+    const kind = h('select', {}, ...[['placement', 'Placement fee'], ['plan', 'Plan subscription'], ['other', 'Something else']].map(([k, l]) => h('option', { value: k, text: l, selected: (pre.kind || 'other') === k })))
+    const plan = h('select', {}, ...(d.plans || []).map((p) => h('option', { value: p.key, text: p.name })))
+    const months = h('select', {}, ...d.terms.terms.map((m) => h('option', { value: m, text: `${m} month${m === 1 ? '' : 's'}` })))
+    const planRow = h('div', { class: 'grid-2' }, h('label', { class: 'field' }, 'Plan', plan), h('label', { class: 'field' }, 'Months', months))
+    const desc = h('input', { maxlength: 300, value: pre.description || '', placeholder: 'e.g. Placement: Jane W., Finance Officer' })
+    const amount = h('input', { type: 'number', min: 1, step: 1, value: pre.amount || '', placeholder: '0' })
+    const due = h('input', { type: 'date' })
+    const note = h('textarea', { rows: 2, maxlength: 1000, placeholder: 'Shown on the invoice (optional)' })
+    const send = h('input', { type: 'checkbox', checked: true })
+    const syncPlan = () => { planRow.hidden = kind.value !== 'plan'; if (kind.value === 'plan') { const p = d.terms.planPrices[plan.value] || 0; if (p) amount.value = p * Number(months.value); if (!desc.value || desc.dataset.auto) { desc.value = `${plan.selectedOptions[0]?.textContent || plan.value} plan, ${months.value} month${months.value === '1' ? '' : 's'}`; desc.dataset.auto = '1' } } }
+    ;[kind, plan, months].forEach((x) => x.addEventListener('change', syncPlan)); syncPlan()
+    const go = h('button', { class: 'btn btn-primary', type: 'button', text: 'Create invoice' })
+    send.addEventListener('change', () => { go.textContent = send.checked ? 'Create and send' : 'Save as draft' }); go.textContent = 'Create and send'
+    const close = openModal('New invoice', h('div', { class: 'stack' },
+      h('div', { class: 'grid-2' }, h('label', { class: 'field' }, 'Employer', company), h('label', { class: 'field' }, 'For', kind)),
+      planRow,
+      h('label', { class: 'field' }, 'Description', desc),
+      h('div', { class: 'grid-2' }, h('label', { class: 'field' }, `Amount (${cur}, with ${d.terms.vatPercent}% VAT)`, amount), h('label', { class: 'field' }, 'Due (optional)', due, h('span', { class: 'hint', text: `Default: ${d.terms.dueDays} days` }))),
+      h('label', { class: 'field' }, 'Note', note),
+      h('label', { class: 'check' }, send, 'Email it to the employer’s managers now, with a link to pay'),
+      h('div', { class: 'btn-row' }, go, h('button', { class: 'btn btn-quiet', type: 'button', text: 'Cancel', onclick: () => close() }))))
+    go.addEventListener('click', () => act(async () => {
+      const r = await call('/api/billing/invoices', { method: 'POST', body: JSON.stringify({ company_id: Number(company.value), kind: kind.value, plan: plan.value, months: Number(months.value), description: desc.value, amount: Number(amount.value), due_on: due.value, note: note.value, send: send.checked, enquiry_id: pre.enquiry_id || null }) })
+      close()
+      toast(r.invoice.status === 'open' ? `Invoice ${r.invoice.number} sent${r.emailed ? ` to ${r.emailed} manager${r.emailed === 1 ? '' : 's'}` : ' (no managers to email yet)'}` : `Draft ${r.invoice.number} saved`)
+    }, '', again))
+  }
+
+  // One invoice: its payments and what can be done with it.
+  const openInvoice = async (id) => {
+    let i
+    try { i = (await call(`/api/billing/invoices/${id}`)).invoice } catch (e) { toast(e.message, true); return }
+    const post = (what, body, msg) => act(async () => { await call(`/api/billing/invoices/${id}/${what}`, { method: 'POST', body: JSON.stringify(body || {}) }); close() }, msg, again)
+    const recAmount = h('input', { type: 'number', min: 1, value: i.due || '' })
+    const recRef = h('input', { maxlength: 60, placeholder: 'Bank reference or cheque number' })
+    const record = h('details', { class: 'bill-record' }, h('summary', { text: 'Record a bank transfer or cheque' }),
+      h('div', { class: 'stack' }, h('div', { class: 'grid-2' }, h('label', { class: 'field' }, `Amount received (${i.currency})`, recAmount), h('label', { class: 'field' }, 'Reference', recRef)),
+        h('button', { class: 'btn btn-primary btn-small', type: 'button', text: 'Record payment', onclick: () => post('record', { amount: Number(recAmount.value), receipt: recRef.value }, 'Payment recorded') })))
+    // Giving money back: card through Paystack; M-Pesa and bank recorded once sent.
+    const refund = (p) => {
+      const amt = h('input', { type: 'number', min: 1, max: p.refundable, value: p.refundable })
+      const why = h('input', { maxlength: 300, placeholder: 'e.g. Plan cancelled within the first week' })
+      const ref = h('input', { maxlength: 60, placeholder: p.method === 'mpesa' ? 'M-Pesa transaction code of the money sent back' : 'Bank reference' })
+      const go = h('button', { class: 'btn btn-primary', type: 'button', text: p.method === 'card' ? 'Refund through Paystack' : 'Record the refund' })
+      const close2 = openModal('Refund a payment', h('div', { class: 'stack' },
+        h('p', { class: 'muted', text: p.method === 'card' ? 'Paystack sends the money back to the card. It usually arrives in 5 to 10 working days.' : p.method === 'mpesa' ? 'First send the money back from your M-Pesa business account (M-Pesa org portal), then record it here with its transaction code.' : 'First send the money back by bank, then record it here.' }),
+        h('div', { class: 'grid-2' }, h('label', { class: 'field' }, `Amount (${p.currency}), up to ${billMoney(p.refundable, p.currency)}`, amt), p.method === 'card' ? null : h('label', { class: 'field' }, 'Reference', ref)),
+        h('label', { class: 'field' }, 'Reason (sent to the employer)', why),
+        h('div', { class: 'btn-row' }, go, h('button', { class: 'btn btn-quiet', type: 'button', text: 'Cancel', onclick: () => close2() }))))
+      go.addEventListener('click', () => act(async () => { await call(`/api/billing/payments/${p.id}/refund`, { method: 'POST', body: JSON.stringify({ amount: Number(amt.value), reason: why.value, receipt: ref.value }) }); close2(); close() }, 'Refund recorded', again))
+    }
+    const close = openModal(`Invoice ${i.number}`, h('div', { class: 'stack' },
+      h('div', { class: 'bill-head' }, h('div', {}, h('b', { text: i.company }), h('p', { class: 'muted', text: i.description })), invTag(i)),
+      h('div', { class: 'bill-sums' },
+        h('div', {}, h('span', { class: 'fine', text: 'Amount' }), h('b', { text: billMoney(i.amount, i.currency) })),
+        h('div', {}, h('span', { class: 'fine', text: 'Paid' }), h('b', { text: billMoney(i.paid, i.currency) })),
+        h('div', {}, h('span', { class: 'fine', text: 'Still due' }), h('b', { text: billMoney(i.due, i.currency) })),
+        h('div', {}, h('span', { class: 'fine', text: 'Due date' }), h('b', { text: i.due_on || '–' }))),
+      i.tax ? h('p', { class: 'fine', text: `Includes VAT of ${billMoney(i.tax, i.currency)}.` }) : null,
+      i.refunded ? h('p', { class: 'fine', text: `Refunded so far: ${billMoney(i.refunded, i.currency)}.` }) : null,
+      i.payments?.length ? h('table', { class: 'utable' }, h('thead', {}, h('tr', {}, ...['When', 'How', 'Amount', 'Result', 'Reference', ''].map((t) => h('th', { text: t })))),
+        h('tbody', {}, ...i.payments.map((p) => h('tr', {}, h('td', { text: agoLong(p.paid_at || p.created_at) }), h('td', { text: p.amount < 0 ? `Refund (${PAY_METHOD[p.method] || p.method})` : PAY_METHOD[p.method] || p.method }),
+          h('td', { text: `${p.amount < 0 ? '−' : ''}${billMoney(Math.abs(p.amount), p.currency)}` }),
+          h('td', {}, h('span', { class: `bill-tag ${p.amount < 0 ? 'muted' : p.status === 'paid' ? 'ok' : p.status === 'failed' ? 'bad' : 'warn'}`, title: p.note || '', text: p.amount < 0 ? 'Refunded' : p.status === 'paid' ? 'Paid' : p.status === 'failed' ? (p.failure || 'Failed') : 'Waiting' })),
+          h('td', { class: 'fine', text: p.receipt || '–' }),
+          h('td', {}, p.status === 'paid' && p.amount > 0 && p.refundable > 0 ? h('button', { class: 'link-btn', type: 'button', text: 'Refund…', onclick: () => refund(p) }) : null)))))
+        : h('p', { class: 'fine', text: 'No payments yet.' }),
+      i.status === 'open' ? record : null,
+      h('div', { class: 'btn-row' },
+        i.status === 'draft' ? h('button', { class: 'btn btn-primary', type: 'button', text: 'Send to the employer', onclick: () => post('send', {}, 'Invoice sent') }) : null,
+        h('a', { class: 'btn btn-quiet', href: `/api/billing/invoices/${i.id}/pdf`, download: '' }, icon('download'), i.status === 'paid' || i.status === 'refunded' ? 'Receipt (PDF)' : 'Invoice (PDF)'),
+        i.status === 'open' ? h('button', { class: 'btn btn-quiet', type: 'button', text: 'Email it again', onclick: () => post('send', {}, 'Invoice emailed again') }) : null,
+        i.payments?.some((p) => p.status === 'pending') ? h('button', { class: 'btn btn-quiet', type: 'button', text: 'Check waiting payments', onclick: () => post('check', {}, 'Checked with the provider') }) : null,
+        i.status !== 'paid' && i.status !== 'void' && !i.paid ? h('button', { class: 'btn btn-quiet danger', type: 'button', text: 'Cancel invoice', onclick: () => post('void', { reason: '' }, 'Invoice cancelled') }) : null)), true)
+  }
+
+  // ----- tabs -----
+  const maxM = Math.max(1, ...d.months.map((m) => m.collected))
+  const overview = () => h('div', { class: 'stack' },
+    h('div', { class: 'bill-tiles' },
+      h('div', { class: 'bill-tile' }, h('span', { text: 'Collected this month' }), h('b', { text: billMoney(d.totals.month, cur) })),
+      h('div', { class: 'bill-tile' }, h('span', { text: 'Collected this year' }), h('b', { text: billMoney(d.totals.year, cur) })),
+      h('div', { class: 'bill-tile' }, h('span', { text: 'Waiting to be paid' }), h('b', { text: billMoney(d.totals.owed, cur) })),
+      h('div', { class: `bill-tile${d.totals.overdueCount ? ' bad' : ''}` }, h('span', { text: 'Overdue' }), h('b', { text: billMoney(d.totals.overdue, cur) }), h('small', { text: `${d.totals.overdueCount} invoice${d.totals.overdueCount === 1 ? '' : 's'}` }))),
+    h('section', { class: 'card bill-chart' }, h('div', { class: 'row-between' }, h('b', { text: 'Collected each month' }), h('span', { class: 'fine', text: d.byMethod.filter((x) => x.amount).map((x) => `${PAY_METHOD[x.method]} ${billMoney(x.amount, cur)}`).join(' · ') || 'No payments this year yet' })),
+      h('div', { class: 'bill-bars', role: 'img', 'aria-label': 'Money collected each month for the last 12 months' }, ...d.months.map((m) => h('div', { class: 'bill-bar', title: `${monthName(m.month)}: ${billMoney(m.collected, cur)}` },
+        h('span', { class: 'v', style: `height:${Math.max(m.collected ? 3 : 0, (m.collected / maxM) * 100)}%` }), h('small', { text: monthName(m.month) }))))),
+    d.toInvoice.length ? h('div', { class: 'status-line' }, `${d.toInvoice.length} hired candidate${d.toInvoice.length === 1 ? ' has' : 's have'} no placement invoice yet. `, h('button', { class: 'link-btn', type: 'button', text: 'See them', onclick: () => { state.sub.billing = 'hired'; again() } })) : null)
+  const invoices = () => h('div', { class: 'stack' },
+    h('div', { class: 'row-between' },
+      h('div', { class: 'btn-row' },
+        h('select', { 'aria-label': 'Status', onchange: (e) => { f.status = e.target.value; again() } }, ...[['', 'All invoices'], ['open', 'Waiting for payment'], ['overdue', 'Overdue'], ['paid', 'Paid'], ['draft', 'Drafts'], ['void', 'Cancelled']].map(([k, l]) => h('option', { value: k, text: l, selected: f.status === k }))),
+        h('select', { 'aria-label': 'Employer', onchange: (e) => { f.company = e.target.value; again() } }, h('option', { value: '', text: 'Every employer' }), ...d.companies.map((c) => h('option', { value: c.id, text: c.name, selected: String(f.company) === String(c.id) }))))),
+    d.invoices.length ? h('div', { class: 'table-wrap flat' }, h('table', { class: 'utable bill-table' },
+      h('thead', {}, h('tr', {}, ...['Invoice', 'Employer', 'For', 'Amount', 'Still due', 'Due', 'Status'].map((t) => h('th', { text: t })))),
+      h('tbody', {}, ...d.invoices.map((i) => h('tr', { class: 'click', tabindex: 0, onclick: () => openInvoice(i.id), onkeydown: (e) => { if (e.key === 'Enter') openInvoice(i.id) } },
+        h('td', {}, h('b', { text: i.number })), h('td', { text: i.company }), h('td', { class: 'fine', text: i.description }),
+        h('td', { text: billMoney(i.amount, i.currency) }), h('td', { text: i.status === 'open' ? billMoney(i.due, i.currency) : '–' }), h('td', { class: 'fine', text: i.due_on || '–' }), h('td', {}, invTag(i))))))) : emptyCard(f.status || f.company ? 'No invoices match.' : 'No invoices yet. Employers can renew their plan from their portal, or create one here.'))
+  const hired = () => h('div', { class: 'stack' },
+    h('p', { class: 'muted', text: `Candidates moved to Hired on an employer’s vacancy, with no placement invoice yet. The fee is suggested from the latest offer (${d.terms.placementFee.kind === 'percent' ? `${d.terms.placementFee.value}% of the yearly salary` : billMoney(d.terms.placementFee.value, cur)}); you can change it.` }),
+    d.toInvoice.length ? h('div', { class: 'table-wrap flat' }, h('table', { class: 'utable' },
+      h('thead', {}, h('tr', {}, ...['Candidate', 'Vacancy', 'Employer', 'Hired', 'Suggested fee', ''].map((t) => h('th', { text: t })))),
+      h('tbody', {}, ...d.toInvoice.map((x) => h('tr', {},
+        h('td', {}, h('a', { href: `#/${x.ref}`, text: x.name })), h('td', { text: x.title }), h('td', { text: x.company }), h('td', { class: 'fine', text: agoLong(x.updated_at) }),
+        h('td', {}, x.suggested ? billMoney(x.suggested, cur) : '–', h('small', { class: 'fine bill-basis', text: { offer: 'From the offer', vacancy: 'From the vacancy’s salary', fixed: d.terms.placementFee.kind === 'fixed' ? 'Fixed fee' : 'Minimum fee', none: 'No salary on the offer or vacancy' }[x.basis] || '' })),
+        h('td', {}, h('button', { class: 'btn btn-quiet btn-small', type: 'button', text: 'Invoice', onclick: () => newInvoice({ company_id: x.company_id, kind: 'placement', description: `Placement: ${x.name}, ${x.title}`, amount: x.suggested || '', enquiry_id: x.id }) }))))))) : emptyCard('Everyone hired has been invoiced.'))
+  const setup = () => {
+    const t = d.terms
+    const ro = !d.canSetUp
+    const prices = Object.fromEntries((d.plans || []).map((p) => [p.key, p.name]))
+    const planKeys = [...new Set([...Object.keys(prices), ...Object.keys(t.planPrices)])]
+    const priceIn = Object.fromEntries(planKeys.map((k) => [k, h('input', { type: 'number', min: 0, value: t.planPrices[k] || '', placeholder: 'Not sold online', disabled: ro })]))
+    const fee = h('input', { type: 'number', min: 0, value: t.placementFee.value, disabled: ro })
+    const feeKind = h('select', { disabled: ro }, h('option', { value: 'percent', text: '% of yearly salary', selected: t.placementFee.kind === 'percent' }), h('option', { value: 'fixed', text: `Fixed amount (${cur})`, selected: t.placementFee.kind === 'fixed' }))
+    const dueDays = h('input', { type: 'number', min: 0, max: 90, value: t.dueDays, disabled: ro })
+    const feeMin = h('input', { type: 'number', min: 0, value: t.placementMin || '', placeholder: 'No minimum', disabled: ro })
+    const remind = h('input', { type: 'checkbox', checked: t.reminders !== false, disabled: ro })
+    const vat = h('input', { type: 'number', min: 0, max: 30, step: 0.5, value: t.vatPercent, disabled: ro })
+    const prefix = h('input', { maxlength: 8, value: t.prefix, disabled: ro })
+    const note = h('textarea', { rows: 3, maxlength: 1000, text: t.note, disabled: ro, placeholder: 'e.g. Bank: … Account: … KRA PIN: …' })
+    const terms = [1, 3, 6, 12, 24].map((m) => [m, h('input', { type: 'checkbox', checked: t.terms.includes(m), disabled: ro })])
+    const saveTerms = () => act(() => call('/api/billing/terms', { method: 'PUT', body: JSON.stringify({ currency: cur, planPrices: Object.fromEntries(planKeys.map((k) => [k, Number(priceIn[k].value) || 0])), terms: terms.filter(([, c]) => c.checked).map(([m]) => m), placementFee: { kind: feeKind.value, value: Number(fee.value) }, placementMin: Number(feeMin.value) || 0, reminders: remind.checked, dueDays: Number(dueDays.value), vatPercent: Number(vat.value), prefix: prefix.value, note: note.value }) }), 'Payment settings saved', again)
+    const mp = d.methods.mpesa, cd = d.methods.card
+    const mEnv = h('select', { disabled: ro }, h('option', { value: 'sandbox', text: 'Sandbox (testing)', selected: mp.env !== 'live' }), h('option', { value: 'live', text: 'Live', selected: mp.env === 'live' }))
+    const mType = h('select', { disabled: ro }, h('option', { value: 'paybill', text: 'Paybill', selected: mp.type !== 'till' }), h('option', { value: 'till', text: 'Till (Buy Goods)', selected: mp.type === 'till' }))
+    const mShort = h('input', { value: mp.shortcode || '', placeholder: 'e.g. 174379', disabled: ro }), mTill = h('input', { value: mp.till || '', placeholder: 'Till number', disabled: ro })
+    const secret = (ph) => h('input', { type: 'password', autocomplete: 'off', placeholder: ph, disabled: ro })
+    const mKey = secret(mp.ready ? 'Saved; type to replace' : 'Consumer key'), mSec = secret(mp.ready ? 'Saved; type to replace' : 'Consumer secret'), mPass = secret(mp.ready ? 'Saved; type to replace' : 'Passkey')
+    const cPub = h('input', { value: cd.publicKey || '', placeholder: 'pk_test_…', disabled: ro }), cSec = secret(cd.ready ? 'Saved; type to replace' : 'sk_test_…')
+    const conn = (what, body) => act(() => call(`/api/billing/${what}`, { method: 'PUT', body: JSON.stringify(body) }), what === 'mpesa' ? 'M-Pesa connected' : 'Card payments connected', again)
+    const off = (what) => act(() => call(`/api/billing/${what}`, { method: 'DELETE' }), 'Disconnected', again)
+    const status = (m, label) => h('span', { class: `bill-tag ${m.ready ? 'ok' : 'muted'}`, text: m.ready ? `${label}${m.env === 'sandbox' || m.test ? ' · test mode' : ''}` : 'Not connected' })
+    return h('div', { class: 'stack' },
+      ro ? h('div', { class: 'lock-note', text: 'Only an admin can change payment settings.' }) : null,
+      h('section', { class: 'card stack' }, h('div', { class: 'row-between' }, h('h3', { text: 'M-Pesa (Daraja)' }), status(mp, 'Connected')),
+        h('p', { class: 'fine', text: 'Employers get a prompt on their phone and enter their M-Pesa PIN. Create an app at developer.safaricom.co.ke (Lipa Na M-Pesa Online) and paste its keys here. Start in sandbox to test.' }),
+        h('div', { class: 'grid-2' }, h('label', { class: 'field' }, 'Mode', mEnv), h('label', { class: 'field' }, 'Account type', mType)),
+        h('div', { class: 'grid-2' }, h('label', { class: 'field' }, 'Paybill or store number', mShort), h('label', { class: 'field' }, 'Till number (Buy Goods only)', mTill)),
+        h('div', { class: 'grid-2' }, h('label', { class: 'field' }, 'Consumer key', mKey), h('label', { class: 'field' }, 'Consumer secret', mSec)),
+        h('label', { class: 'field' }, 'Passkey', mPass),
+        ro ? null : h('div', { class: 'btn-row' }, h('button', { class: 'btn btn-primary btn-small', type: 'button', text: mp.ready ? 'Save and test' : 'Connect and test', onclick: () => conn('mpesa', { env: mEnv.value, type: mType.value, shortcode: mShort.value, till: mTill.value, key: mKey.value, secret: mSec.value, passkey: mPass.value }) }),
+          mp.ready ? h('button', { class: 'btn btn-quiet btn-small danger', type: 'button', text: 'Disconnect', onclick: () => off('mpesa') }) : null)),
+      h('section', { class: 'card stack' }, h('div', { class: 'row-between' }, h('h3', { text: 'Card (Paystack)' }), status(cd, 'Connected')),
+        h('p', { class: 'fine' }, 'Employers pay by card on Paystack’s secure page. Copy the keys from Paystack → Settings → API keys, and set the webhook URL there to ', h('code', { text: `${location.origin}/api/pay/card/webhook` }), '.'),
+        h('div', { class: 'grid-2' }, h('label', { class: 'field' }, 'Public key', cPub), h('label', { class: 'field' }, 'Secret key', cSec)),
+        ro ? null : h('div', { class: 'btn-row' }, h('button', { class: 'btn btn-primary btn-small', type: 'button', text: cd.ready ? 'Save and test' : 'Connect and test', onclick: () => conn('card', { publicKey: cPub.value, secret: cSec.value }) }),
+          cd.ready ? h('button', { class: 'btn btn-quiet btn-small danger', type: 'button', text: 'Disconnect', onclick: () => off('card') }) : null)),
+      h('section', { class: 'card stack' }, h('h3', { text: 'Prices and invoices' }),
+        h('p', { class: 'fine', text: `Monthly price of each employer plan, in ${cur}. Plans with a price can be renewed or bought in the employer portal.` }),
+        planKeys.length ? h('div', { class: 'grid-2' }, ...planKeys.map((k) => h('label', { class: 'field' }, prices[k] || k, priceIn[k]))) : h('p', { class: 'fine', text: 'Add plans under Admin → Portals → Employer plans first.' }),
+        h('div', { class: 'field' }, 'Months employers can pay for at once', h('div', { class: 'btn-row' }, ...terms.map(([m, c]) => h('label', { class: 'check' }, c, `${m}`)))),
+        h('div', { class: 'grid-2' }, h('label', { class: 'field' }, 'Placement fee', fee), h('label', { class: 'field' }, 'Fee is', feeKind)),
+        h('label', { class: 'field' }, `Minimum placement fee (${cur})`, feeMin, h('span', { class: 'hint', text: 'Used when the offer and the vacancy have no salary, or the percentage comes to less.' })),
+        h('div', { class: 'grid-2' }, h('label', { class: 'field' }, 'Days to pay', dueDays), h('label', { class: 'field' }, 'VAT included (%)', vat)),
+        h('label', { class: 'check' }, remind, 'Email payment reminders: 3 days before the due date, on the day, then 7, 14 and 30 days after'),
+        h('label', { class: 'field' }, 'Invoice number prefix', prefix),
+        h('label', { class: 'field' }, 'Note on every invoice', note),
+        ro ? null : h('div', { class: 'btn-row' }, h('button', { class: 'btn btn-primary btn-small', type: 'button', text: 'Save', onclick: saveTerms }))))
+  }
+  fill(box, h('div', { class: 'stack' },
+    pageHead('Billing', 'Invoices to employers, and payments by M-Pesa, card or bank.', h('button', { class: 'btn btn-primary', type: 'button', onclick: () => newInvoice() }, icon('plus'), 'New invoice')),
+    !d.methods.mpesa.ready && !d.methods.card.ready ? h('div', { class: 'status-line' }, 'No payment method is connected yet, so employers can’t pay online. ', h('button', { class: 'link-btn', type: 'button', text: 'Connect M-Pesa or card', onclick: () => { state.sub.billing = 'setup'; again() } })) : null,
+    subTabs('billing', [
+      ['overview', 'Overview', overview],
+      ['invoices', 'Invoices', invoices, d.invoices.filter((i) => i.status === 'open').length || ''],
+      ['hired', 'Hired, not invoiced', hired, d.toInvoice.length || ''],
+      ['setup', 'Payment settings', setup],
+    ])))
 }

@@ -10,6 +10,8 @@ import {
 const app = document.getElementById('app')
 let data = null
 let jobs = []
+/** Pages our team switched off or renamed (Admin → Portals → Portal pages). */
+let pageCfg = { hidden: [], labels: {} }
 const PAGES = ['dashboard', 'vacancies', 'applications', 'saved', 'profile', 'alerts', 'privacy', 'settings']
 // #apply=<slug> (from the website's Apply button) opens Find jobs with that job's form ready.
 const applyTarget = () => { const m = location.hash.match(/^#apply=([\w-]+)$/); return m ? m[1] : '' }
@@ -31,6 +33,7 @@ async function start() {
   try {
     const me = await api('/me')
     if (me.kind !== 'applicant') { const e = new Error('Please sign in.'); e.signedOut = true; throw e }
+    if (me.pages) pageCfg = me.pages
     const [d, j] = await Promise.all([api('/applicant'), fetch('/api/jobs').then((r) => r.json()).catch(() => ({ jobs: [] }))])
     data = d; jobs = j.jobs || []
     if (data.me?.display) applyDisplay(data.me.display)
@@ -55,7 +58,8 @@ const active = () => data.applications.filter((a) => !a.step.final)
 
 function draw() {
   const todo = data.applications.reduce((n, a) => n + a.todo.length, 0)
-  const nav = [
+  if (pageCfg.hidden.includes(tab)) { go('dashboard'); return }
+  const allNav = [
     { key: 'dashboard', label: 'Dashboard', icon: 'home', primary: true },
     { key: 'vacancies', label: 'Find jobs', icon: 'search', primary: true },
     { key: 'applications', label: 'My applications', short: 'Applied', icon: 'file', badge: todo || null, primary: true },
@@ -65,6 +69,8 @@ function draw() {
     { key: 'privacy', label: 'Privacy & account', icon: 'shield', section: 'Account' },
     { key: 'settings', label: 'Settings', icon: 'gear', section: 'Account' },
   ]
+  // Pages switched off by our team are left out; renamed ones get their new name.
+  const nav = allNav.filter((n) => !pageCfg.hidden.includes(n.key)).map((n) => pageCfg.labels[n.key] ? { ...n, label: pageCfg.labels[n.key], short: pageCfg.labels[n.key] } : n)
   const titled = (title, sub, body) => h('div', { class: 'stack-lg' }, pageHead(title, sub), body)
   const main = tab === 'vacancies' ? vacancies() : tab === 'applications' ? applications() : tab === 'saved' ? savedJobs()
     : tab === 'profile' ? titled('Profile & CV', 'Used to fill in your applications. Our recruiters see it with them.', profile())

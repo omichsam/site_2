@@ -14,7 +14,7 @@ export interface Assignment {
   /** Email the new owner as well as the alert list. */
   notifyOwner: boolean
 }
-/** Inbox automation (Settings → Workflow → Follow-ups & alerts) and quick replies (Messages → Reply templates). */
+/** Inbox automation (Settings → Inbox & forms → Follow-ups & reminders) and quick replies (Emails & templates → Reply templates). */
 export interface InboxAuto {
   /** After a reply is sent, set a follow-up this many days later if none is set. 0: off. */
   followUpDays: number
@@ -81,8 +81,14 @@ export interface Settings {
   setup: SetupState
   /** Applicant and client portals: whether one email can hold both a job seeker and an employer profile (admins switch it in Settings → Demo accounts). */
   portalAccess: { dualProfiles: boolean }
+  /** Which pages the employer portal and job seeker accounts show, and what they're called (Admin → Portals → Portal pages). */
+  portalPages: { client: PortalPageSet; applicant: PortalPageSet }
+  /** What employers may use in their portal (Settings → Portals → AI & messaging). Read it with employerPolicy(). */
+  employerPortal: Partial<EmployerPortal>
   /** What each employer subscription includes (Admin → Employer plans). The first plan is the free one companies fall back to. */
   employerPlans: EmployerPlan[]
+  /** Who may change each Settings group: admins only, people who manage settings (the default), or the whole team. */
+  settingsAccess: Partial<Record<AccessGroup, AccessLevel>>
 }
 
 // ---------- recruitment ----------
@@ -140,7 +146,8 @@ export interface Recruitment {
   /** The offer letter, with fill-ins such as {name}, {position}, {salary}, {start_date}. */
   offerLetter: string
   /** An email offered when an application moves to a stage (the team confirms or edits it first). Keyed by stage. */
-  stageEmails: Record<string, { on: boolean; text: string }>
+  /** more: other versions of the email, chosen when moving an application. */
+  stageEmails: Record<string, { on: boolean; text: string; more?: { name: string; text: string }[] }>
   /** The email inviting candidates to choose an interview time. */
   slotEmail: string
   /** Applicants get a private link to follow their application, send documents, book interviews, answer the offer and withdraw. */
@@ -292,7 +299,7 @@ function cleanNav(raw: unknown): NavConfig {
     ...(clean(x.groupsReset, 40) ? { groupsReset: clean(x.groupsReset, 40) } : {}),
   }
 }
-/** Settings → Workflow → Forms: what the website may send. */
+/** Settings → Inbox & forms → Website forms: what the website may send. */
 export interface Intake {
   contactOpen: boolean
   cvOpen: boolean
@@ -328,11 +335,40 @@ export interface ApiSettings {
   webhookFailures: number
 }
 
-export const GENERAL_DEFAULTS: General = { portalName: 'Avenyra Portal', defaultDensity: 'compact', navGroups: 'open', pageSize: 50 }
+export const GENERAL_DEFAULTS: General = { portalName: 'Avenyra Portal', defaultDensity: 'compact', navGroups: 'current', pageSize: 50 }
 export const INTAKE_DEFAULTS: Intake = { contactOpen: true, cvOpen: true, closedMessage: 'This form is closed for now. Please email us instead.', perHour: 20, extraOrigins: [], cvMaxMb: 5 }
 export const USER_DEFAULTS: UserDefaults = { defaultRole: 'staff', inviteNote: '', selfEdit: true, ownerList: 'everyone' }
 export const API_DEFAULTS: ApiSettings = { enabled: true, perMinute: 60, maxKeyDays: 365, webhookFailures: 20 }
 const MERGED = ['security', 'general', 'intake', 'userDefaults', 'api', 'recruitment', 'setup', 'inbox', 'portalAccess']
+
+/** Pages of the two outside portals. Those marked always stay on: people need them to find their way or look after their account. */
+export const PORTAL_PAGES = {
+  client: [
+    ['dashboard', 'Recruitment overview', true], ['jobs', 'Vacancies'], ['candidates', 'All candidates'], ['screening', 'Screening'], ['shortlist', 'Shortlisted'],
+    ['interviews', 'Interviews'], ['offers', 'Offers & hires'], ['reports', 'Reports'], ['team', 'Team'], ['plan', 'Plan & subscription'], ['settings', 'Settings', true],
+  ],
+  applicant: [
+    ['dashboard', 'Dashboard', true], ['vacancies', 'Find jobs'], ['applications', 'My applications', true], ['saved', 'Saved jobs'], ['profile', 'Profile & CV'],
+    ['alerts', 'Job alerts'], ['privacy', 'Privacy & account', true], ['settings', 'Settings', true],
+  ],
+} as const satisfies Record<'client' | 'applicant', readonly (readonly [string, string, boolean?])[]>
+/** Pages switched off, and pages renamed (key → name). */
+export interface PortalPageSet { hidden: string[]; labels: Record<string, string> }
+
+/** Keeps only real pages that may be switched off, and short names. */
+export function cleanPageSet(side: 'client' | 'applicant', v: unknown): PortalPageSet {
+  const o = (v && typeof v === 'object' ? v : {}) as { hidden?: unknown; labels?: unknown }
+  const list = PORTAL_PAGES[side] as readonly (readonly [string, string, boolean?])[]
+  const can = new Set(list.filter((p) => !p[2]).map((p) => p[0]))
+  const all = new Set(list.map((p) => p[0]))
+  const hidden = Array.isArray(o.hidden) ? [...new Set(o.hidden.map(String).filter((k) => can.has(k)))] : []
+  const labels: Record<string, string> = {}
+  if (o.labels && typeof o.labels === 'object') for (const [k, t] of Object.entries(o.labels as Record<string, unknown>)) {
+    const name = clean(t, 40)
+    if (all.has(k) && name) labels[k] = name
+  }
+  return { hidden, labels }
+}
 
 /** The employer portal tools a plan can include. */
 export const PLAN_FEATURES = {
@@ -421,6 +457,9 @@ export function defaults(env: Env): Settings {
     recruitment: structuredClone(RECRUITMENT_DEFAULTS),
     setup: { dismissed: false, done: [] },
     portalAccess: { dualProfiles: false },
+    portalPages: { client: { hidden: [], labels: {} }, applicant: { hidden: [], labels: {} } },
+    employerPortal: {},
+    settingsAccess: {},
     employerPlans: [
       plan('starter', 'Starter', 'Free', 1, ['postJobs', 'notes']),
       plan('professional', 'Professional', '', 5, ['postJobs', 'pipeline', 'notes', 'interviews', 'cvDownload', 'reports', 'export', 'team']),
@@ -445,6 +484,45 @@ export function defaults(env: Env): Settings {
 // other running copies of the Worker pick changes up within CACHE_MS.
 const CACHE_MS = 15_000
 let cache: { at: number; value: Settings } | null = null
+
+// ---------- who may change which settings ----------
+
+export const ACCESS_LEVELS = ['admin', 'managers', 'team'] as const
+export type AccessLevel = (typeof ACCESS_LEVELS)[number]
+/** The Settings groups an admin can share or keep to admins. (Portals and integrations have fixed access.) */
+export const ACCESS_GROUPS = { general: 'General', inbox: 'Inbox & forms', emails: 'Emails & templates', hiring: 'Hiring process', ai: 'AI assistant', email: 'Email & phone', people: 'Users & security', data: 'Privacy & data' } as const
+export type AccessGroup = keyof typeof ACCESS_GROUPS
+/** Where each saved setting is shown; the first match wins, so the more specific paths come first. */
+const GROUP_OF: [string, AccessGroup][] = [
+  ['inbox.quickReplies', 'emails'], ['recruitment.emails', 'emails'], ['recruitment.stageEmails', 'emails'], ['recruitment.slotEmail', 'emails'],
+  ['recruitment.aiAssist', 'ai'],
+  ['recruitment.applicantLink', 'data'], ['recruitment.blindScreening', 'data'], ['recruitment.cvReading', 'data'], ['recruitment.candidateMonths', 'data'], ['recruitment.poolMonths', 'data'],
+  ['recruitment', 'hiring'], ['general', 'general'],
+  ['intake', 'inbox'], ['assignment', 'inbox'], ['inbox', 'inbox'], ['replyTargetHours', 'inbox'], ['replyPromise', 'inbox'], ['teamEmails', 'inbox'], ['contactEmails', 'inbox'], ['cvEmails', 'inbox'], ['digest', 'inbox'],
+  ['confirmContact', 'emails'], ['confirmCv', 'emails'], ['signature', 'emails'], ['templates', 'emails'],
+  ['senderName', 'email'], ['senderEmail', 'email'],
+  ['security', 'people'], ['userDefaults', 'people'],
+  ['retentionMonths', 'data'], ['cvMonths', 'data'], ['auditMonths', 'data'],
+]
+export const groupOfSetting = (path: string): AccessGroup | null => GROUP_OF.find(([p]) => path === p || path.startsWith(`${p}.`))?.[1] ?? null
+export const accessOf = (s: Settings, g: AccessGroup): AccessLevel => s.settingsAccess?.[g] ?? 'managers'
+/** Can this person change settings at this level? isAdmin: the admin role; manages: has “settings.manage”. */
+export const mayChange = (level: AccessLevel, isAdmin: boolean, manages: boolean) => isAdmin || (level === 'team' ? true : level === 'managers' ? manages : false)
+/** The settings a save would change, as paths (recruitment and inbox are looked at one level down). */
+export function changedPaths(before: Settings, after: Partial<Settings>): string[] {
+  const out: string[] = []
+  const b = before as unknown as Record<string, unknown>
+  for (const [k, v] of Object.entries(after)) {
+    const old = b[k]
+    if (JSON.stringify(old) === JSON.stringify(v)) continue
+    if ((k === 'recruitment' || k === 'inbox') && v && typeof v === 'object' && old && typeof old === 'object') {
+      for (const sub of new Set([...Object.keys(v), ...Object.keys(old)])) {
+        if (JSON.stringify((old as Record<string, unknown>)[sub]) !== JSON.stringify((v as Record<string, unknown>)[sub])) out.push(`${k}.${sub}`)
+      }
+    } else out.push(k)
+  }
+  return out
+}
 
 export async function settings(env: Env): Promise<Settings> {
   if (cache && Date.now() - cache.at < CACHE_MS) return cache.value
@@ -477,6 +555,11 @@ export function validate(env: Env, input: Record<string, unknown>): { ok: true; 
     return [...new Set(arr)]
   }
   const text = (v: unknown, max: number) => clean(v, max, true)
+
+  if ('settingsAccess' in input) {
+    const x = (input.settingsAccess && typeof input.settingsAccess === 'object' ? input.settingsAccess : {}) as Record<string, unknown>
+    out.settingsAccess = Object.fromEntries(Object.keys(ACCESS_GROUPS).filter((g) => (ACCESS_LEVELS as readonly string[]).includes(String(x[g])) && x[g] !== 'managers').map((g) => [g, x[g] as AccessLevel]))
+  }
 
   if ('senderName' in input) {
     const v = clean(input.senderName, 80).replace(/[<>"]/g, '')
@@ -514,7 +597,7 @@ export function validate(env: Env, input: Record<string, unknown>): { ok: true; 
   }
   if ('templates' in input) {
     const t = (input.templates ?? {}) as Record<string, unknown>
-    const one = (arr: unknown) => (Array.isArray(arr) ? arr : []).slice(0, 15)
+    const one = (arr: unknown) => (Array.isArray(arr) ? arr : []).slice(0, 50)
       .map((x) => ({ name: clean((x as Template)?.name, 60), body: text((x as Template)?.body, 5000) }))
       .filter((x) => x.name && x.body)
     out.templates = { enquiry: one(t.enquiry), cv: one(t.cv) }
@@ -595,7 +678,7 @@ export function validate(env: Env, input: Record<string, unknown>): { ok: true; 
     out.general = {
       portalName: clean(x.portalName, 60) || GENERAL_DEFAULTS.portalName,
       defaultDensity: x.defaultDensity === 'comfortable' ? 'comfortable' : 'compact',
-      navGroups: x.navGroups === 'current' || x.navGroups === 'closed' ? x.navGroups : 'open',
+      navGroups: x.navGroups === 'open' || x.navGroups === 'closed' ? x.navGroups : 'current',
       pageSize,
       nav: cleanNav(x.nav),
     }
@@ -646,7 +729,7 @@ export function validate(env: Env, input: Record<string, unknown>): { ok: true; 
   return { ok: true, value: out }
 }
 
-/** Website addresses allowed to send forms: SITE_ORIGIN plus Settings → Workflow → Forms. */
+/** Website addresses allowed to send forms: SITE_ORIGIN plus Settings → Inbox & forms → Website forms. */
 export async function allowedOrigins(env: Env) {
   return [...new Set([...list(env.SITE_ORIGIN), ...(await settings(env)).intake.extraOrigins])]
 }
@@ -834,9 +917,70 @@ function validStageEmails(v: unknown, stages: Stage[]): Recruitment['stageEmails
   const x = (v && typeof v === 'object' ? v : RECRUITMENT_DEFAULTS.stageEmails) as Record<string, unknown>
   const out: Recruitment['stageEmails'] = {}
   for (const st of stages) {
-    const e = (x[st.key] ?? null) as { on?: unknown; text?: unknown } | null
+    const e = (x[st.key] ?? null) as { on?: unknown; text?: unknown; more?: unknown } | null
     const text = clean(e?.text, 5000, true)
-    if (text) out[st.key] = { on: e?.on === true, text }
+    const more = (Array.isArray(e?.more) ? e.more : []).slice(0, 10)
+      .map((v, i) => ({ name: clean((v as { name?: unknown })?.name, 60) || `Version ${i + 2}`, text: clean((v as { text?: unknown })?.text, 5000, true) }))
+      .filter((v) => v.text)
+    if (text || more.length) out[st.key] = { on: e?.on === true, text, ...(more.length ? { more } : {}) }
   }
   return out
+}
+
+// ---------- what employers may use: AI, messages, phone alerts ----------
+
+export const AI_TASKS = ['screen', 'reply', 'schedule', 'chase', 'brief'] as const
+export const AI_MODES = ['off', 'suggest', 'approve', 'auto'] as const
+export const PHONE_EVENTS = ['shared', 'booking', 'reply', 'offer'] as const
+export type AiTask = (typeof AI_TASKS)[number]
+export type AiMode = (typeof AI_MODES)[number]
+type PhoneEvent = (typeof PHONE_EVENTS)[number]
+
+/**
+ * The team's rules for the employer portal. Employers choose their own settings inside these:
+ * an AI task's mode up to the most allowed, their own tone and quiet hours when allowed, and so on.
+ */
+export interface EmployerPortal {
+  ai: { on: boolean; readAdverts: boolean; tasks: Record<AiTask, AiMode>; approveEmails: boolean; dailyLimit: number; tone: 'warm' | 'formal' | 'brief'; ownTone: boolean }
+  messages: { on: boolean }
+  phone: { on: boolean; whatsapp: boolean; sms: boolean; events: Record<PhoneEvent, boolean> }
+  quiet: { on: boolean; from: string; to: string; weekends: boolean; ownHours: boolean }
+  summary: { on: boolean; freq: 'instant' | 'daily' | 'weekly'; at: string }
+  previews: { careers: boolean; scorecards: boolean; offers: boolean; integrations: boolean }
+}
+
+const EP_DEFAULTS: EmployerPortal = {
+  ai: { on: true, readAdverts: true, tasks: { screen: 'approve', reply: 'approve', schedule: 'approve', chase: 'approve', brief: 'auto' }, approveEmails: true, dailyLimit: 50, tone: 'warm', ownTone: true },
+  messages: { on: true },
+  phone: { on: false, whatsapp: true, sms: true, events: { shared: true, booking: true, reply: true, offer: true } },
+  quiet: { on: false, from: '19:00', to: '07:00', weekends: true, ownHours: true },
+  summary: { on: true, freq: 'instant', at: '08:00' },
+  previews: { careers: true, scorecards: true, offers: true, integrations: true },
+}
+export const AI_LIMITS = [20, 50, 100, 250]
+
+/** The employer portal rules, every value checked and filled in from the defaults. */
+export function employerPolicy(raw: unknown): EmployerPortal {
+  const v = (raw && typeof raw === 'object' ? raw : {}) as Record<string, Record<string, unknown>>
+  const d = EP_DEFAULTS
+  const bool = (x: unknown, def: boolean) => (typeof x === 'boolean' ? x : def)
+  const one = <T extends string>(x: unknown, list: readonly T[], def: T): T => (list.includes(x as T) ? (x as T) : def)
+  const time = (x: unknown, def: string) => (typeof x === 'string' && /^([01]\d|2[0-3]):00$/.test(x) ? x : def)
+  const ai = v.ai ?? {}, ph = v.phone ?? {}, q = v.quiet ?? {}, sm = v.summary ?? {}, pv = v.previews ?? {}
+  const tasks = (ai.tasks ?? {}) as Record<string, unknown>
+  const events = (ph.events ?? {}) as Record<string, unknown>
+  return {
+    ai: {
+      on: bool(ai.on, d.ai.on), readAdverts: bool(ai.readAdverts, d.ai.readAdverts),
+      tasks: Object.fromEntries(AI_TASKS.map((k) => [k, one(tasks[k], AI_MODES, d.ai.tasks[k])])) as Record<AiTask, AiMode>,
+      approveEmails: bool(ai.approveEmails, d.ai.approveEmails), dailyLimit: AI_LIMITS.includes(Number(ai.dailyLimit)) ? Number(ai.dailyLimit) : d.ai.dailyLimit,
+      tone: one(ai.tone, ['warm', 'formal', 'brief'] as const, d.ai.tone), ownTone: bool(ai.ownTone, d.ai.ownTone),
+    },
+    messages: { on: bool(v.messages?.on, d.messages.on) },
+    phone: { on: bool(ph.on, d.phone.on), whatsapp: bool(ph.whatsapp, d.phone.whatsapp), sms: bool(ph.sms, d.phone.sms),
+      events: Object.fromEntries(PHONE_EVENTS.map((k) => [k, bool(events[k], d.phone.events[k])])) as Record<PhoneEvent, boolean> },
+    quiet: { on: bool(q.on, d.quiet.on), from: time(q.from, d.quiet.from), to: time(q.to, d.quiet.to), weekends: bool(q.weekends, d.quiet.weekends), ownHours: bool(q.ownHours, d.quiet.ownHours) },
+    summary: { on: bool(sm.on, d.summary.on), freq: one(sm.freq, ['instant', 'daily', 'weekly'] as const, d.summary.freq), at: time(sm.at, d.summary.at) },
+    previews: { careers: bool(pv.careers, d.previews.careers), scorecards: bool(pv.scorecards, d.previews.scorecards), offers: bool(pv.offers, d.previews.offers), integrations: bool(pv.integrations, d.previews.integrations) },
+  }
 }

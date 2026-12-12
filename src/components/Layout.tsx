@@ -6,6 +6,7 @@ import Footer from './Footer'
 import ScrollTopButton from './ScrollTopButton'
 import Announcement from './Announcement'
 import Extra from './Extra'
+import Maintenance from './Maintenance'
 import { SocialRail, WhatsAppButton } from './Social'
 import { useRouteMeta } from '../lib/usePageMeta'
 import { startClickTracking, trackPage } from '../lib/analytics'
@@ -54,6 +55,7 @@ export default function Layout({ children }: { children: ReactNode }) {
       <ScrollTopButton />
       <WhatsAppButton />
       <SocialRail />
+      <Maintenance />
     </div>
   )
 }

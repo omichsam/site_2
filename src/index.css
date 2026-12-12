@@ -52,3 +52,62 @@ button { cursor: pointer; }
 @media (prefers-reduced-motion: reduce) {
   .m-collapse-chevron { transition: none; }
 }
+
+/* ---------- Drop-downs (every form on the site) ----------
+   Closed: one chevron in place of each browser's own arrow. Open (Chrome and Edge): a rounded card
+   with roomy rows and a tick on the chosen one. :where() keeps it below each form's own styles. */
+:where(select:not([multiple]):not([size])) {
+  appearance: none; -webkit-appearance: none; cursor: pointer; padding-right: 36px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none'%3E%3Cpath d='M3 4.5l3 3 3-3' stroke='%23271E60' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat; background-position: right 12px center; background-size: 12px 12px;
+}
+@supports (appearance: base-select) {
+  :where(select:not([multiple]):not([size])), :where(select:not([multiple]):not([size]))::picker(select) { appearance: base-select; }
+  :where(select:not([multiple]):not([size])) { background-image: none; display: inline-flex; align-items: center; gap: 8px; padding-right: 12px; }
+  :where(select:not([multiple]):not([size]))::picker-icon {
+    content: ""; flex: none; width: 12px; height: 12px; margin-left: auto; background: currentColor; opacity: .75;
+    -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none'%3E%3Cpath d='M3 4.5l3 3 3-3' stroke='%23000' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none'%3E%3Cpath d='M3 4.5l3 3 3-3' stroke='%23000' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
+    transition: transform .18s ease;
+  }
+  :where(select:open)::picker-icon { transform: rotate(180deg); }
+  :where(select)::picker(select) {
+    margin-block: 6px; padding: 5px; min-width: max(anchor-size(width), 180px); max-height: min(360px, 60vh);
+    border: 1px solid rgba(39, 30, 96, .12); border-radius: 12px; background: #fff; color: #1c1830;
+    box-shadow: 0 18px 40px -16px rgba(29, 22, 80, .35), 0 2px 6px rgba(29, 22, 80, .06);
+  }
+  :where(select) option {
+    display: flex; align-items: center; gap: 10px; min-height: 38px; padding: 8px 10px; border-radius: 8px;
+    font-size: 15px; font-weight: 500; color: #1c1830; background: transparent; cursor: pointer;
+  }
+  :where(select) option:hover, :where(select) option:focus-visible { background: rgba(113, 73, 204, .08); outline: none; }
+  :where(select) option:checked { background: rgba(223, 110, 40, .1); color: #271E60; font-weight: 600; }
+  :where(select) option::checkmark { content: "\2713"; order: 1; margin-left: auto; color: #DF6E28; font-weight: 700; }
+  :where(select) option[value=""] { color: #5a5478; }
+  :where(select) option[value=""]::checkmark { content: none; }
+  :where(select) option:disabled { color: #a39cbb; cursor: default; }
+}
+
+/* ---------- Down for maintenance (components/Maintenance.tsx) ---------- */
+.mt-site { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; padding: 24px; background: radial-gradient(circle at 20% 10%, #efe9fb, transparent 50%), #f6f4fa; }
+.mt-site-card { width: 100%; max-width: 460px; padding: 36px 32px; border: 1px solid #e7e3f0; border-radius: 20px; background: #fff; box-shadow: 0 24px 60px -30px rgba(39, 30, 96, .35); text-align: center; }
+.mt-site-card img { display: block; height: auto; margin: 0 auto 22px; }
+.mt-site-card h1 { margin: 0 0 8px; font-size: 26px; color: #271e60; }
+.mt-site-card p { margin: 0; font-size: 15.5px; line-height: 1.55; color: #4a4566; white-space: pre-line; }
+.mt-site-card .mt-site-until { margin-top: 12px; font-size: 14px; font-weight: 600; color: #271e60; }
+.mt-site-card button { margin-top: 22px; height: 44px; padding: 0 22px; border: 0; border-radius: 11px; background: #df6e28; color: #fff; font-weight: 600; }
+
+/* The open list in Firefox and Safari (lib/niceSelect.ts): the same look as Chrome's styled list. */
+.ns-menu { position: fixed; z-index: 1300; display: grid; max-height: min(360px, 60vh); overflow: auto; padding: 5px; border: 1px solid var(--line, #E7E3F0); border-radius: 12px; background: #fff; color: var(--ink, #1C1830);
+  box-shadow: 0 18px 40px -16px rgba(29, 22, 80, .35), 0 2px 6px rgba(29, 22, 80, .06); font-size: 14px; }
+.ns-opt { display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 7px 10px; border-radius: 8px; font-weight: 500; line-height: 1.3; cursor: pointer; white-space: nowrap; }
+.ns-opt.active { background: #F3EFFC; }
+.ns-opt.on { background: #FDF0E7; color: var(--indigo, #271E60); font-weight: 600; }
+.ns-opt.on::after { content: "\2713"; margin-left: auto; color: var(--orange, #DF6E28); font-weight: 700; }
+.ns-opt.hint { color: var(--inkSoft, #5A5478); }
+.ns-opt.hint.on { background: transparent; font-weight: 500; }
+.ns-opt.hint.on::after { content: none; }
+.ns-opt[aria-disabled="true"] { color: #A39CBB; cursor: default; background: transparent; }
+.ns-group { padding: 8px 10px 4px; font-size: 10.5px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--inkSoft, #5A5478); }
+.ns-sep { margin: 4px 6px; border-top: 1px solid var(--line, #E7E3F0); }
+select.ns-open { border-color: var(--peri, #7149CC) !important; box-shadow: 0 0 0 3px rgba(113, 73, 204, .15); }

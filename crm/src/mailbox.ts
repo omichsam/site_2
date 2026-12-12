@@ -18,7 +18,7 @@ import { settings } from './settings'
 import { subjectFor } from './templates'
 import { type Env, clean, DONE, escapeHtml, fail, isEmail, json, list, nowIso, randomHex, replyAddress, statusLabel, type Status } from './util'
 
-const REF = '(?:AVG|CV)-\\d+'
+const REF = '(?:AVG|CV)-[A-Z0-9]+'
 const NAIROBI = 3 * 3600 * 1000
 
 // ---------- folders ----------
@@ -382,7 +382,7 @@ async function startConversation(env: Env, email: string, author: string) {
   return (await getEnquiry(env, ref))!
 }
 
-/** After a reply: a follow-up some days later (Settings → Workflow → Follow-ups & alerts), unless one is set. */
+/** After a reply: a follow-up some days later (Settings → Inbox & forms → Follow-ups & reminders), unless one is set. */
 export async function autoFollowUp(env: Env, e: Pick<EnquiryRow, 'id' | 'follow_up_on' | 'status'>) {
   const days = (await settings(env)).inbox.followUpDays
   if (days <= 0 || e.follow_up_on || DONE.includes(e.status)) return null

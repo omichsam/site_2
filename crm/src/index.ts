@@ -19,18 +19,20 @@ import { notificationsRoute, pruneNotifications } from './notify'
 import { handleEmail } from './inbound'
 import { connectionForPage, inboundStatus, resetConnection, saveConnection } from './mailconn'
 import { sendMail } from './mail'
-import { allowedOrigins, defaults, PLACEHOLDERS, save, settings, validate, verifiedDomain } from './settings'
+import { ACCESS_GROUPS, accessOf, allowedOrigins, changedPaths, defaults, groupOfSetting, mayChange, PLACEHOLDERS, save, settings, validate, verifiedDomain } from './settings'
 import { confirmation, digest, type DigestRow } from './templates'
 import { type Env, clean, clientIp, DONE, fail, FORMS, isEmail, json, list, nowIso, overLimit, randomHex, statusLabel, STATUSES, type Status } from './util'
 import { analyticsRoute, sendScheduledReports } from './analytics'
 import { publicHit } from './site-stats'
 import { deliverApplication } from './apply-delivery'
 import { deleteBlob, fileLimit, openBlob, putBlob, readBlob } from './blobs'
+import { confirmNeeded, downResponse, isDown, moduleOf, statusRoute, systemRoute } from './system'
+import { billingReminders, billingRoute, cardWebhook, mpesaCallback } from './payments'
 import { clientsStaffRoute, demoStaffRoute, jobAlerts, portalRoute, prunePortal } from './portals'
 import { applicantRoute, atsRoute, candidateRetention, jobsFeed, readCv } from './ats'
 import { BOXES, boxWhere, conversationExtras, deleteMailData, mailRoute, searchWhere, sendDue, sweepSoon, trackOpen } from './mailbox'
 
-const REF = '(?:AVG|CV)-\\d+'
+const REF = '(?:AVG|CV)-[A-Z0-9]+'
 
 export default {
   async fetch(req: Request, env: Env, ctx: ExecutionContext) {
@@ -50,19 +52,35 @@ export default {
 
 async function handle(req: Request, env: Env, ctx: ExecutionContext, url: URL) {
     try {
+      // Maintenance (System → Maintenance): what is down, for the website and the portal pages.
+      if (url.pathname === '/api/status' && req.method === 'GET') return statusRoute(env, { 'access-control-allow-origin': '*' })
+      const mod = moduleOf(url.pathname, req.method)
+      if (mod) {
+        const down = await isDown(env, mod)
+        // Admins still get in, to test the update and switch it back on.
+        if (down && (await currentUser(env, req))?.role !== 'admin') {
+          const res = downResponse(down)
+          const cors = await corsHeaders(req, env)
+          if (cors) for (const [k, v] of Object.entries(cors)) res.headers.set(k, v)
+          return res
+        }
+      }
       const isPublic = req.method === 'POST' || req.method === 'OPTIONS'
       if (url.pathname === '/api/enquiries' && isPublic) return publicSubmit(req, env, ctx)
       if (url.pathname === '/api/cv' && isPublic) return publicCv(req, env, ctx)
       if (url.pathname === '/api/jobs' && (req.method === 'GET' || req.method === 'OPTIONS')) return publicJobs(req, env)
       if (url.pathname === '/api/events' && isPublic) return publicEvent(req, env)
       if (url.pathname === '/api/hit' && isPublic) return publicHit(req, env)
-      if (url.pathname.startsWith('/api/applicant/')) return applicantRoute(req, env, url, ctx)
+      if (url.pathname.startsWith('/api/applicant/')) return (await confirmNeeded(env, 'applicant', req, url.pathname)) ?? applicantRoute(req, env, url, ctx)
       // Applicant accounts and the client portal (public/account.html, public/client.html).
-      if (url.pathname.startsWith('/api/p/')) return portalRoute(req, env, url, ctx, submitApplication)
+      if (url.pathname.startsWith('/api/p/')) return (await confirmNeeded(env, url.pathname.startsWith('/api/p/client') ? 'employer' : 'applicant', req, url.pathname)) ?? portalRoute(req, env, url, ctx, submitApplication)
       if (url.pathname === '/api/jobs.rss' && req.method === 'GET') return jobsFeed(env)
       // Calendar sync: a private, read-only feed of interviews for Google, Outlook or Apple Calendar.
       if (url.pathname.startsWith('/api/cal/') && req.method === 'GET') return calendarFeed(env, url.pathname.slice(9))
-      // Open tracking for emails sent from the portal (Settings → Workflow → Email): public, no sign-in.
+      // Open tracking for emails sent from the portal (Settings → Emails & templates): public, no sign-in.
+      // Payment providers telling us a payment went through (M-Pesa's callback, Paystack's signed webhook).
+      if (url.pathname.startsWith('/api/pay/mpesa/') && req.method === 'POST') return mpesaCallback(req, env, url.pathname.slice(15))
+      if (url.pathname === '/api/pay/card/webhook' && req.method === 'POST') return cardWebhook(req, env)
       if (url.pathname.startsWith('/api/t/') && req.method === 'GET') return trackOpen(env, url.pathname.slice(7))
       if (url.pathname === '/api/site/content' && req.method === 'GET') return publicContent(env)
       if (url.pathname.startsWith('/media/') && req.method === 'GET') return serveMedia(env, url.pathname.slice(7))
@@ -87,6 +105,7 @@ async function handle(req: Request, env: Env, ctx: ExecutionContext, url: URL) {
 async function daily(env: Env) {
     await sendDigest(env)
     await inboxAlerts(env).catch((err) => console.error('inbox alerts', err))
+    await billingReminders(env).catch((err) => console.error('billing reminders', err))
     await applyRetention(env)
     await pruneDeliveries(env)
     await pruneNotifications(env)
@@ -117,7 +136,7 @@ async function gate(req: Request, env: Env, key: string): Promise<Response | Rec
   const cors = await corsHeaders(req, env)
   if (!cors) return fail('Not allowed', 403)
   if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors })
-  // Settings → Workflow → Forms: a form can be switched off, and the hourly limit changed.
+  // Settings → Inbox & forms → Website forms: a form can be switched off, and the hourly limit changed.
   const intake = (await settings(env)).intake
   if ((key === 'form' && !intake.contactOpen) || (key === 'cv' && !intake.cvOpen)) return fail(intake.closedMessage, 503, cors)
   if (await overLimit(env, `${key}:${clientIp(req)}`, intake.perHour, 3600)) return fail('Too many submissions from this connection. Please try again later.', 429, cors)
@@ -301,7 +320,7 @@ export async function submitApplication(env: Env, ctx: ExecutionContext, data: F
   Object.assign(details, answers.answers)
   // Answers that differ from the preferred one are flagged for the recruiter (never shown to the candidate).
   if (answers.flags.length) details['Screening'] = `Check: ${answers.flags.join('; ')}`
-  // Where they came from: ?source= on shared job links and job boards, matched to Settings → Recruitment → Sources.
+  // Where they came from: ?source= on shared job links and job boards, matched to Settings → Hiring process → Job options.
   const said = opts.source || text('source', 40)
   const source = said ? (s.recruitment.sources.find((x) => x.toLowerCase() === said.toLowerCase() || x.toLowerCase().replace(/[^a-z]/g, '') === said.toLowerCase().replace(/[^a-z]/g, '')) ?? said) : ''
 
@@ -344,11 +363,16 @@ async function api(req: Request, env: Env, url: URL, ctx: ExecutionContext): Pro
   setActor(me)
   const author = me.name
   const get = req.method === 'GET'
+  if (me.role !== 'admin' && path !== '/api/session') { const down = await isDown(env, 'team'); if (down) return downResponse(down) }
+  // System → Check before changes, for the team portal (admins included). The rule itself can always be changed back.
+  if (path !== '/api/system/confirm') { const need = await confirmNeeded(env, 'team', req, path); if (need) return need }
+  if (path === '/api/system' || path.startsWith('/api/system/')) return systemRoute(req, env, path, me)
 
   const account = await accountRoute(req, env, path, me)
   if (account) return account
   if (path.startsWith('/api/roles')) return rolesRoute(req, env, path, me)
   if (path.startsWith('/api/clients/')) return clientsStaffRoute(req, env, path, me)
+  if (path === '/api/billing' || path.startsWith('/api/billing/')) return billingRoute(req, env, path, me)
   if (path === '/api/demo' || path.startsWith('/api/demo/')) return demoStaffRoute(req, env, path, me)
   if (path.startsWith('/api/integrations')) return integrationsRoute(req, env, path, me)
   if (path.startsWith('/api/settings/ai')) return aiSettingsRoute(req, env, path, me)
@@ -430,7 +454,7 @@ async function api(req: Request, env: Env, url: URL, ctx: ExecutionContext): Pro
     if (!body) return fail('Write a reply first.')
     const sent = await replyToContact(env, e, body, author)
     await logActivity(env, author, 'replied', 'submission', e.ref, `Replied to ${e.name} on ${e.ref}${sent.status === 'failed' ? ' (email failed)' : ''}`)
-    // Settings → Workflow → Follow-ups & alerts: a follow-up a few days after replying, unless one is set.
+    // Settings → Inbox & forms → Follow-ups & reminders: a follow-up a few days after replying, unless one is set.
     const followUpDays = (await settings(env)).inbox.followUpDays
     let followUp: string | null = null
     if (sent.status !== 'failed' && followUpDays > 0 && !e.follow_up_on && !DONE.includes(e.status)) {
@@ -704,6 +728,81 @@ async function overview(env: Env, requestedDays: number) {
       since: r.last_inbound_at ?? r.created_at,
       reason: needsReply(r) ? (r.status === 'new' ? 'Not answered yet' : 'Replied, waiting for us') : `Follow-up due ${r.follow_up_on}`,
     })),
+    business: await business(env, st),
+  }
+}
+
+/**
+ * How the company is doing so far: month by month (up to 12 months, from the first record),
+ * totals to date, this year against the same part of last year, the hiring funnel, where
+ * applications come from, the busiest vacancies and how closed vacancies ended.
+ */
+async function business(env: Env, st: Awaited<ReturnType<typeof settings>>) {
+  const db = env.DB
+  const nowMs = Date.now() + NAIROBI
+  const ym = (iso: string) => new Date(Date.parse(iso) + NAIROBI).toISOString().slice(0, 7)
+  const thisMonth = new Date(nowMs).toISOString().slice(0, 7)
+  const monthBack = (n: number) => { const d = new Date(nowMs); d.setUTCDate(1); d.setUTCMonth(d.getUTCMonth() - n); return d.toISOString().slice(0, 7) }
+  const yearStart = `${thisMonth.slice(0, 4)}-01-01T00:00:00Z`
+  const lastYearStart = `${Number(thisMonth.slice(0, 4)) - 1}-01-01T00:00:00Z`
+  const lastYearSameDay = new Date(Date.now() - 365 * 86400000).toISOString()
+  const since12 = `${monthBack(11)}-01T00:00:00Z`
+  const [first, subs, wins, jobsPub, totals, apps, hist, sources, topJobs, outcomes, offers] = await Promise.all([
+    db.prepare(`SELECT MIN(created_at) AS t FROM enquiries`).first<{ t: string | null }>(),
+    db.prepare(`SELECT form, created_at FROM enquiries WHERE created_at >= ?`).bind(since12).all<{ form: string; created_at: string }>(),
+    db.prepare(`SELECT form, updated_at FROM enquiries WHERE status = 'won' AND updated_at >= ?`).bind(lastYearStart < since12 ? lastYearStart : since12).all<{ form: string; updated_at: string }>(),
+    db.prepare(`SELECT published_at FROM jobs WHERE published_at >= ?`).bind(since12).all<{ published_at: string }>(),
+    db.prepare(`SELECT
+        (SELECT COUNT(*) FROM enquiries WHERE form = 'enquiry') AS enquiries,
+        (SELECT COUNT(*) FROM enquiries WHERE form = 'cv') AS applications,
+        (SELECT COUNT(*) FROM enquiries WHERE form = 'enquiry' AND status = 'won') AS clients,
+        (SELECT COUNT(*) FROM enquiries WHERE form = 'enquiry' AND status IN ('won', 'lost')) AS decided,
+        (SELECT COUNT(*) FROM enquiries WHERE form = 'cv' AND status = 'won') AS hires,
+        (SELECT COUNT(*) FROM companies) AS companies,
+        (SELECT COUNT(*) FROM portal_accounts WHERE kind = 'client') AS employerAccounts,
+        (SELECT COUNT(*) FROM jobs WHERE status = 'open') AS openJobs,
+        (SELECT COUNT(*) FROM jobs WHERE published_at IS NOT NULL) AS publishedJobs,
+        (SELECT COUNT(*) FROM candidates WHERE pool = 1) AS talentPool,
+        (SELECT COUNT(*) FROM contacts) AS contacts`).first<Record<string, number>>(),
+    db.prepare(`SELECT id, stage, status FROM enquiries WHERE form = 'cv' AND created_at >= ?`).bind(since12).all<{ id: number; stage: string | null; status: Status }>(),
+    db.prepare(`SELECT h.enquiry_id, h.stage FROM stage_history h JOIN enquiries e ON e.id = h.enquiry_id WHERE e.form = 'cv' AND e.created_at >= ?`).bind(since12).all<{ enquiry_id: number; stage: string }>(),
+    db.prepare(`SELECT COALESCE(NULLIF(source, ''), 'Company website') AS label, COUNT(*) AS n FROM enquiries WHERE form = 'cv' AND created_at >= ? GROUP BY label ORDER BY n DESC LIMIT 7`).bind(since12).all<{ label: string; n: number }>(),
+    db.prepare(`SELECT j.title, COUNT(e.id) AS n, SUM(e.status = 'won') AS hired FROM jobs j JOIN enquiries e ON e.job_id = j.id WHERE e.created_at >= ? GROUP BY j.id ORDER BY n DESC LIMIT 6`).bind(since12).all<{ title: string; n: number; hired: number }>(),
+    db.prepare(`SELECT COALESCE(outcome, 'not recorded') AS outcome, COUNT(*) AS n FROM jobs WHERE status = 'closed' AND COALESCE(closed_at, updated_at) >= ? GROUP BY outcome`).bind(since12).all<{ outcome: string; n: number }>(),
+    db.prepare(`SELECT status, COUNT(*) AS n FROM offers WHERE created_at >= ? GROUP BY status`).bind(since12).all<{ status: string; n: number }>(),
+  ])
+  // Months shown: from the first record (at least 6, at most 12), oldest first.
+  const firstMonth = first?.t ? ym(first.t) : thisMonth
+  let span = 0
+  while (span < 11 && monthBack(span) > firstMonth) span++
+  span = Math.max(span, 5)
+  const months = Array.from({ length: span + 1 }, (_, i) => monthBack(span - i))
+  const byMonth = new Map(months.map((m) => [m, { month: m, enquiries: 0, applications: 0, clients: 0, hires: 0, vacancies: 0 }]))
+  for (const x of subs.results) { const r = byMonth.get(ym(x.created_at)); if (r) r[x.form === 'cv' ? 'applications' : 'enquiries']++ }
+  for (const x of wins.results) { const r = byMonth.get(ym(x.updated_at)); if (r) r[x.form === 'cv' ? 'hires' : 'clients']++ }
+  for (const x of jobsPub.results) { const r = byMonth.get(ym(x.published_at)); if (r) r.vacancies++ }
+  // This year so far, against the same part of last year.
+  const nowIso = new Date().toISOString()
+  const won = (form: string, a: string, b: string) => wins.results.filter((x) => x.form === form && x.updated_at >= a && x.updated_at < b).length
+  const year = { hires: won('cv', yearStart, nowIso), hiresBefore: won('cv', lastYearStart, lastYearSameDay), clients: won('enquiry', yearStart, nowIso), clientsBefore: won('enquiry', lastYearStart, lastYearSameDay) }
+  // The hiring funnel: how many applications (last 12 months) got at least this far.
+  const path = st.recruitment.stages.filter((x) => !['lost', 'closed'].includes(x.status))
+  const idx = new Map(path.map((x, i) => [x.key, i]))
+  const furthest = new Map<number, number>()
+  const bump = (id: number, key: string | null) => { const i = key ? idx.get(key) : undefined; if (i !== undefined && i > (furthest.get(id) ?? -1)) furthest.set(id, i) }
+  for (const a of apps.results) { furthest.set(a.id, 0); bump(a.id, stageOf(st, { form: 'cv', stage: a.stage, status: a.status })); if (a.status === 'won') furthest.set(a.id, path.length - 1) }
+  for (const h of hist.results) bump(h.enquiry_id, h.stage)
+  const funnel = path.map((x, i) => ({ key: x.key, label: x.label, n: [...furthest.values()].filter((f) => f >= i).length }))
+  const t = totals ?? {}
+  return {
+    months: months.map((m) => byMonth.get(m)!),
+    totals: { ...t, winRate: t.decided ? Math.round((t.clients / t.decided) * 100) : null, hireRate: t.applications ? Math.round((t.hires / t.applications) * 1000) / 10 : null },
+    year,
+    funnel,
+    sources: sources.results,
+    topJobs: topJobs.results.map((j) => ({ title: j.title, n: j.n, hired: j.hired ?? 0 })),
+    outcomes: outcomes.results,
+    offers: Object.fromEntries(offers.results.map((o) => [o.status, o.n])),
   }
 }
 
@@ -732,7 +831,7 @@ async function exportCsv(env: Env, me: User) {
 }
 
 /**
- * Every morning (Settings → Workflow → Follow-ups & alerts): each owner is told in the portal how many of their
+ * Every morning (Settings → Inbox & forms → Follow-ups & reminders): each owner is told in the portal how many of their
  * submissions are past the reply target or have a follow-up due; unassigned ones go to people who can assign them.
  */
 async function inboxAlerts(env: Env) {
@@ -818,6 +917,28 @@ async function settingsRoute(req: Request, env: Env, path: string, me: User) {
       },
     })
   }
+  // Saving: each changed setting is checked against who may change its group (Settings → Users & security → Who changes settings).
+  if (path === '/api/settings' && req.method === 'PUT') {
+    const checked = validate(env, (await req.json().catch(() => ({}))) as Record<string, unknown>)
+    if (!checked.ok) return fail(checked.error)
+    const current = await settings(env)
+    const isAdmin = me.role === 'admin', manages = can(me, 'settings.manage')
+    const changed = changedPaths(current, checked.value)
+    for (const p of changed) {
+      if (p === 'settingsAccess') { if (!isAdmin) return fail('Only an admin can choose who changes settings.', 403); continue }
+      const g = groupOfSetting(p)
+      const level = g ? accessOf(current, g) : 'managers'
+      if (!mayChange(level, isAdmin, manages)) {
+        return fail(`${g ? ACCESS_GROUPS[g] : 'These settings'}: only ${level === 'admin' ? 'admins' : 'people who manage settings'} can change ${g ? 'them' : 'this'}.`, 403)
+      }
+    }
+    const value = Object.fromEntries(Object.entries(checked.value).filter(([k]) => changed.some((p) => p === k || p.startsWith(`${k}.`)))) as typeof checked.value
+    if (!Object.keys(value).length) return json({ ok: true, settings: current })
+    const before = JSON.parse(JSON.stringify(current)) as Record<string, unknown>
+    await save(env, value, me.name)
+    await logActivity(env, me.name, 'updated', 'settings', Object.keys(value).join(','), `Changed portal settings: ${Object.keys(value).join(', ')}`, { changes: settingsDiff(before, value as Record<string, unknown>), category: 'security' in value || 'settingsAccess' in value ? 'security' : 'settings' })
+    return json({ ok: true, settings: await settings(env) })
+  }
   if (!can(me, 'settings.manage')) return denied('portal settings')
 
   if (path === '/api/settings/mail' && req.method === 'GET') return json({ ok: true, connection: await connectionForPage(env), replyDomain: env.REPLY_DOMAIN })
@@ -833,15 +954,6 @@ async function settingsRoute(req: Request, env: Env, path: string, me: User) {
   }
   if (path === '/api/settings/inbound' && req.method === 'GET') return json({ ok: true, ...(await inboundStatus(env)) })
   if (path === '/api/settings/system' && req.method === 'GET') return json({ ok: true, ...(await systemInfo(env)) })
-
-  if (path === '/api/settings' && req.method === 'PUT') {
-    const checked = validate(env, (await req.json().catch(() => ({}))) as Record<string, unknown>)
-    if (!checked.ok) return fail(checked.error)
-    const before = JSON.parse(JSON.stringify(await settings(env))) as Record<string, unknown>
-    await save(env, checked.value, me.name)
-    await logActivity(env, me.name, 'updated', 'settings', Object.keys(checked.value).join(','), `Changed portal settings: ${Object.keys(checked.value).join(', ')}`, { changes: settingsDiff(before, checked.value as Record<string, unknown>), category: 'security' in checked.value ? 'security' : 'settings' })
-    return json({ ok: true, settings: await settings(env) })
-  }
 
   if (path === '/api/settings/test' && req.method === 'POST') {
     if (await overLimit(env, `test-mail:${me.id}`, 5, 600)) return fail('Too many test emails. Try again in a few minutes.', 429)

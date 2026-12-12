@@ -16,6 +16,18 @@ export interface Release {
 /** Newest first. Add a release at the top when you run a new version. */
 export const releases: Release[] = [
   {
+    version: '1.6.0',
+    name: 'Gede',
+    place: 'The ruins of a Swahili town in the forest near Malindi.',
+    date: '2026-12-12',
+    highlights: [
+      'One sign-in for job seekers, employers and our team.',
+      'Employers can pay invoices by M-Pesa or card, and download invoices and receipts.',
+      'Drop-down lists look the same in every browser.',
+      'A clear notice when the site is briefly down for an update.',
+    ],
+  },
+  {
     version: '1.5.0',
     name: 'Fourteen Falls',
     place: 'A wide waterfall on the Athi River near Thika.',
@@ -78,7 +90,7 @@ export const releases: Release[] = [
 
 /** Names reserved for the releases to come, in order. */
 export const upcomingNames = [
-  'Gede', 'Hell’s Gate', 'Isiolo', 'Kakamega', 'Lamu', 'Malindi',
+  'Hell’s Gate', 'Isiolo', 'Kakamega', 'Lamu', 'Malindi',
   'Naivasha', 'Ol Pejeta', 'Pate', 'Ruma', 'Samburu', 'Tsavo', 'Ukunda', 'Voi', 'Watamu',
 ]
 

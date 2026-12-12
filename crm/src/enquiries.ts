@@ -10,7 +10,7 @@ import { tellEmployer } from './employer-mail'
 import { confirmation, newEnquiryAlert, replyAlert, teamReply, type EnquiryForMail } from './templates'
 import { type Env, clean, DONE, fail, type FormKind, json, nowIso, randomHex, replyAddress, statusLabel, STATUSES, type Status } from './util'
 
-// ---------- recruitment stages (Settings → Recruitment) ----------
+// ---------- recruitment stages (Settings → Hiring process) ----------
 /** The stage that goes with a status: the current one if it still fits, else the first stage with that status. */
 export function stageByStatus(s: Settings, status: Status, current?: string | null) {
   const cur = current ? s.recruitment.stages.find((x) => x.key === current) : undefined

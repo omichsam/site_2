@@ -57,6 +57,15 @@ The first time you open it, the portal asks for the setup key and creates your a
 - `MAIL_PROVIDER=log` (set in `.dev.vars`) is test mode. Emails are saved in the dashboard and the `outbox` table, but not sent.
 - To send the website form to the local CRM, put `VITE_CRM_API=http://localhost:8787` in `../.env.development.local`, then run the site with `npm run dev`.
 
+### Tests
+
+```bash
+npm run test:unit   # billing sums and the "check before changes" rules; no server needed
+npm test            # also billing, System and sign-in through the API: needs `npm run dev` running
+```
+
+The API tests use the local database. They sign in as the first admin and the first active employer manager, then remove the invoices, payments and sessions they made and put back any settings they changed. They only run when the server only logs email (`MAIL_PROVIDER=log`).
+
 ## Go live (about an hour, once)
 
 You need a free Cloudflare account, a free Resend account, and control of the avenyraglobal.com domain.
@@ -363,7 +372,7 @@ Each application also has **document verification** and **reference checks**. Ev
 
 ### Applicant tracking: the candidate's side, privacy and insight
 
-Most of these are set in **Settings → Recruitment → Stage emails** and **Candidates & privacy**.
+Most of these are set in **Settings → Emails & templates** (Stage emails) and **Candidates & privacy**.
 
 - **The applicant's page (`/my-application`):**
   - Every application gets a private link, sent in the confirmation email and in stage emails. *Applicant link* on the application copies it.
@@ -376,7 +385,7 @@ Most of these are set in **Settings → Recruitment → Stage emails** and **Can
     - keep their details for future vacancies
     - ask for their data to be deleted
   - "Not successful" is shown only after the regret email has been sent. Anyone with the link can see the application, so it is in the part of the address that is never sent to servers or other sites.
-- **Stage emails:** moving an application to a stage that has an email (by default *Shortlisted* and *Not successful*) shows the email first. You can change it, send it, or move without emailing. This works the same from the application, the pipeline and the bulk *Move…* menu.
+- **Stage emails:** moving an application to a stage that has an email (by default *Shortlisted* and *Not successful*) shows the email first. You can change it, send it, or move without emailing. This works the same from the application, the pipeline and the bulk *Move…* menu. A stage email can have other versions (*+ Another version of this email*); if it does, the move shows *Which email* to choose from.
 - **Knock-out questions:** a question with a preferred answer can be marked *Knock-out*. A wrong answer is flagged *Did not meet* on the application and has its own filter in Screening. It never rejects anyone automatically.
 - **Reading CVs:** *Read CV* on a candidate fills in empty profile fields from their latest CV and makes its text searchable in Candidates. It can also run on each new application ("automatically").
   - Word files are read without AI.
@@ -403,7 +412,38 @@ Most of these are set in **Settings → Recruitment → Stage emails** and **Can
 
 Two extra sign-in pages are served by the portal. The website home page links to both, plus the staff sign-in, in a "Your portal with Avenyra" section.
 
-**One sign-in page for both portals.** `/account` and `/client` show the same page. At the top, people choose *Job seeker* or *Employer*. The page then offers *Sign in* (the default) or *Create account*. Staff keep their own sign-in, which links to this page.
+**One portal at one address.** The team, employers and job seekers all use the same app at `/`. `public/boot.js` checks who is signed in and opens their side. The old addresses `/client` and `/account` still work, for example in emails, and go straight to the right side. Which side opens:
+1. the one asked for: `/?as=team`, `/?as=client`, `/?as=applicant`, or the old address someone came in on;
+2. otherwise the side last used in this browser tab, if still signed in;
+3. otherwise whichever side is signed in, the team first;
+4. with nobody signed in, the sign-in for the side last used, or the team's.
+
+Signed out, `/` shows one sign-in form for everyone: email or username, and password. `POST /api/login/which` checks the password against the team, employer and job seeker accounts, and answers which sides it opens (the same answer for a wrong password as for no account). With more than one, a *Continue as* popup asks which ([side-pick.js](public/side-pick.js)); the page then signs in through that side's own sign-in (`/api/login` or `/api/p/password`), so its lock-outs and records apply. To create an account, or sign in with an emailed link, Google or LinkedIn, employers and job seekers use their own sign-in card (`/?as=client`, `/?as=applicant`), linked from the form.
+
+**What admins control** (Admin → *Portals*, admins only):
+- **Accounts:** every job seeker and employer account in one list, with search and filters (active, signed in this month, waiting for approval, paused). From each row:
+  - *Open as them*
+  - *Send sign-in link*: emails the person a one-time code and link.
+  - *Pause* / *Reactivate*: pausing signs them out straight away.
+  - *Delete*: the sign-in goes. A job seeker's applications stay with the team, and an employer's company and vacancies stay.
+- **Open as them:** opens the person's portal in your tab, so you see exactly what they see and can act for them.
+  - It lasts 2 hours, or until *Back to the team portal*.
+  - A banner says whose portal it is.
+  - Opening it is logged under Security, and everything done while it is open is logged as "… by *your name* (team)".
+  - You can't change their password, close their account or switch their profile.
+  - It's also on the company page: *Open their portal* opens it as one of the company's managers, and each person in *Who has access* has *Open as them*.
+- **Settings → Portals** (also *Portals → Portal settings* in the menu): the settings employers and job seekers have under Settings in their own portal, managed for any of them from one place.
+  - *Employer settings:* pick a company, then its logo, details and email signature, hiring inbox and what it hears about, hiring report emails (sent only if the plan includes reports), and its own portal pages.
+  - *Employer people:* where each person's emails go, what they're emailed about, and copies of their messages.
+  - *Job seekers:* find someone and change their job alerts.
+  - *AI & messaging:* what every employer may use (AI, messages to candidates, WhatsApp/SMS alerts, the daily summary, quiet hours, previews) and the WhatsApp / SMS connection. Employers choose inside these limits.
+  - *Portal pages:* the same editor as below.
+  - Passwords, photos and display choices stay with each person; use *Open as them* to help with those. Every change is logged with your name.
+- **Portal pages:** choose which pages employers and job seekers see in their menu, and rename them.
+  - Pages people need to find their way or look after their account are always shown: Overview, Settings, My applications, and Privacy & account.
+  - A page that is switched off leads back to the overview. Its features still follow the company's plan.
+  - To give one company its own pages, open the company and go to *Client portal → Pages in their portal*.
+  - This changes the menu only. The pages' own headings and the server's checks stay as they are.
 
 | Way in | Job seekers | Employers |
 |---|---|---|
@@ -509,6 +549,24 @@ Under **Audit** in the menu.
 - **Security events** (permission *Security events and audit exports*): sign-ins, failed sign-ins, lock-outs, password changes, changes to roles, permissions and user access, API keys and webhooks, with the address they came from. The same permission is needed to see these entries in the log and to export the log as CSV.
 - **Protection:** entries can't be edited or deleted by anyone, including admins: the database itself refuses. Settings → Data and privacy sets how long entries are kept (default 2 years, never less than 1 year, or for ever).
 - Analytics figures and the audit trail are stored separately.
+
+## Billing and payments
+
+Under **Admin → Billing** (permission *Billing*; connecting providers and prices: admins).
+
+- **Invoices** for plan subscriptions, placement fees or anything else, numbered `INV-2026-0001` (prefix in Payment settings). Draft, sent (emailed to the employer's managers with a link to pay), paid or cancelled. A part-paid invoice can't be cancelled.
+- **M-Pesa (Daraja):** create an app on developer.safaricom.co.ke with *Lipa Na M-Pesa Online*, then paste the consumer key, consumer secret and passkey, and the paybill or till number. Start with **Sandbox** (shortcode `174379`). The payer gets a prompt on their phone; Safaricom calls `/api/pay/mpesa/<secret>` and the payment is confirmed with Daraja's status query before it counts.
+- **Card (Paystack):** paste the public and secret keys, and set the webhook URL in Paystack to `https://<portal>/api/pay/card/webhook`. Webhooks are checked with Paystack's signature, and each payment is verified with Paystack before it counts.
+- **Bank or cheque:** open an invoice and *Record a bank transfer or cheque*.
+- **Employers** pay on *Plan & subscription* in their portal, and can renew or change plan (plans with a monthly price in Payment settings). A paid plan invoice sets the plan and adds the months, after the current end date when renewing the same plan.
+- Tables: `invoices` and `payments` (migration `0028_payments.sql`).
+
+## System (admins)
+
+Under **Admin → System**.
+
+- **Maintenance:** take down the website, applications, the enquiry form, the employer portal, the job seeker portal, payments, the team portal, or everything, with a message and an optional end time. Pages show the message (`boot.js`, and the website's `Maintenance` component reading `/api/status`); the server answers that part's requests with 503. Admins always get in. Payment callbacks are never blocked.
+- **In progress**, **Recent changes** (from the activity log) and **Released** (from `CHANGELOG.md`, bundled as text: see `[[rules]]` in `wrangler.toml`).
 
 ## Accounts
 

@@ -301,11 +301,11 @@ export async function setupStatus(env: Env) {
   const done = new Set(s.setup.done)
   const steps = [
     { key: 'organisation', title: 'Name the portal', text: 'The name your team sees, and how lists look.', link: '#/settings/general', done: saved.has('general') },
-    { key: 'team', title: 'Who gets alerts', text: 'Sender name and the team addresses for new submissions.', link: '#/settings/messages', done: saved.has('teamEmails') || saved.has('senderName') },
+    { key: 'team', title: 'Who gets alerts', text: 'Sender name and the team addresses for new submissions.', link: '#/settings/inbox/alerts', done: saved.has('teamEmails') || saved.has('senderName') },
     { key: 'email', title: 'Send a test email', text: 'Check that emails reach people.', link: '#/settings/email', done: mailTest > 0 },
     { key: 'people', title: 'Invite your team', text: 'Give each person a role.', link: '#/users', done: users > 1 },
-    { key: 'recruitment', title: 'Recruitment stages and form', text: 'The steps candidates go through, and what the application form asks.', link: '#/settings/recruitment', done: saved.has('recruitment') },
-    { key: 'forms', title: 'Website forms', text: 'Which forms are open, and limits.', link: '#/settings/workflow', done: saved.has('intake') },
+    { key: 'recruitment', title: 'Recruitment stages and form', text: 'The steps candidates go through, and what the application form asks.', link: '#/settings/hiring', done: saved.has('recruitment') },
+    { key: 'forms', title: 'Website forms', text: 'Which forms are open, and limits.', link: '#/settings/inbox/forms', done: saved.has('intake') },
     { key: 'job', title: 'Post your first vacancy', text: 'Write it, publish it, and it appears on the Careers page.', link: '#/jobs/new', done: jobs > 0 },
   ].map((st) => ({ ...st, done: st.done || done.has(st.key) }))
   return { dismissed: s.setup.dismissed, steps, complete: steps.every((x) => x.done) }

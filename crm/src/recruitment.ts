@@ -218,7 +218,7 @@ export function readJob(input: Record<string, unknown>) {
   if (cols.salary_min && cols.salary_max && Number(cols.salary_min) > Number(cols.salary_max)) return 'The lowest salary is higher than the highest. Check the salary range.'
   if (cols.opening_date && cols.closing_date && cols.opening_date > cols.closing_date) return 'The closing date is before the opening date.'
   if (cols.interview_from && cols.interview_to && cols.interview_from > cols.interview_to) return 'The interview period ends before it starts.'
-  // null: use the defaults from Settings → Recruitment.
+  // null: use the defaults from Settings → Hiring process.
   if (input.questions !== undefined && input.questions !== null) {
     const q = validQuestions(input.questions)
     if (typeof q === 'string') return q
