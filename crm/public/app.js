@@ -769,7 +769,6 @@ function renderFrame() {
     h('a', { role: 'menuitem', href: '#/account' }, icon('users'), 'My account'),
     can('settings.manage') ? h('a', { role: 'menuitem', href: '#/settings' }, icon('gear'), 'Settings') : null,
     h('a', { role: 'menuitem', href: '#/roadmap' }, icon('rocket'), 'Coming next'),
-    can('inbox.export') ? h('a', { role: 'menuitem', href: '/api/export.csv' }, icon('download'), 'Export CSV') : null,
     switchSlot,
     h('hr'),
     h('button', { role: 'menuitem', type: 'button', onclick: signOut }, icon('logout'), 'Sign out'),

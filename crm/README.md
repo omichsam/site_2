@@ -19,7 +19,7 @@ The private back office for the website's forms: the Contact form and the Career
    - CV stages: New → Screening → Shortlisted → Placed / Not suitable / Closed.
    - Reply templates, one-click stages and follow-up dates, and Call / WhatsApp / Email buttons.
    - Every morning at 08:00 (Nairobi time), the team gets a digest of enquiries that need a reply or whose follow-up date has arrived.
-   - *Export CSV* downloads everything.
+   - The download button on the dashboard (and Settings → Data and privacy) saves every submission as a CSV file.
 5. **Overview.** Who is waiting for a reply, follow-ups due, typical first-reply time, submissions per day, what people ask about, which pages the forms are sent from, and the pipeline for each form.
 
 ```
