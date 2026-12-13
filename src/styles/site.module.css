@@ -5,6 +5,7 @@
   --nightPurple: #36115C;  /* dark overlays, button text, hover states */
   --orange: #DF6E28;       /* primary buttons and small strategic accents only */
   --orangeText: #B4531A;   /* orange for small text on light backgrounds (4.7:1 contrast) */
+  --orangeFill: #B4531A;   /* orange behind white text (buttons, numbers): 5:1; the brand orange gives only 3.3:1 */
   --periwinkle: #7149CC;   /* links, icons, secondary interactions */
   --magenta: #D83D78;      /* rare highlights, tags, data points */
   --softPeriwinkle: #9F93D1; /* dividers, subtle borders, badges */
@@ -223,8 +224,8 @@
 .page a.navBtnPrimary {
   display: inline-flex; align-items: center; gap: 8px;
   padding: 11px 20px 11px 22px;
-  border: 1px solid var(--orange); border-radius: 999px;
-  background: var(--orange); color: var(--white);
+  border: 1px solid var(--orangeFill); border-radius: 999px;
+  background: var(--orangeFill); color: var(--white);
   font-size: 14px; font-weight: 600; letter-spacing: .005em;
   white-space: nowrap;
   box-shadow: 0 6px 16px -8px rgba(223, 110, 40, .6);
@@ -691,7 +692,7 @@
   outline: 3px solid var(--periwinkle);
   outline-offset: 3px;
 }
-.page .btnPrimary { background: var(--orange); }
+.page .btnPrimary { background: var(--orangeFill); }
 .page .btnPrimary:hover { background: var(--nightPurple); }
 @media (max-width: 480px) {
   .formRow2 { grid-template-columns: 1fr; }
@@ -774,7 +775,7 @@
   color: var(--indigo);
   transition: background .3s ease, color .3s ease;
 }
-.solutionTabActive .solutionTabNum { background: var(--orange); color: var(--white); }
+.solutionTabActive .solutionTabNum { background: var(--orangeFill); color: var(--white); }
 .solutionTabText { flex: 1; min-width: 0; }
 .solutionTabText b { display: block; font-family: var(--display); font-size: 16px; color: var(--indigo); }
 .solutionTabText small { display: block; margin-top: 3px; color: var(--inkSoft); font-size: 13.5px; line-height: 1.45; }
@@ -1330,7 +1331,7 @@
 .featuredMeta { font-size: 13px; color: var(--softPeriwinkle); }
 .featuredCta {
   display: inline-flex; align-items: center; gap: 8px; align-self: flex-start; margin-top: 6px; padding: 10px 18px; border-radius: 999px;
-  background: var(--orange); font-size: 14px; font-weight: 600; color: var(--white); transition: background-color .25s ease, color .25s ease;
+  background: var(--orangeFill); font-size: 14px; font-weight: 600; color: var(--white); transition: background-color .25s ease, color .25s ease;
 }
 .featuredCta svg { transition: transform .2s ease; }
 .featured:hover .featuredCta { background: var(--white); color: var(--indigo); }
@@ -1589,7 +1590,7 @@
     display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px;
     border: 0; border-radius: 999px; background: rgba(255, 255, 255, .14); color: var(--white); cursor: pointer;
   }
-  .solutionPager button:hover, .solutionPager button:focus-visible { background: var(--orange); outline: none; }
+  .solutionPager button:hover, .solutionPager button:focus-visible { background: var(--orangeFill); outline: none; }
   .solutionPagerPrev { transform: rotate(180deg); }
   /* Tab row: runs to the screen edges, with soft edges that hint it scrolls sideways. */
   .solutionTabs {
@@ -1799,7 +1800,7 @@
 /* Minimal pair: flat orange with white text for the main action; a translucent
    button with a thin night-purple outline for the second. No shadows. */
 .page a.btnPrimary, .page button.btnPrimary {
-  color: var(--white); background: var(--orange); border: 1px solid var(--orange); box-shadow: none; text-shadow: none;
+  color: var(--white); background: var(--orangeFill); border: 1px solid var(--orangeFill); box-shadow: none; text-shadow: none;
 }
 .page a.btnPrimary:hover, .page button.btnPrimary:hover { color: var(--white); background: var(--nightPurple); border-color: var(--nightPurple); }
 .page a.btnGhost, .page button.btnGhost, .page a.navBtnGhost {

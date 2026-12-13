@@ -25,9 +25,11 @@ p { margin: 0; }
 .tag.verified { background: var(--okBg); color: var(--ok); }
 button, .btn { font: inherit; font-weight: 600; border-radius: 10px; padding: 9px 16px; border: 1px solid var(--indigo); background: #fff; color: var(--indigo); cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; gap: 6px; }
 button:hover { background: var(--indigo); color: #fff; }
-button.primary { background: var(--orange); border-color: var(--orange); color: #fff; }
+button.primary { background: var(--orangeFill); border-color: var(--orangeFill); color: #fff; }
 button.primary:hover { background: var(--indigo); border-color: var(--indigo); }
 button.quiet { border-color: var(--line); color: var(--ink); font-weight: 500; }
+/* Its own hover: the general one turns the button dark indigo, but keeps this dark text (unreadable). */
+button.quiet:hover { background: #F3F0FA; border-color: var(--indigo); color: var(--indigo); }
 button.danger { border-color: #E9B4AE; color: var(--bad); }
 button.danger:hover { background: var(--bad); color: #fff; border-color: var(--bad); }
 button:disabled { opacity: .55; cursor: default; }
