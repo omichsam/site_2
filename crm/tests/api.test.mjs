@@ -217,6 +217,17 @@ describe('sign-in', opts, () => {
     assert.match(d.error, /email, username or password/)
   })
 
+  test('too many wrong passwords for one account are refused, and "who is signed in?" is never limited', async () => {
+    const login = `limit-${Date.now()}@example.invalid`
+    try {
+      const codes = []
+      for (let i = 0; i < 11; i++) codes.push((await call('/api/login/which', { 'x-crm': '1', 'content-type': 'application/json' }, 'POST', { login, password: 'wrong-password' }))[0])
+      assert.deepEqual(codes.slice(0, 10), Array(10).fill(401))
+      assert.equal(codes[10], 429)
+      for (let i = 0; i < 5; i++) assert.equal((await call('/api/p/me'))[0], 200)
+    } finally { db(`DELETE FROM rate_limits WHERE key LIKE 'which%'`) }
+  })
+
   test('the shared sign-in page and the team page are served', async () => {
     for (const p of ['/?as=team', '/']) {
       const [s, , r] = await call(p)

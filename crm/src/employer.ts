@@ -10,7 +10,7 @@
 // colleagues. Viewers look only.
 import { logActivity } from './activity'
 import { openBlob } from './blobs'
-import { getEnquiry, logEvent, replyToContact, type EnquiryRow } from './enquiries'
+import { getEnquiry, logEvent, logEvents, replyToContact, type EnquiryRow } from './enquiries'
 import { sendMail } from './mail'
 import { INBOX_DEFAULTS, MAIL_EVENTS, type CompanySettings, type MailPrefs } from './employer-mail'
 import { notify } from './notify'
@@ -386,7 +386,7 @@ export async function employerRoute(req: Request, env: Env, s: Settings, sub: st
     if (rows.length) {
       const at = nowIso()
       await env.DB.batch(rows.map((r) => env.DB.prepare('UPDATE enquiries SET client_stage = ?, client_stage_at = ? WHERE id = ?').bind(to, at, r.id)))
-      for (const r of rows) await logEvent(env, r.id, `${c.who} moved the candidate to “${STAGE_LABEL[to]}” in the employer portal`, c.who)
+      await logEvents(env, rows.map((r) => ({ enquiryId: r.id, body: `${c.who} moved the candidate to “${STAGE_LABEL[to]}” in the employer portal` })), c.who)
       if (['interview', 'offer', 'hired'].includes(to)) await notify(env, { perm: 'jobs.manage' }, { kind: 'application', title: `${company.name} moved ${rows.length} candidate${rows.length === 1 ? '' : 's'} to ${STAGE_LABEL[to]}`, body: 'From the employer portal', link: '#/jobs' })
     }
     return json({ ok: true, moved: rows.length, ...(await dashboard(c)) })

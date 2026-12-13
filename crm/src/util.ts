@@ -98,14 +98,14 @@ export const replyAddress = (env: Env, token: string) => `reply+${token}@${env.R
 /** Fixed-window counter in D1. Returns true when the caller is over the limit. */
 export async function overLimit(env: Env, key: string, max: number, windowSeconds: number) {
   const now = Math.floor(Date.now() / 1000)
-  const row = await env.DB.prepare('SELECT window_start, count FROM rate_limits WHERE key = ?').bind(key).first<{ window_start: number; count: number }>()
-  if (!row || now - row.window_start >= windowSeconds) {
-    await env.DB.prepare('INSERT INTO rate_limits (key, window_start, count) VALUES (?, ?, 1) ON CONFLICT(key) DO UPDATE SET window_start = excluded.window_start, count = 1').bind(key, now).run()
-    return false
-  }
-  if (row.count >= max) return true
-  await env.DB.prepare('UPDATE rate_limits SET count = count + 1 WHERE key = ?').bind(key).run()
-  return false
+  // One database trip: count this request (starting a new window when the last one has ended) and
+  // read the total back. The (max + 1)th request in a window is refused, as before.
+  const row = await env.DB.prepare(`INSERT INTO rate_limits (key, window_start, count) VALUES (?1, ?2, 1)
+    ON CONFLICT(key) DO UPDATE SET
+      count = CASE WHEN ?2 - window_start >= ?3 THEN 1 ELSE count + 1 END,
+      window_start = CASE WHEN ?2 - window_start >= ?3 THEN ?2 ELSE window_start END
+    RETURNING count`).bind(key, now, windowSeconds).first<{ count: number }>()
+  return (row?.count ?? 1) > max
 }
 
 export const clientIp = (req: Request) => req.headers.get('cf-connecting-ip') ?? 'local'

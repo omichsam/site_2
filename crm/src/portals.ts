@@ -356,7 +356,11 @@ export async function portalRoute(req: Request, env: Env, url: URL, ctx: Executi
   const path = url.pathname.replace(/\/$/, '')
   const get = req.method === 'GET'
   if (!get && req.headers.get('x-portal') !== '1') return fail('Not allowed', 403)
-  if (await overLimit(env, `portal:${clientIp(req)}`, 900, 3600)) return fail('Too many requests. Please try again in a while.', 429)
+  // A ceiling per connection against floods (sign-in, codes and sign-up have their own, tighter ones).
+  // Not counted: "who is signed in?", which every page of every portal asks once, the team's included.
+  // An office shares one connection, so the ceiling allows for a team working at once.
+  const lookup = get && (path === '/api/p/me' || path === '/api/p/methods')
+  if (!lookup && (await overLimit(env, `portal:${clientIp(req)}`, 3000, 3600))) return fail('Too many requests. Please try again in a while.', 429)
   const body = async () => (req.headers.get('content-type')?.includes('application/json') ? ((await req.json().catch(() => ({}))) as Record<string, unknown>) : {})
 
   if (path === '/api/p/code' && req.method === 'POST') return sendCode(req, env, await body())

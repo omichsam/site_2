@@ -242,6 +242,13 @@ export const afterSignIn = (pageKind, start) => async (kind) => {
 }
 
 let meCache = null
+/** Who is signed in to this portal: boot.js's answer from when the page opened, used once while it
+ *  shows someone signed in (later calls, and any after signing in, ask the server). */
+export function me() {
+  const first = window.__boot?.['/api/p/me']
+  if (first?.kind) { delete window.__boot['/api/p/me']; meCache ??= Promise.resolve(first); return Promise.resolve(first) }
+  return api('/me')
+}
 /**
  * "Switch to Employer" / "Add an employer profile": shown when an admin allows one sign-in to hold
  * both profiles. Empty otherwise. Fills itself in once the server answers.
@@ -249,7 +256,7 @@ let meCache = null
 export function profileSwitch(className = 'quiet small') {
   const box = h('span', { class: 'profile-switch' })
   // Also signed in to the team portal in this browser: a way back to it.
-  fetch('/api/session', { credentials: 'same-origin' }).then((r) => (r.ok ? r.json() : {})).catch(() => ({})).then((st) => {
+  ;(window.__boot?.['/api/session'] ? Promise.resolve(window.__boot['/api/session']) : fetch('/api/session', { credentials: 'same-origin' }).then((r) => (r.ok ? r.json() : {})).catch(() => ({}))).then((st) => {
     if (!st?.user) return
     box.prepend(h('a', { class: `${className} profile-team`, href: '/?as=team' }, svg(ICON.people, 16), 'Open the team portal'))
   })

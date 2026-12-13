@@ -11,7 +11,7 @@
 // link their account to a company (until then they see only the sign-up steps).
 import {
   afterSignIn, ago, api, appShell, applyDisplay, ask, authShell, avatar, busy, choice, closePanel, day, demoBanner, displayCard, empty, flash, h, ICON, initials,
-  kpi, pageHead, panel, part, photoPicker, profileSwitch, saveDisplay, securityCards, setCard, setRow, settingsLayout, signInPage, signOut, starPicker, stars, svg, toggle, when,
+  kpi, me as meNow, pageHead, panel, part, photoPicker, profileSwitch, saveDisplay, securityCards, setCard, setRow, settingsLayout, signInPage, signOut, starPicker, stars, svg, toggle, when,
 } from './portal-kit.js'
 import { openQuickPost, openSheetImport, postJob } from './job-posting.js'
 import { calendarLinks, calendarSync, openPlanner, reportSchedule } from './scheduling.js'
@@ -54,7 +54,7 @@ const plural = (n, one, many = `${one}s`) => `${n0(n)} ${n === 1 ? one : many}`
 
 async function start() {
   try {
-    const me = await api('/me')
+    const me = await meNow()
     if (me.kind !== 'client') { const e = new Error('Please sign in.'); e.signedOut = true; throw e }
     if (me.pages) pageCfg = me.pages
     data = await api('/client')

@@ -983,12 +983,20 @@ async function bulkUpdate(env: Env, body: Record<string, unknown>, me: User, ctx
   for (const k of ['status', 'stage', 'owner', 'follow_up_on', 'priority']) if (k in body) change[k] = body[k]
   if (!Object.keys(change).length) return fail('Nothing to change.')
   let done = 0
-  for (const ref of refs) {
+  const one = async (ref: string) => {
     const e = await getEnquiry(env, ref)
-    if (!e || !canSee(me, e)) continue
-    const res = await updateEnquiry(env, e, change, author, ctx)
-    if (res.ok) done++
-    else return res
+    if (!e || !canSee(me, e)) return null
+    return updateEnquiry(env, e, change, author, ctx)
+  }
+  // The first one alone: a change that isn't allowed fails there, before any other is touched.
+  // The rest five at a time, so 50 submissions take about 10 rounds of database trips, not 50.
+  for (let i = 0; i < refs.length; i += i === 0 ? 1 : 5) {
+    const results = await Promise.all(refs.slice(i, i === 0 ? 1 : i + 5).map(one))
+    for (const res of results) {
+      if (!res) continue
+      if (res.ok) done++
+      else return res
+    }
   }
   if (done) await logActivity(env, author, 'bulk updated', 'submission', null, `Changed ${Object.keys(change).join(', ')} on ${done} submission${done === 1 ? '' : 's'}`)
   return json({ ok: true, updated: done })
