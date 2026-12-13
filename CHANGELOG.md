@@ -7,6 +7,7 @@ Each release is also named after a place in Kenya, in alphabetical order (see [d
 ## [Unreleased]
 
 ### Changed
+- **Easier-to-read buttons everywhere:** orange buttons, count badges and step numbers on the website and in every portal use a deeper orange, so their white text is easy to read. Secondary buttons such as *Email me a sign-in link* no longer show dark text on dark indigo when the pointer is over them, and grey tab labels are a little darker. Checked by measuring every button on 100 pages, at rest and on hover.
 - **Faster pages in every portal:** opening a page no longer asks the server who is signed in two or three times over, and the team's settings and vacancy pages no longer load the same data twice right after sign-in.
 - **The portal runs next to its database** (Cloudflare Smart Placement), so the several database steps behind each page don't each travel from Kenya to Europe.
 - **Bulk changes are quicker:** moving many candidates at once saves their history in one step, and the team's bulk update handles several submissions at a time.

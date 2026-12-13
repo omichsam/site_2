@@ -14,7 +14,9 @@
 
 
 :root {
-  --indigo: #271E60; --night: #36115C; --orange: #DF6E28; --orangeText: #B4531A; --peri: #7149CC; --periText: #5B37B0;
+  --indigo: #271E60; --night: #36115C; --orange: #DF6E28; --orangeText: #B4531A;
+  /* Orange behind text (buttons, count badges): the brand orange is too light for white text (3.3:1); this is 5:1. */
+  --orangeFill: #B4531A; --peri: #7149CC; --periText: #5B37B0;
   --ink: #1C1830; --inkSoft: #5A5478; --line: #E7E3F0; --lineStrong: #D6D0E6; --hair: #ECEAF2; --bg: #F6F4FA;
   --ok: #1f7a46; --okBg: #E6F4EC; --warn: #8a5300; --warnBg: #FFF4DC; --bad: #b3261e; --badBg: #FDECEA;
   --font: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif;
@@ -239,7 +241,7 @@ button.switch:disabled { opacity: .5; cursor: not-allowed; }
 .cf-go.danger { background: #C0392B; }
 .cf-no { border: 1px solid #D9D5E6; background: #fff; color: #271E60; }
 .cf-go:focus-visible, .cf-no:focus-visible, .cf-pref select:focus-visible { outline: 3px solid rgba(113, 73, 204, .45); outline-offset: 2px; }
-.cf-pref { display: flex; align-items: center; gap: 8px; margin-top: 6px; padding-top: 10px; border-top: 1px solid #EEECF4; font-size: 12.5px; color: #6E6890; }
+.cf-pref { display: flex; align-items: center; gap: 8px; margin-top: 6px; padding-top: 10px; border-top: 1px solid #EEECF4; font-size: 12.5px; color: #5A5478; }
 .cf-pref select { font: inherit; font-size: 12.5px; padding: 4px 8px; border: 1px solid #D9D5E6; border-radius: 8px; background: #fff; color: #3f3a5c; }
 @keyframes cfIn { from { opacity: 0; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .cf-back { animation: none; } }
