@@ -549,7 +549,9 @@ async function start() {
   if (auth) { renderSetPassword(auth[1]); return }
   let session
   try {
-    session = await fetch('/api/session', { credentials: 'same-origin' }).then((r) => r.json())
+    // boot.js already asked: use its answer once, when it shows someone signed in.
+    const first = window.__boot?.['/api/session']; if (window.__boot) delete window.__boot['/api/session']
+    session = first?.user ? first : await fetch('/api/session', { credentials: 'same-origin' }).then((r) => r.json())
   } catch { renderLogin('The portal could not be reached. Check your connection and try again.'); return }
   state.provider = session.provider
   if (session.passwordRules) state.pwRules = session.passwordRules
@@ -563,8 +565,11 @@ async function loadTeam() {
   try { state.team = (await call('/api/team')).team } catch { state.team = [] }
 }
 
-async function loadSettings() {
-  try { state.settings = await call('/api/settings') } catch { /* templates simply stay empty */ }
+// fresh: milliseconds within which a copy loaded a moment ago is good enough (opening a page right after
+// sign-in loads the settings once, not twice). Saving always reloads.
+async function loadSettings(fresh = 0) {
+  if (fresh && state.settings && Date.now() - (state.settingsAt || 0) < fresh) return
+  try { state.settings = await call('/api/settings'); state.settingsAt = Date.now() } catch { /* templates simply stay empty */ }
 }
 
 async function signedIn(user, message) {
@@ -770,7 +775,8 @@ function renderFrame() {
     h('button', { role: 'menuitem', type: 'button', onclick: signOut }, icon('logout'), 'Sign out'),
   )
   // Also signed in as an employer or job seeker in this browser: one click to that profile.
-  fetch('/api/p/me', { credentials: 'same-origin', headers: { 'x-portal': '1' } }).then((r) => (r.ok ? r.json() : {})).catch(() => ({})).then((p) => {
+  // boot.js already knows (asked when the page opened).
+  ;(window.__boot?.['/api/p/me'] ? Promise.resolve(window.__boot['/api/p/me']) : fetch('/api/p/me', { credentials: 'same-origin', headers: { 'x-portal': '1' } }).then((r) => (r.ok ? r.json() : {})).catch(() => ({}))).then((p) => {
     const sides = [p?.kind, p?.dual && p.other && !p.other.paused ? (p.kind === 'client' ? 'applicant' : 'client') : null].filter((k) => k === 'client' || k === 'applicant')
     switchSlot.replaceChildren(...sides.map((k) => h('a', { role: 'menuitem', href: `/?as=${k}` }, icon(k === 'client' ? 'briefcase' : 'users'), k === 'client' ? 'Open your employer profile' : 'Open your job seeker profile')))
   })
@@ -2349,7 +2355,7 @@ const SETTINGS_TABS = [
 
 async function renderSettings() {
   const box = document.getElementById('content')
-  await loadSettings()
+  await loadSettings(5000)
   if (!anySettings()) { fill(box, h('div', { class: 'card empty' }, h('span', { text: 'You don’t have access to portal settings.' }))); return }
   if (state.page !== 'settings' || !state.settings) return
   const { settings: saved, defaults: defs, meta } = state.settings
@@ -3645,7 +3651,7 @@ const JOB_STATUS = { draft: 'Draft', pending: 'Waiting for approval', approved: 
 const JOB_OUTCOME = { filled: 'Filled', partly: 'Partly filled', not_filled: 'Not filled', cancelled: 'Cancelled' }
 
 async function loadJobs() {
-  try { state.jobs = (await call('/api/portal/jobs')).jobs } catch (e) { if (e.message !== 'signed out') toast(e.message, true) }
+  try { state.jobs = (await call('/api/portal/jobs')).jobs; state.jobsAt = Date.now() } catch (e) { if (e.message !== 'signed out') toast(e.message, true) }
   return state.jobs || []
 }
 
@@ -5678,7 +5684,9 @@ async function renderTalent(mode = 'talent') {
 async function renderJobs() {
   const box = document.getElementById('content')
   let res
-  try { res = await call('/api/portal/jobs') } catch (e) { if (e.message !== 'signed out') fill(box, emptyCard(e.message)); return }
+  // Loaded a moment ago at sign-in: no need to ask again.
+  if (state.jobs && Date.now() - (state.jobsAt || 0) < 5000) res = { jobs: state.jobs }
+  else try { res = await call('/api/portal/jobs'); state.jobsAt = Date.now() } catch (e) { if (e.message !== 'signed out') fill(box, emptyCard(e.message)); return }
   if (state.page !== 'jobs') return
   const jobs = state.jobs = res.jobs
   const filter = state.jobFilter || 'active'

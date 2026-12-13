@@ -293,12 +293,15 @@ export async function billingReminders(env: Env) {
   return sent
 }
 
+/** Calls to M-Pesa and Paystack: never wait more than 15 seconds, so a slow provider can't hang a page. */
+const provider = (url: string, init: RequestInit = {}) => fetch(url, { ...init, signal: AbortSignal.timeout(15000) })
+
 // ---------- M-Pesa (Daraja) ----------
 
 const darajaHost = (m: Mpesa) => (m.env === 'live' ? 'https://api.safaricom.co.ke' : 'https://sandbox.safaricom.co.ke')
 async function darajaToken(env: Env, m: Mpesa) {
   const auth = btoa(`${await decrypt(env, m.key)}:${await decrypt(env, m.secret)}`)
-  const r = await fetch(`${darajaHost(m)}/oauth/v1/generate?grant_type=client_credentials`, { headers: { authorization: `Basic ${auth}` } })
+  const r = await provider(`${darajaHost(m)}/oauth/v1/generate?grant_type=client_credentials`, { headers: { authorization: `Basic ${auth}` } })
   const d = (await r.json().catch(() => ({}))) as { access_token?: string; errorMessage?: string }
   if (!r.ok || !d.access_token) throw new Error(`M-Pesa refused the keys${d.errorMessage ? `: ${d.errorMessage}` : ''}. Check the consumer key and secret, and sandbox or live.`)
   return d.access_token
@@ -321,7 +324,7 @@ async function mpesaPush(env: Env, i: Invoice, phoneRaw: string, accountId: numb
   const { ts, password } = await darajaPassword(env, m)
   const cb = randomHex(20)
   const reference = `MP-${i.id}-${randomHex(4)}`
-  const r = await fetch(`${darajaHost(m)}/mpesa/stkpush/v1/processrequest`, {
+  const r = await provider(`${darajaHost(m)}/mpesa/stkpush/v1/processrequest`, {
     method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
     body: JSON.stringify({
       BusinessShortCode: m.shortcode, Password: password, Timestamp: ts,
@@ -345,7 +348,7 @@ async function mpesaQuery(env: Env, p: Payment): Promise<{ state: 'paid' | 'fail
   try {
     const token = await darajaToken(env, c.mpesa)
     const { ts, password } = await darajaPassword(env, c.mpesa)
-    const r = await fetch(`${darajaHost(c.mpesa)}/mpesa/stkpushquery/v1/query`, {
+    const r = await provider(`${darajaHost(c.mpesa)}/mpesa/stkpushquery/v1/query`, {
       method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
       body: JSON.stringify({ BusinessShortCode: c.mpesa.shortcode, Password: password, Timestamp: ts, CheckoutRequestID: p.checkout_id }),
     })
@@ -384,7 +387,7 @@ async function cardStart(env: Env, i: Invoice, email: string, accountId: number 
   const due = i.amount - (await paidSoFar(env, i.id))
   if (due < 1) return 'This invoice is already paid.'
   const reference = `CD-${i.id}-${randomHex(6)}`
-  const r = await fetch('https://api.paystack.co/transaction/initialize', {
+  const r = await provider('https://api.paystack.co/transaction/initialize', {
     method: 'POST', headers: { authorization: `Bearer ${await decrypt(env, c.card.secret)}`, 'content-type': 'application/json' },
     body: JSON.stringify({ email, amount: Math.ceil(due) * 100, currency: i.currency, reference, callback_url: `${crmUrl(env)}/client#plan/paid=${reference}`, metadata: { invoice: i.number } }),
   })
@@ -399,7 +402,7 @@ async function cardStart(env: Env, i: Invoice, email: string, accountId: number 
 async function cardVerify(env: Env, p: Payment) {
   const c = await loadConn(env)
   if (!c.card || p.status === 'paid') return
-  const r = await fetch(`https://api.paystack.co/transaction/verify/${encodeURIComponent(p.reference)}`, { headers: { authorization: `Bearer ${await decrypt(env, c.card.secret)}` } })
+  const r = await provider(`https://api.paystack.co/transaction/verify/${encodeURIComponent(p.reference)}`, { headers: { authorization: `Bearer ${await decrypt(env, c.card.secret)}` } })
   const d = (await r.json().catch(() => ({}))) as { data?: { status?: string; amount?: number; currency?: string; id?: number; gateway_response?: string } }
   const st = d.data?.status
   if (st === 'success' && d.data?.currency === p.currency) await settle(env, p, d.data.id ? String(d.data.id) : null, (d.data.amount ?? 0) / 100)
@@ -426,7 +429,8 @@ async function paymentState(env: Env, reference: string) {
   let p = await env.DB.prepare('SELECT * FROM payments WHERE reference = ?').bind(reference).first<Payment>()
   if (!p) return null
   if (p.status === 'pending') {
-    if (p.method === 'card') await cardVerify(env, p)
+    // Provider unreachable: the payment simply stays pending and is asked about again next time.
+    if (p.method === 'card') await cardVerify(env, p).catch(() => undefined)
     // M-Pesa: give the callback a moment; after 20 seconds, ask Daraja.
     else if (p.method === 'mpesa' && Date.now() - Date.parse(p.created_at) > 20000) {
       const q = await mpesaQuery(env, p)
@@ -596,7 +600,7 @@ export async function billingRoute(req: Request, env: Env, path: string, me: Use
     if (p.method === 'card') {
       const c = await loadConn(env)
       if (!c.card) return fail('Card payments aren’t connected, so Paystack can’t refund this.')
-      const r = await fetch('https://api.paystack.co/refund', { method: 'POST', headers: { authorization: `Bearer ${await decrypt(env, c.card.secret)}`, 'content-type': 'application/json' }, body: JSON.stringify({ transaction: p.reference, amount: amount * 100, merchant_note: reason.slice(0, 200) }) })
+      const r = await provider('https://api.paystack.co/refund', { method: 'POST', headers: { authorization: `Bearer ${await decrypt(env, c.card.secret)}`, 'content-type': 'application/json' }, body: JSON.stringify({ transaction: p.reference, amount: amount * 100, merchant_note: reason.slice(0, 200) }) })
       const d = (await r.json().catch(() => ({}))) as { status?: boolean; message?: string; data?: { id?: number } }
       if (!r.ok || !d.status) return fail(`Paystack couldn’t refund it${d.message ? `: ${d.message}` : ''}.`, 502)
       receipt = d.data?.id ? `Paystack refund ${d.data.id}` : receipt
@@ -652,7 +656,7 @@ export async function billingRoute(req: Request, env: Env, path: string, me: Use
     // Asks the providers about payments still waiting on this invoice.
     if (one[2] === 'check' && req.method === 'POST') {
       const waiting = (await env.DB.prepare(`SELECT reference FROM payments WHERE invoice_id = ? AND status = 'pending'`).bind(i.id).all<{ reference: string }>()).results
-      for (const w of waiting) await paymentState(env, w.reference)
+      await Promise.all(waiting.map((w) => paymentState(env, w.reference)))
       return json({ ok: true, invoice: await invoiceView(env, (await invoiceById(env, i.id))!) })
     }
   }
@@ -703,7 +707,7 @@ export async function billingRoute(req: Request, env: Env, path: string, me: Use
       if (sec && !/^sk_(test|live)_/.test(sec)) return fail('The secret key starts with sk_test_ or sk_live_.')
       if (sec && pub.slice(3, 7) !== sec.slice(3, 7)) return fail('Use a test public key with a test secret key, or live with live.')
       if (sec) {
-        const r = await fetch('https://api.paystack.co/balance', { headers: { authorization: `Bearer ${sec}` } }).catch(() => null)
+        const r = await provider('https://api.paystack.co/balance', { headers: { authorization: `Bearer ${sec}` } }).catch(() => null)
         if (!r || r.status === 401) return fail('Paystack refused the secret key.')
       }
       c.card = { publicKey: pub, secret: sec ? await encrypt(env, sec) : c.card!.secret, by: me.name, at: nowIso() }

@@ -67,6 +67,9 @@ niceSelects()
 
 async function boot() {
   const [staff, portal, status] = await Promise.all([json('/api/session'), json('/api/p/me', { 'x-portal': '1' }), json('/api/status')])
+  // The scripts loaded next ask the same two questions; they read these answers instead of asking
+  // the server again (each request is a round trip to the database). See bootAnswer() below.
+  window.__boot = { '/api/session': staff, '/api/p/me': portal }
   const has = { team: !!staff.user, client: portal.kind === 'client', applicant: portal.kind === 'applicant' }
   const want = asked()
   const last = remembered()

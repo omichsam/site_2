@@ -3,7 +3,7 @@
 //  - Find jobs (search, filter by field, save for later, apply with the saved profile and CV),
 //    My applications, Saved jobs, Profile & CV, Job alerts, Privacy.
 import {
-  afterSignIn, ago, api, appShell, applyDisplay, ask, busy, comingSoon, demoBanner, displayCard, empty, flash, h, ICON, kpi, pageHead, photoPicker, profileSwitch,
+  afterSignIn, ago, api, appShell, applyDisplay, ask, busy, comingSoon, demoBanner, me as meNow, displayCard, empty, flash, h, ICON, kpi, pageHead, photoPicker, profileSwitch,
   securityCards, setCard, setRow, settingsLayout, signInPage, size, svg, toggle, when,
 } from './portal-kit.js'
 
@@ -31,7 +31,7 @@ const STANDARD = [
 async function start() {
   tab = hashTab()
   try {
-    const me = await api('/me')
+    const me = await meNow()
     if (me.kind !== 'applicant') { const e = new Error('Please sign in.'); e.signedOut = true; throw e }
     if (me.pages) pageCfg = me.pages
     const [d, j] = await Promise.all([api('/applicant'), fetch('/api/jobs').then((r) => r.json()).catch(() => ({ jobs: [] }))])

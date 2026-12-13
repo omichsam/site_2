@@ -6,6 +6,13 @@ Each release is also named after a place in Kenya, in alphabetical order (see [d
 
 ## [Unreleased]
 
+### Changed
+- **Faster pages in every portal:** opening a page no longer asks the server who is signed in two or three times over, and the team's settings and vacancy pages no longer load the same data twice right after sign-in.
+- **The portal runs next to its database** (Cloudflare Smart Placement), so the several database steps behind each page don't each travel from Kenya to Europe.
+- **Bulk changes are quicker:** moving many candidates at once saves their history in one step, and the team's bulk update handles several submissions at a time.
+- **No more "Too many requests" for busy offices:** checking who is signed in no longer counts toward the per-connection limit (every page in every portal makes that check), the limit is higher for teams sharing one connection, and each limit check is one database step instead of two.
+- **Payments never hang:** M-Pesa and Paystack are given at most 15 seconds to answer; if they don't, the payment stays pending and is checked again. The team's *Check* button asks about all waiting payments at once.
+
 ## [1.6.0] "Gede" - 2026-12-12
 
 ### Added

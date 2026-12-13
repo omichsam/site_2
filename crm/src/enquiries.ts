@@ -218,7 +218,12 @@ export async function getByToken(env: Env, token: string) {
 }
 
 export async function logEvent(env: Env, enquiryId: number, body: string, author = 'System') {
-  await env.DB.prepare(`INSERT INTO messages (enquiry_id, kind, author, body) VALUES (?, 'event', ?, ?)`).bind(enquiryId, author, body).run()
+  await logEvents(env, [{ enquiryId, body }], author)
+}
+/** Several history lines in one database trip. */
+export async function logEvents(env: Env, events: { enquiryId: number; body: string }[], author = 'System') {
+  if (!events.length) return
+  await env.DB.batch(events.map((x) => env.DB.prepare(`INSERT INTO messages (enquiry_id, kind, author, body) VALUES (?, 'event', ?, ?)`).bind(x.enquiryId, author, x.body)))
 }
 
 /** A reply from the team (dashboard or email) to the visitor. */
@@ -327,7 +332,7 @@ export async function updateEnquiry(env: Env, e: EnquiryRow, body: Record<string
   await env.DB.prepare(`UPDATE enquiries SET ${sets.join(', ')} WHERE id = ?`).bind(...binds, e.id).run()
   const newStage = e.form === 'cv' ? (binds[sets.findIndex((x) => x === 'stage = ?')] as string | undefined) : undefined
   if (newStage) await enterStage(env, e.id, newStage, author)
-  for (const c of changes) await logEvent(env, e.id, c, author)
+  await logEvents(env, changes.map((c) => ({ enquiryId: e.id, body: c })), author)
   await logActivity(env, author, 'updated', 'submission', e.ref, `${e.ref}: ${changes.join('; ')}`, { changes: delta })
   if (newOwner) await notify(env, { names: [newOwner] }, { kind: 'assigned', title: `${author} assigned ${e.name} to you`, body: `${e.ref} · ${e.form === 'cv' ? 'CV' : e.enquiry_type || 'Contact form'}`, link: `#/${e.ref}` }, author)
   // Tell connected systems (Settings → Integrations → Webhooks).

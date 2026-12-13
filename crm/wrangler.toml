@@ -16,6 +16,12 @@ binding = "ASSETS"
 # API routes reach the Worker; everything else is the dashboard.
 run_worker_first = ["/api/*", "/media/*", "/site-image/*"]
 
+# Run the Worker next to the database (Western Europe) rather than next to each visitor:
+# a page makes several database queries, and each one would otherwise cross from Nairobi to Europe.
+# Cloudflare measures and only moves it when that is faster.
+[placement]
+mode = "smart"
+
 [[d1_databases]]
 binding = "DB"
 database_name = "avenyra-crm"
