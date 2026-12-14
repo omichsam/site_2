@@ -33,6 +33,7 @@ export const PERMISSIONS = [
   ['activity.view', 'Reports', 'Activity log', 'A list of who did what in the portal, and when.'],
   ['audit.security', 'Reports', 'Security events and audit exports', 'Sign-ins, failed sign-ins and other security events, with addresses, and exporting the activity log.'],
   ['website.edit', 'Website', 'Edit website content', 'Change website text, pages and sections. Changes stay as drafts.'],
+  ['website.developer', 'Website', 'Website developer', 'Change links, web addresses, layout and site settings, add or remove sections and pages, and write beyond the word limits. Without it, editors change only the words and photos.'],
   ['website.publish', 'Website', 'Publish to the live website', 'Put draft changes live on the public website.'],
   ['media.manage', 'Website', 'Manage images', 'Upload, rename and delete images used on the website.'],
   ['website.connection', 'Website', 'Publishing connection', 'The technical link that rebuilds the website. Rarely needed.'],

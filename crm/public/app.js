@@ -70,6 +70,7 @@ const ICONS = {
   shield: 'M12 3l8 3v6c0 5-3.4 8.3-8 9-4.6-.7-8-4-8-9V6zM9 12l2 2 4-4',
   link: 'M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1',
   lock: 'M6 11h12a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1zM8 11V8a4 4 0 0 1 8 0v3',
+  info: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 11v6M12 7.5v.01',
   filter: 'M3 5h18l-7 8v6l-4 2v-8z',
   refresh: 'M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7',
   building: 'M4 21V5a1 1 0 0 1 1-1h9a1 1 0 0 1 1 1v16M15 9h4a1 1 0 0 1 1 1v11M3 21h18M8 8h3M8 12h3M8 16h3',
@@ -3999,6 +4000,55 @@ const LINK_KEYS = /(href|Href|link|Link|url|Url|^to)$/
 /** Fields most people never need to touch: kept under “More options” in the page editor. */
 const ADVANCED_KEYS = /(Short$|Link$|Href$|^href$|^url$|Url$|^to$|^anchor$|Alt$|^alt$|^noindex$|^themeColor$)/
 
+// ----- content view and developer view (the same rules as src/content-rules.ts) -----
+const wordsIn = (s) => (String(s || '').replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').match(/[\p{L}\p{N}][\p{L}\p{N}'’.-]*/gu) || []).length
+const WEB_MODE_KEY = 'avg-web-mode'
+const canDevelop = () => !!(state.cms?.website?.canDevelop ?? state.media?.canDevelop)
+/** Content view: words and photos only, each field within its word limit. Always for editors without “Website developer”. */
+const contentView = () => !canDevelop() || localStorage.getItem(WEB_MODE_KEY) === 'content'
+/** The open document's mode and word limits ({ 'hero.title': 16, … }), set by renderDocEditor. */
+let ED = { content: false, limits: {} }
+const LINK_HINT = 'Text like [Contact us](/contact) is a link: change the words in the square brackets, and leave the part in round brackets as it is.'
+
+/** “12 / 16 words” under a field, red when over. */
+function wordCounter(path, input, text = () => input.value) {
+  const max = ED.content ? ED.limits[path.join('.')] : undefined
+  if (!max) return null
+  const el = h('span', { class: 'wc', 'aria-live': 'polite' })
+  const draw = () => {
+    const n = wordsIn(text())
+    el.textContent = n > max ? `${n} / ${max} words: remove ${n - max}` : `${n} / ${max} words`
+    el.classList.toggle('over', n > max)
+    el.classList.toggle('near', n <= max && n >= max - 1 && max > 4)
+    input.toggleAttribute('aria-invalid', n > max)
+  }
+  input.addEventListener('input', draw)
+  draw()
+  return el
+}
+
+/** Fields over their word limit: [{ path, words, max }]. */
+function overLimits(value) {
+  if (!ED.content) return []
+  const out = []
+  for (const [p, max] of Object.entries(ED.limits)) {
+    const path = p.split('.').map((x) => (/^\d+$/.test(x) ? Number(x) : x))
+    const v = getAt(value, path)
+    const words = wordsIn(Array.isArray(v) ? v.join('\n\n') : v)
+    if (words > max) out.push({ path, words, max })
+  }
+  return out
+}
+
+/** Content view / Developer view, for website developers. */
+function modeSwitch(onChange) {
+  if (!canDevelop()) return null
+  const content = contentView()
+  return h('div', { class: 'seg-ctl mini web-mode', role: 'group', 'aria-label': 'Editing view' },
+    ...[['content', 'Content view', 'What editors see: words and photos only, with word limits'], ['developer', 'Developer view', 'Everything: links, addresses, layout, sections and site settings']].map(([k, t, tip]) =>
+      h('button', { type: 'button', title: tip, 'aria-pressed': String((k === 'content') === content), onclick: () => { localStorage.setItem(WEB_MODE_KEY, k); onChange() } }, t)))
+}
+
 const BLOCK_TYPES = [
   ['text', 'Text', 'A heading and paragraphs, with bold, links and lists.', { eyebrow: '', heading: '', body: '', align: 'left', background: 'plain' }],
   ['imageText', 'Photo and text', 'A photo beside a heading, text and a button.', { eyebrow: '', heading: '', body: '', image: '', imageAlt: '', imageSide: 'right', buttonLabel: '', buttonLink: '', background: 'plain' }],
@@ -4044,25 +4094,60 @@ async function loadMedia() {
   return state.media
 }
 
-/** Make large photos smaller in the browser before uploading (max 2000 px, WebP or JPEG). */
-async function shrinkImage(file) {
+/** Make large photos smaller in the browser before uploading (max 2000 px, WebP or JPEG), and under maxBytes if given. */
+async function shrinkImage(file, maxBytes = Infinity) {
   if (!/^image\/(jpeg|png|webp)$/.test(file.type)) return { blob: file, width: null, height: null, name: file.name }
   const url = URL.createObjectURL(file)
   try {
     const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = url })
     const scale = Math.min(1, 2000 / Math.max(img.naturalWidth, img.naturalHeight))
     const w = Math.round(img.naturalWidth * scale); const hgt = Math.round(img.naturalHeight * scale)
-    if (scale === 1 && file.size < 600_000) return { blob: file, width: w, height: hgt, name: file.name }
+    if (scale === 1 && file.size < Math.min(600_000, maxBytes)) return { blob: file, width: w, height: hgt, name: file.name }
     const canvas = document.createElement('canvas'); canvas.width = w; canvas.height = hgt
     canvas.getContext('2d').drawImage(img, 0, 0, w, hgt)
     const type = file.type === 'image/png' ? 'image/webp' : file.type === 'image/webp' ? 'image/webp' : 'image/jpeg'
-    const blob = await new Promise((res) => canvas.toBlob(res, type, 0.85))
+    let blob = null
+    for (const q of [0.85, 0.75, 0.65, 0.55]) {
+      blob = await new Promise((res) => canvas.toBlob(res, type, q))
+      if (!blob || blob.size <= maxBytes) break
+    }
     return { blob: blob || file, width: w, height: hgt, name: file.name.replace(/\.\w+$/, type === 'image/webp' ? '.webp' : '.jpg') }
   } finally { URL.revokeObjectURL(url) }
 }
 
+/** Ask for a short description of a photo before it is uploaded. Resolves to the text, or null if cancelled. */
+function askAlt(file) {
+  return new Promise((resolve) => {
+    const url = URL.createObjectURL(file)
+    let done = false
+    const finish = (v) => { if (done) return; done = true; URL.revokeObjectURL(url); close(); resolve(v) }
+    const input = h('input', { maxlength: 200, placeholder: 'For example: Team meeting in the Nairobi office', 'aria-label': 'Describe the photo', onkeydown: (e) => { if (e.key === 'Enter') go() } })
+    const err = h('p', { class: 'error', hidden: true })
+    const go = () => { const v = input.value.trim(); if (v.length < 3) { err.textContent = 'Describe the photo in a few words.'; err.hidden = false; input.focus(); return } finish(v) }
+    const close = openModal('Describe the photo', h('div', { class: 'stack alt-ask' },
+      h('img', { src: url, alt: '' }),
+      h('p', { class: 'fine', text: 'A few words about what the photo shows. Screen readers read it out, and it shows if the photo can’t load.' }),
+      input, err,
+      h('div', { class: 'btn-row' },
+        h('button', { class: 'btn btn-primary', type: 'button', onclick: go, text: 'Upload' }),
+        h('button', { class: 'btn btn-quiet', type: 'button', onclick: () => finish(null), text: 'Cancel' }))))
+    // Closing the window another way (Esc, ✕) also cancels.
+    const watch = new MutationObserver(() => { if (!input.isConnected) { watch.disconnect(); finish(null) } })
+    watch.observe(document.body, { childList: true })
+  })
+}
+
+/** The upload rules (Website → Images), checked here first so a wrong photo isn't sent. Returns the path, or null if cancelled. */
 async function uploadImage(file, alt = '') {
-  const { blob, width, height, name } = await shrinkImage(file)
+  const m = state.media || await loadMedia()
+  const rules = m.uploads || { maxKB: 1500, minWidth: 600, requireAlt: true }
+  const dev = !!m.canDevelop
+  if (!/^image\/(jpeg|png|webp)$/.test(file.type)) throw new Error(`${file.name}: upload a photo saved as JPEG, PNG or WebP.`)
+  const maxBytes = dev ? (m.maxBytes || Infinity) : Math.min(rules.maxKB * 1000, m.maxBytes || Infinity)
+  const { blob, width, height, name } = await shrinkImage(file, maxBytes)
+  if (!dev && width && width < rules.minWidth) throw new Error(`${file.name} is ${width} pixels wide. Use a photo at least ${rules.minWidth} pixels wide, so it stays sharp.`)
+  if (blob.size > maxBytes) throw new Error(`${file.name} is too large (${Math.round(blob.size / 1000)} KB, even made smaller). The limit is ${Math.round(maxBytes / 1000)} KB.`)
+  if (rules.requireAlt && alt.trim().length < 3) { alt = await askAlt(file); if (alt === null) return null }
   const fd = new FormData()
   fd.append('file', blob, name)
   if (width) fd.append('width', String(width))
@@ -4075,11 +4160,11 @@ async function uploadImage(file, alt = '') {
 }
 
 function uploadButton(onDone, text = 'Upload image') {
-  const input = h('input', { type: 'file', accept: 'image/jpeg,image/png,image/webp,image/gif,image/avif', hidden: true, multiple: true, onchange: async () => {
+  const input = h('input', { type: 'file', accept: 'image/jpeg,image/png,image/webp', hidden: true, multiple: true, onchange: async () => {
     const files = [...input.files]
     input.value = ''
     for (const f of files) {
-      try { toast(`Uploading ${f.name}…`); const path = await uploadImage(f); toast('Image uploaded'); await onDone(path) } catch (e) { toast(e.message, true) }
+      try { const path = await uploadImage(f); if (!path) continue; toast('Image uploaded'); await onDone(path) } catch (e) { toast(e.message, true) }
     }
   } })
   return h('span', {}, input, h('button', { type: 'button', class: 'btn btn-quiet btn-small', onclick: () => input.click(), text }))
@@ -4098,7 +4183,7 @@ function openModal(title, body, wide = false) {
   return close
 }
 
-async function pickImage(current, onPick) {
+async function pickImage(current, onPick, { links = !ED.content } = {}) {
   const body = h('div', { class: 'stack' }, h('p', { class: 'muted', text: 'Loading photos…' }))
   const close = openModal('Choose a photo', body, true)
   let tab = state.pickTab || 'uploads'
@@ -4114,14 +4199,14 @@ async function pickImage(current, onPick) {
         h('div', { class: 'seg-ctl mini', role: 'group' }, ...[['uploads', `Uploaded (${m.media.length})`], ['library', `Website photos (${m.library.length})`]].map(([k, t]) => h('button', { type: 'button', 'aria-pressed': String(tab === k), onclick: () => { tab = k; state.pickTab = k; draw() } }, t))),
         h('div', { class: 'btn-row' },
           h('input', { class: 'mini-search', type: 'search', placeholder: 'Search photos', value: q, oninput: (e) => { q = e.target.value.toLowerCase(); draw().then(() => body.querySelector('.mini-search')?.focus()) } }),
-          uploadButton(async (path) => { await loadMedia(); onPick(path); close() }))),
+          m.canUpload === false ? null : uploadButton(async (path) => { await loadMedia(); onPick(path); close() }))),
       shown.length ? h('div', { class: 'media-grid' }, ...shown.map((i) => h('button', { type: 'button', class: `media-tile${i.path === current ? ' on' : ''}`, title: i.label, onclick: () => { onPick(i.path); close() } },
         i.thumb ? h('img', { src: i.thumb, alt: '', loading: 'lazy' }) : h('span', { class: 'media-none', text: 'No preview' }),
         h('span', { class: 'media-cap' }, h('b', { text: i.label }), h('small', { text: i.meta })))))
         : h('div', { class: 'empty' }, icon('file'), h('span', { text: tab === 'uploads' ? 'No uploaded images yet. Upload one, or choose from the website’s own photos.' : 'No photos match.' })),
-      h('label', { class: 'field' }, 'Or use a full link to an image (https://…)',
+      links ? h('label', { class: 'field' }, 'Or use a full link to an image (https://…)',
         h('div', { class: 'btn-row' }, h('input', { type: 'url', placeholder: 'https://', id: 'img-url' }),
-          h('button', { type: 'button', class: 'btn btn-quiet btn-small', onclick: () => { const v = body.querySelector('#img-url').value.trim(); if (/^https:\/\//.test(v)) { onPick(v); close() } else toast('Use a link that starts with https://', true) }, text: 'Use link' }))),
+          h('button', { type: 'button', class: 'btn btn-quiet btn-small', onclick: () => { const v = body.querySelector('#img-url').value.trim(); if (/^https:\/\//.test(v)) { onPick(v); close() } else toast('Use a link that starts with https://', true) }, text: 'Use link' }))) : null,
     )
   }
   try { await draw() } catch (e) { fill(body, h('p', { class: 'error', text: e.message })) }
@@ -4155,6 +4240,9 @@ function editorInner(value, onChange, ctx = {}) {
   const { key = '', path = [], docKey = '' } = ctx
   const changed = (v) => onChange(v)
 
+  // Content view: switches, numbers, links and layout stay as they are, so they aren't shown. The server
+  // sends a word limit for every text an editor may change (src/content-rules.ts); other texts are locked.
+  if (ED.content && (typeof value === 'boolean' || typeof value === 'number' || (typeof value !== 'object' && !IMAGE_KEYS.test(key) && !(path.join('.') in ED.limits)))) return null
   if (typeof value === 'boolean') {
     return h('label', { class: 'toggle' }, h('input', { type: 'checkbox', checked: value ? true : null, onchange: (e) => changed(e.target.checked) }), h('span', { text: humanize(key) }))
   }
@@ -4172,19 +4260,21 @@ function editorInner(value, onChange, ctx = {}) {
     if (key === 'themeColor') return h('label', { class: 'field' }, humanize(key), h('div', { class: 'btn-row' }, h('input', { type: 'color', value: /^#[0-9a-f]{6}$/i.test(v) ? v : '#271e60', oninput: (e) => { changed(e.target.value); e.target.nextSibling.value = e.target.value } }), h('input', { value: v, oninput: (e) => changed(e.target.value) })))
     if (key === 'date') return h('label', { class: 'field' }, humanize(key), h('input', { type: 'date', value: v, oninput: (e) => changed(e.target.value) }))
     const long = LONG_KEYS.test(key) || v.length > 90 || v.includes('\n')
-    const hint = key === 'body' || key === 'answer' ? 'Leave a blank line between paragraphs. **bold**, *italic*, [link text](/contact), “## ” for a heading, “- ” for a list.'
+    const hint = ED.content && v.includes('](') ? LINK_HINT
+      : ED.content && (key === 'body' || key === 'answer') ? 'Leave a blank line between paragraphs. **bold** and *italic* work too.'
+      : key === 'body' || key === 'answer' ? 'Leave a blank line between paragraphs. **bold**, *italic*, [link text](/contact), “## ” for a heading, “- ” for a list.'
       : key === 'slug' ? 'Lowercase letters, numbers and dashes. Changing it changes the page’s web address.'
       : LINK_KEYS.test(key) ? 'A page on the site (/contact, /services/payroll-management, #section) or a full link (https://…).' : ''
     const input = long
       ? h('textarea', { rows: Math.min(12, Math.max(3, Math.ceil(v.length / 90) + (v.match(/\n/g) || []).length)), oninput: (e) => changed(e.target.value) }, v)
       : h('input', { value: v, oninput: (e) => changed(e.target.value), ...(key === 'slug' ? { pattern: '[a-z0-9][a-z0-9-]*', 'data-slug': '1' } : {}) })
-    return h('label', { class: 'field' }, humanize(key), input, hint ? h('span', { class: 'fine', text: hint }) : null)
+    return h('label', { class: 'field' }, humanize(key), input, wordCounter(path, input), hint ? h('span', { class: 'fine', text: hint }) : null)
   }
   if (Array.isArray(value)) {
     if (key === 'paragraphs') {
-      return h('label', { class: 'field' }, humanize(key),
-        h('textarea', { rows: 16, class: 'tall', oninput: (e) => changed(e.target.value.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean)) }, value.join('\n\n')),
-        h('span', { class: 'fine', text: 'Leave a blank line between paragraphs. **bold**, *italic*, [link text](/contact), “## ” for a heading, “- ” for a list.' }))
+      const area = h('textarea', { rows: 16, class: 'tall', oninput: (e) => changed(e.target.value.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean)) }, value.join('\n\n'))
+      return h('label', { class: 'field' }, humanize(key), area, wordCounter(path, area),
+        h('span', { class: 'fine', text: ED.content ? `Leave a blank line between paragraphs. **bold** and *italic* work too. ${value.join('').includes('](') ? LINK_HINT : ''}` : 'Leave a blank line between paragraphs. **bold**, *italic*, [link text](/contact), “## ” for a heading, “- ” for a list.' }))
     }
     return listEditor(value, changed, ctx)
   }
@@ -4212,7 +4302,7 @@ function editorInner(value, onChange, ctx = {}) {
       // For the page editor: links, phone versions and photo descriptions fold away under “More options”.
       if (ctx.simple && !nested && !('src' in obj) && ADVANCED_KEYS.test(k)) {
         let more = wrap.querySelector(':scope > .ed-more')
-        if (!more) more = h('details', { class: 'ed-more' }, h('summary', { text: 'More options: links, phone versions, photo descriptions' }))
+        if (!more) more = h('details', { class: 'ed-more' }, h('summary', { text: ED.content ? 'More: shorter versions for phones, photo descriptions' : 'More options: links, phone versions, photo descriptions' }))
         more.append(part); wrap.append(more)
       } else wrap.insertBefore(part, wrap.querySelector(':scope > .ed-more'))
     }
@@ -4257,16 +4347,19 @@ function listEditor(arr, onChange, ctx) {
     arr.push(made); open = arr.length - 1; commit()
   }
 
+  const fixed = ED.content // content view: the items stay as they are; only their words change
   function draw() {
     if (!objects) {
       // A list of short texts: one row each.
       fill(box,
-        ...arr.map((item, i) => h('div', { class: 'ed-row', 'data-path': [...path, i].join('.') },
-          (String(item).length > 80 ? h('textarea', { rows: 2, oninput: (e) => { arr[i] = e.target.value; onChange(arr) } }, item) : h('input', { value: item, 'aria-label': `${humanize(key)} ${i + 1}`, oninput: (e) => { arr[i] = e.target.value; onChange(arr) } })),
+        ...arr.map((item, i) => {
+          const inp = String(item).length > 80 ? h('textarea', { rows: 2, oninput: (e) => { arr[i] = e.target.value; onChange(arr) } }, item) : h('input', { value: item, 'aria-label': `${humanize(key)} ${i + 1}`, oninput: (e) => { arr[i] = e.target.value; onChange(arr) } })
+          return fixed ? h('div', { class: 'ed-row fixed', 'data-path': [...path, i].join('.') }, inp, wordCounter([...path, i], inp)) : h('div', { class: 'ed-row', 'data-path': [...path, i].join('.') }, inp,
           h('button', { type: 'button', class: 'icon-btn sm', title: 'Move up', 'aria-label': 'Move up', onclick: () => move(i, -1), text: '↑' }),
           h('button', { type: 'button', class: 'icon-btn sm', title: 'Move down', 'aria-label': 'Move down', onclick: () => move(i, 1), text: '↓' }),
-          h('button', { type: 'button', class: 'icon-btn sm', title: 'Remove', 'aria-label': 'Remove', onclick: () => { arr.splice(i, 1); commit() }, text: '✕' }))),
-        h('div', {}, h('button', { type: 'button', class: 'btn btn-quiet btn-small', onclick: () => { arr.push(''); commit(); box.querySelectorAll('input')[arr.length - 1]?.focus() }, text: '+ Add' })))
+          h('button', { type: 'button', class: 'icon-btn sm', title: 'Remove', 'aria-label': 'Remove', onclick: () => { arr.splice(i, 1); commit() }, text: '✕' }))
+        }),
+        fixed ? null : h('div', {}, h('button', { type: 'button', class: 'btn btn-quiet btn-small', onclick: () => { arr.push(''); commit(); box.querySelectorAll('input')[arr.length - 1]?.focus() }, text: '+ Add' })))
       return
     }
     const shown = arr.map((item, i) => [item, i]).filter(([item]) => !q || JSON.stringify(item).toLowerCase().includes(q))
@@ -4283,7 +4376,7 @@ function listEditor(arr, onChange, ctx) {
               thumb ? h('img', { src: thumb, alt: '' }) : h('span', { class: 'ed-num', text: String(i + 1).padStart(2, '0') }),
               h('span', {}, h('b', { text: itemName(item, i) }), sub ? h('small', { text: sub }) : null),
               hidden ? h('span', { class: 'tag', text: 'Hidden' }) : null),
-            h('div', { class: 'ed-tools' },
+            fixed ? null : h('div', { class: 'ed-tools' },
               h('button', { type: 'button', class: 'icon-btn sm', title: 'Move up', 'aria-label': 'Move up', onclick: () => move(i, -1), text: '↑' }),
               h('button', { type: 'button', class: 'icon-btn sm', title: 'Move down', 'aria-label': 'Move down', onclick: () => move(i, 1), text: '↓' }),
               h('button', { type: 'button', class: 'icon-btn sm', title: 'Duplicate', 'aria-label': 'Duplicate', onclick: () => {
@@ -4292,13 +4385,13 @@ function listEditor(arr, onChange, ctx) {
               }, text: '⧉' }),
               h('button', { type: 'button', class: 'icon-btn sm', title: 'Remove', 'aria-label': 'Remove', onclick: () => { if (confirm(`Remove “${itemName(item, i)}”?`)) { arr.splice(i, 1); open = -1; commit() } }, text: '✕' }))),
           isOpen ? h('div', { class: 'ed-item-b' },
-            top && item && typeof item === 'object' && ['articles', 'services', 'industries', 'pillars', 'pages', 'sections'].includes(docKey)
+            !fixed && top && item && typeof item === 'object' && ['articles', 'services', 'industries', 'pillars', 'pages', 'sections'].includes(docKey)
               ? h('label', { class: 'toggle' }, h('input', { type: 'checkbox', checked: item.hidden ? null : true, onchange: (e) => { item.hidden = !e.target.checked; commit() } }), h('span', { text: 'Show on the website' }))
               : null,
             editor(item, (v) => { arr[i] = v; onChange(arr) }, { key: '', path: [...path, i], docKey, simple: ctx.simple })) : null,
         )
       }),
-      h('div', {}, h('button', { type: 'button', class: 'btn btn-quiet btn-small', onclick: addItem, text: key === 'blocks' ? '+ Add section' : top ? '+ Add new' : '+ Add' })))
+      fixed ? null : h('div', {}, h('button', { type: 'button', class: 'btn btn-quiet btn-small', onclick: addItem, text: key === 'blocks' ? '+ Add section' : top ? '+ Add new' : '+ Add' })))
   }
   draw()
   return box
@@ -4360,14 +4453,20 @@ async function renderWebsite() {
         h('span', { class: 'fine', text: !c.website.canPublish ? 'You can’t publish. Your drafts are saved for someone who can.'
           : lastDeploy ? `Last rebuild ${lastDeploy.status === 'started' ? 'started' : lastDeploy.status === 'failed' ? 'failed' : 'not automatic'} ${agoLong(lastDeploy.created_at)} by ${lastDeploy.requested_by}` : c.website.configured ? 'Rebuilds start automatically when you publish.' : 'Automatic rebuilding is not connected yet (Publishing).' })),
     ))
+  const content = contentView()
+  const groups = DOC_GROUPS.map(([group, sub, items]) => [group, sub, items.filter(([k]) => c.keys.includes(k) && !(content && k === 'settings'))]).filter(([, , items]) => items.length)
   fill(box, h('div', { class: 'page' },
     pageHead('Website', 'Everything on avenyraglobal.com, editable here. Changes are drafts until you publish.',
+      modeSwitch(() => renderWebsite()),
       h('a', { class: 'btn btn-quiet', href: '#/media' }, icon('file'), 'Images'),
-      h('a', { class: 'btn btn-quiet', href: '#/publishing' }, icon('rocket'), 'Publishing')),
+      c.website.canConnect ? h('a', { class: 'btn btn-quiet', href: '#/publishing' }, icon('rocket'), 'Publishing') : null),
+    content ? h('div', { class: 'mode-note' }, icon('info'), h('span', {}, h('b', { text: 'You can change the words and photos. ' }),
+      'Links, web addresses and the layout stay as they are, so nothing breaks. Each box shows how many words fit.',
+      canDevelop() ? ' Switch to Developer view to change everything.' : ' To change a link or add a section, ask a website developer.')) : null,
     publishBox,
-    ...DOC_GROUPS.map(([group, sub, items]) => h('section', { class: 'doc-group' },
+    ...groups.map(([group, sub, items]) => h('section', { class: 'doc-group' },
       h('div', { class: 'doc-group-h' }, h('h3', { text: group }), h('p', { class: 'fine', text: sub })),
-      h('div', { class: 'doc-grid' }, ...items.filter(([k]) => c.keys.includes(k)).map(([k, t, d, ic]) => h('a', { class: 'doc-card', href: `#/website/${k}` },
+      h('div', { class: 'doc-grid' }, ...items.map(([k, t, d, ic]) => h('a', { class: 'doc-card', href: `#/website/${k}` },
         h('span', { class: 'doc-ic' }, icon(ic)),
         h('span', { class: 'doc-t' }, h('b', { text: t }), d ? h('small', { text: d }) : null),
         docBadge(k))))))),
@@ -4384,6 +4483,14 @@ async function renderDocEditor(key) {
   } catch (e) { if (e.message !== 'signed out') fill(box, emptyCard(e.message)); return }
   if (state.page !== 'doc' || state.docKey !== key) return
   if (key === 'articles') state.cmsCategories = await call('/api/cms/doc/insightCategories').then((r) => r.value).catch(() => [])
+  ED = { content: contentView(), limits: doc.limits || {} }
+  if (ED.content && key === 'settings') {
+    fill(box, h('div', { class: 'page' }, h('a', { class: 'back-link', href: '#/website' }, icon('back'), 'Website'),
+      canDevelop() ? h('div', { class: 'card empty' }, icon('lock'), h('span', { text: 'Site settings hold the links, menus and contact details. They are changed in Developer view.' }),
+        h('button', { class: 'btn btn-primary btn-small', type: 'button', onclick: () => { localStorage.setItem(WEB_MODE_KEY, 'developer'); renderDocEditor(key) }, text: 'Switch to Developer view' }))
+        : emptyCard('You don’t have access to the site settings (they need the “Website developer” permission).')))
+    return
+  }
   const value = clone(doc.value)
   const saved = clone(doc.value)
   let dirty = false
@@ -4404,6 +4511,13 @@ async function renderDocEditor(key) {
 
   // Before saving: every change, before and after, so nothing is changed by mistake.
   function review(thenPublish) {
+    const over = overLimits(value)
+    if (over.length) {
+      const o = over[0]
+      toast(`${pathLabel(value, saved, o.path)} has ${o.words} words; it fits at most ${o.max}. Shorten it, then save.${over.length > 1 ? ` (${over.length - 1} more field${over.length > 2 ? 's are' : ' is'} too long.)` : ''}`, true)
+      body?.jumpTo?.(o.path.join('.'))
+      return
+    }
     const changes = diffDoc(saved, value)
     if (!changes.length) { if (thenPublish) save(true); else toast('Nothing has changed.'); return }
     const show = (v) => (v === undefined || v === '' ? h('i', { class: 'fine', text: '(empty)' }) : typeof v === 'boolean' ? (v ? 'On' : 'Off') : typeof v === 'object' ? 'Changed' : String(v).length > 220 ? `${String(v).slice(0, 220)}…` : String(v))
@@ -4460,11 +4574,13 @@ async function renderDocEditor(key) {
   fill(box, h('div', { class: 'page doc-page' },
     h('a', { class: 'back-link', href: '#/website' }, icon('back'), 'Website'),
     pageHead(info.title, info.desc || null,
+      modeSwitch(() => { if (!dirty || confirm('Switching view reloads this page. Leave without saving your changes?')) { dirty = false; renderDocEditor(key) } }),
       h('button', { class: 'btn btn-quiet', type: 'button', onclick: () => review(false), text: 'Save draft' }),
       canPublish ? h('button', { class: 'btn btn-primary', type: 'button', onclick: () => review(true), text: 'Save and publish' }) : null),
     h('div', { class: 'row-between doc-status' }, status, more),
-    key === 'pages' ? h('p', { class: 'fine hint-under', text: 'Each page gets its own address, such as /team or /faq. New pages start hidden: tick “Show on the website” when it is ready.' }) : null,
-    key === 'sections' ? h('p', { class: 'fine hint-under', text: 'Pick a page, then add the sections to show on it. They appear after the page’s opening, or before the footer.' }) : null,
+    ED.content ? h('p', { class: 'mode-note' }, icon('info'), h('span', { text: 'Change the words and photos. Links and layout stay as they are. Each box shows how many words fit, and a box turns red when it has too many.' })) : null,
+    key === 'pages' && !ED.content ? h('p', { class: 'fine hint-under', text: 'Each page gets its own address, such as /team or /faq. New pages start hidden: tick “Show on the website” when it is ready.' }) : null,
+    key === 'sections' && !ED.content ? h('p', { class: 'fine hint-under', text: 'Pick a page, then add the sections to show on it. They appear after the page’s opening, or before the footer.' }) : null,
     pageMode ? body : h('div', { class: 'panel pad doc-body' }, body),
     bar))
   drawStatus()
@@ -4609,7 +4725,7 @@ function pageEditor(value, saved, touch, docKey) {
   fields.addEventListener('focusin', (e) => highlight(e.target))
   draw()
   const root = h('div', { class: 'pe' }, list, h('div', { class: 'panel pad pe-main' },
-    h('p', { class: 'fine pe-help', text: 'Change the words here; the preview follows as you type. Changed fields are marked, and you check every change before it is saved.' }), fields), preview)
+    h('p', { class: 'fine pe-help', text: ED.content ? 'Change the words here; the preview follows as you type. Click a part of the preview to go to it.' : 'Change the words here; the preview follows as you type. Changed fields are marked, and you check every change before it is saved.' }), fields), preview)
   root.onTouch = () => { drawList(); drawPreview(); markChanges(); highlight(document.activeElement) }
   root.jumpTo = jumpTo
   return root
@@ -4733,7 +4849,7 @@ async function showHistory(key) {
     const ACT = { save: 'Draft saved', publish: 'Published', reset: 'Reset to built-in', restore: 'Restored as draft', discard: 'Draft discarded' }
     fill(body, revisions.length ? h('ul', { class: 'todo' }, ...revisions.map((r) => h('li', {}, h('div', { class: 'rev' },
       h('span', { class: 't' }, h('b', { text: ACT[r.action] || r.action }), h('span', { text: `${full(r.created_at)} · ${r.author || 'Someone'}` })),
-      r.size ? h('button', { type: 'button', class: 'btn btn-quiet btn-small', onclick: async () => {
+      r.size && canDevelop() ? h('button', { type: 'button', class: 'btn btn-quiet btn-small', onclick: async () => {
         if (!confirm('Bring this version back as a draft? You can check it before publishing.')) return
         try { await call(`/api/cms/doc/${key}/restore`, { method: 'POST', body: JSON.stringify({ id: r.id }) }); toast('Restored as a draft'); close(); renderDocEditor(key) } catch (x) { toast(x.message, true) }
       }, text: 'Restore' }) : null))))
@@ -4742,6 +4858,31 @@ async function showHistory(key) {
 }
 
 // ----- images -----
+/** Website → Images → Upload rules: who may upload, the largest file, the narrowest photo, a description. Developers change them. */
+function uploadRules(m) {
+  const r = { who: 'editors', maxKB: 1500, minWidth: 600, requireAlt: true, ...(m.uploads || {}) }
+  const storageKB = Math.floor((m.maxBytes || 1_500_000) / 1000)
+  const summary = `${r.who === 'editors' ? 'Everyone who manages images' : 'Website developers only'} · up to ${r.maxKB} KB · at least ${r.minWidth} px wide · ${r.requireAlt ? 'description required' : 'description optional'}`
+  if (!m.canDevelop) return null // the drop zone says what fits
+  const who = h('select', {}, ...options([['editors', 'Everyone who manages images'], ['developers', 'Website developers only']], r.who))
+  const maxKB = h('input', { type: 'number', min: 100, max: storageKB, step: 50, value: String(r.maxKB) })
+  const minWidth = h('input', { type: 'number', min: 0, max: 3000, step: 50, value: String(r.minWidth) })
+  const alt = h('input', { type: 'checkbox', role: 'switch', checked: r.requireAlt ? true : null })
+  return h('details', { class: 'panel pad upload-rules' }, h('summary', {}, h('b', { text: 'Upload rules' }), h('span', { class: 'fine', text: ` · ${summary}` })),
+    h('p', { class: 'fine', text: 'Photos must be JPEG, PNG or WebP. The size limits apply to everyone except website developers.' }),
+    h('div', { class: 'grid-form two' },
+      fieldBox('Who may upload', who),
+      fieldBox('Largest file (KB)', maxKB, `Between 100 and ${storageKB} KB. Photos are made smaller in the browser first, so most fit.`),
+      fieldBox('Narrowest photo (pixels)', minWidth, 'Narrower photos look blurred on large screens. 600 suits most sections; 1200 for full-width banners.')),
+    h('label', { class: 'toggle' }, alt, h('span', { text: 'Ask for a description of every photo' })),
+    h('div', {}, h('button', { class: 'btn btn-primary btn-small', type: 'button', onclick: async () => {
+      try {
+        await call('/api/cms/uploads', { method: 'PUT', body: JSON.stringify({ who: who.value, maxKB: Number(maxKB.value), minWidth: Number(minWidth.value), requireAlt: alt.checked }) })
+        toast('Upload rules saved'); state.media = null; renderMedia()
+      } catch (x) { toast(x.message, true) }
+    }, text: 'Save rules' })))
+}
+
 async function renderMedia() {
   const box = document.getElementById('content')
   let m
@@ -4763,21 +4904,24 @@ async function renderMedia() {
             if (!confirm(`Delete ${x.name}?`)) return
             try { await call(`/api/cms/media/${x.id}`, { method: 'DELETE' }); toast('Image deleted'); renderMedia() } catch (err) { toast(err.message, true) }
           }, text: 'Delete' })))))
-  const drop = h('div', { class: 'dropzone', text: 'Drop images here to upload them' })
+  const rules = m.uploads || {}
+  const drop = h('div', { class: 'dropzone', hidden: m.canUpload === false ? true : null, text: `Drop photos here to upload them: JPEG, PNG or WebP${m.canDevelop ? '' : `, at least ${rules.minWidth} pixels wide, up to ${rules.maxKB} KB`}.${rules.requireAlt ? ' You’ll be asked to describe each one.' : ''}` })
   drop.addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.add('over') })
   drop.addEventListener('dragleave', () => drop.classList.remove('over'))
   drop.addEventListener('drop', async (e) => {
     e.preventDefault(); drop.classList.remove('over')
     for (const f of [...e.dataTransfer.files].filter((f) => f.type.startsWith('image/'))) {
-      try { toast(`Uploading ${f.name}…`); await uploadImage(f) } catch (x) { toast(x.message, true) }
+      try { if (await uploadImage(f)) toast(`${f.name} uploaded`) } catch (x) { toast(x.message, true) }
     }
     renderMedia()
   })
   fill(box, h('div', { class: 'page' },
     h('a', { class: 'back-link', href: '#/website' }, icon('back'), 'Website'),
     pageHead('Images', `Photos uploaded for the website. Large photos are made smaller before upload (up to 2000 px). Stored in ${m.storage === 'r2' ? 'Cloudflare R2' : 'the portal database (up to 1.5 MB each; switch on R2 for larger files)'}.`,
-      uploadButton(async () => { await renderMedia() }, 'Upload images')),
+      m.canUpload === false ? null : uploadButton(async () => { await renderMedia() }, 'Upload images')),
+    m.canUpload === false ? h('p', { class: 'mode-note' }, icon('lock'), h('span', { text: 'Only website developers upload photos here. You can still choose any photo below for the website.' })) : null,
     drop,
+    uploadRules(m),
     m.media.length ? h('div', { class: 'media-cards' }, ...m.media.map(tile))
       : h('div', { class: 'card empty' }, icon('file'), h('span', { text: 'No uploaded images yet. The website’s own photos are always available when you choose a photo.' })),
     h('details', { class: 'panel pad' }, h('summary', { text: `The website’s own photos (${m.library.length})` }),
