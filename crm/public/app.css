@@ -1104,8 +1104,32 @@ button.nav-label:hover { color: var(--ink); }
 .sub-toggle:hover { background: var(--soft); color: var(--ink); }
 .nav-parent.subs-closed .nav-subs { display: none; }
 .nav-subs { display: grid; gap: 1px; }
-.app.mini .nav-group.closed .nav-items, .app.mini .nav-parent.subs-closed .nav-subs { display: grid; }
-.app.mini .sub-toggle, .app.mini button.nav-label { display: none; }
+/* The menu down to icons (.rail: collapsed, or a mid-size screen; app.js navRail): one icon per section,
+   whose pages open in a panel beside the menu (navFly), instead of every page in one long column. */
+.nav-gicon { display: none; }
+.app.rail .who-link > div { display: none; }
+.app.rail .who-link { justify-content: center; }
+.app.rail .side { overflow-x: hidden; }
+.app.rail .sub-toggle { display: none; }
+.app.rail button.nav-label { display: grid; place-items: center; width: 100%; height: 42px; margin: 2px 0; padding: 0; border-radius: 10px; color: inherit; opacity: .85; }
+.app.rail button.nav-label > span:not(.nav-gicon) { display: none; }
+.app.rail .nav-gicon { display: grid; place-items: center; }
+.app.rail .nav-gicon svg.i { width: 20px; height: 20px; }
+.app.rail button.nav-label:hover, .app.rail .nav-group.fly > button.nav-label { opacity: 1; background: color-mix(in srgb, currentColor 14%, transparent); }
+.app.rail .nav-group.has-current > button.nav-label { opacity: 1; background: color-mix(in srgb, currentColor 12%, transparent); box-shadow: inset 3px 0 0 var(--orange); }
+.app.rail .nav-group:where(:has(> button.nav-label)):not(.fly) > .nav-items { display: none; }
+.app.rail .nav-group.fly > .nav-items { display: grid; position: fixed; z-index: 1200; width: 240px; max-height: calc(100vh - 16px); overflow: auto; padding: 8px; border-radius: 14px; box-shadow: 0 18px 40px -14px rgba(20, 14, 60, .55), 0 0 0 1px rgba(255, 255, 255, .06); }
+.app.rail .nav-group.fly > .nav-items::before { content: attr(data-title); padding: 6px 10px 8px; font-size: 11px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; opacity: .65; }
+/* Inside the panel: the full menu's look, names and sub-pages included. */
+.app.rail .nav-group.fly .nav { justify-content: flex-start; padding: 9px 10px; }
+.app.rail .nav-group.fly .nav .lbl { display: inline; }
+.app.rail .nav-group.fly .nav.sub { display: flex; padding-left: 39px; }
+.app.rail .nav-group.fly .sub-toggle { display: none; }
+.app.rail .nav-group.fly .nav-row { display: flex; }
+.app.rail .nav-group.fly .nav-subs { display: grid; }
+.app.rail .nav-group.fly .nav .n { position: static; margin-left: auto; min-width: 20px; padding: 0 6px; font-size: 11px; line-height: 18px; }
+/* A long menu scrolls with a thin bar in the menu's colours, not the browser's white one. */
+.side, .side .nav-list { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, currentColor 30%, transparent) transparent; }
 
 /* ---------- Sub-tabs: one part of a long page at a time ---------- */
 .subtabs-wrap { display: grid; gap: 14px; min-width: 0; }
@@ -2466,7 +2490,7 @@ img.logo-mark { display: block; width: auto; height: 32px; border-radius: 0; bac
 .app.nav-style-brand .side .nav:hover svg.i { color: #fff; }
 .app.nav-style-brand .side .nav[aria-current="page"] { background: rgba(255, 255, 255, .14); color: #fff; }
 .app.nav-style-brand .side .nav .n { background: rgba(255, 255, 255, .16); color: #fff; }
-.app.nav-style-brand .side .nav .n.hot { background: var(--orange); }
+.app.nav-style-brand .side .nav .n.hot { background: var(--orangeFill); }
 .app.nav-style-brand .side-foot { border-top-color: rgba(255, 255, 255, .12); }
 .app.nav-style-brand .side .nav.sub .sub-dot { background: rgba(255, 255, 255, .3); }
 .app.nav-style-brand .nav-parent.has-current > .nav-row .nav { color: #fff; }
@@ -2478,7 +2502,7 @@ img.logo-mark { display: block; width: auto; height: 32px; border-radius: 0; bac
 .app.nav-design-pills .side .nav[aria-current="page"] { background: var(--indigo); color: #fff; }
 .app.nav-design-pills .side .nav[aria-current="page"] svg.i { color: #fff; }
 .app.nav-design-pills .side .nav.sub[aria-current="page"] .sub-dot { background: #fff; }
-.app.nav-design-pills.nav-style-brand .side .nav[aria-current="page"] { background: var(--orange); }
+.app.nav-design-pills.nav-style-brand .side .nav[aria-current="page"] { background: var(--orangeFill); }
 /* Design: accent bar */
 .app.nav-design-bar .side .nav { border-radius: 0 9px 9px 0; }
 .app.nav-design-bar .side .nav[aria-current="page"] { background: none; box-shadow: inset 3px 0 0 var(--orange); color: var(--indigo); }
@@ -3164,3 +3188,9 @@ b.pv-title { font-size: 14.5px; }
 .sys-conf-opt:focus-visible { outline: 2px solid var(--peri); outline-offset: 2px; }
 @media (max-width: 800px) { .sys-conf-opts { grid-template-columns: 1fr; } }
 .bill-basis { display: block; }
+
+/* Inbox rows on touch screens: Select and Star big enough for a finger (44px), same look. */
+@media (pointer: coarse) {
+  .sel, body.compact .sel { width: 44px; height: 44px; margin: 7px 2px 0 6px; }
+  .row-star { width: 44px; height: 44px; }
+}
