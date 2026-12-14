@@ -14,6 +14,8 @@ Each release is also named after a place in Kenya, in alphabetical order (see [d
 - **A confirmation email for job applications** (Settings → Emails & templates → *Job application*): someone who applies for a vacancy now gets an email naming it (*We've received your application for Finance Officer*), instead of the talent-pool CV wording. The new `{job}` fill-in gives the vacancy's title, and *Test application email* sends a sample.
 
 ### Changed
+- **Billing → Payment settings lines up:** the cards have room around their fields, the fields sit in even columns, and the till number shows only for Till (Buy Goods) accounts. Browsers no longer fill your email address and password into the M-Pesa and Paystack key fields.
+- **Users list:** names and photos sit at the left of the Person column again (they were pushed to the right), and the count on the selected filter is readable.
 - **The collapsed side menu shows one icon per section** (Overview, Work, Recruitment, Website, Reports, Admin), with the current one marked. Clicking an icon opens that section's pages in a panel beside the menu. Mid-size screens use the same icon menu, and no longer show the name spilling out of the menu footer.
 - **Pages you can't open say who can help:** instead of a bare "You don't have access", they name the admins to ask (with an email link), explain where access is changed, and offer *Go back* and *Go to Overview*.
 - **Security headers:** the portal and the website tell browsers to always use HTTPS (HSTS), and the website now enforces a Content Security Policy that lists everything it may load. A crawl of the live site found nothing outside the list.

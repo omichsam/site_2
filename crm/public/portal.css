@@ -1028,8 +1028,8 @@ body.compact .set-row { padding: 10px 0; }
 /* Candidate cards: the stage buttons (stage-move.js) get their own row under the date. */
 .cc-foot:has(> .sm) { flex-wrap: wrap; }
 .cc-foot > .fine { white-space: nowrap; }
-.cc-foot > .sm { display: flex; width: 100%; margin: 0; }
-.cc-foot > .sm .sm-next { flex: 1; max-width: none; justify-content: space-between; }
+.cc-foot > .sm-wrap { display: flex; width: 100%; margin: 0; }
+.cc-foot > .sm-wrap .sm-next { flex: 1; max-width: none; justify-content: space-between; }
 .inv-act { display: flex; align-items: center; gap: 8px; }
 .renew-carry { margin: 0; }
 @media (max-width: 560px) { .inv-act { grid-column: 1 / -1; } .inv-act .btn { flex: 1; } }

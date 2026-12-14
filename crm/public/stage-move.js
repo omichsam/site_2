@@ -34,7 +34,7 @@ export function stageMover({ name, current, stages, onMove, disabled = false }) 
   const at = working.findIndex((s) => s.key === current)
   // One step along; from the last working stage (an offer), the good outcome (hired). None from a final stage.
   const next = at >= 0 ? working[at + 1] || stages.find((s) => s.tone === 'good') : stages.find((s) => s.key === current)?.tone ? null : working[0]
-  const wrap = el('div', 'sm')
+  const wrap = el('div', 'sm-wrap')
   const stop = (e) => { e.stopPropagation() }
   wrap.addEventListener('click', stop)
   wrap.addEventListener('mousedown', stop)
