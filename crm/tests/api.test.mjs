@@ -259,3 +259,25 @@ describe('confirmation emails', opts, () => {
     assert.match(m.subject, /received your CV/)
   })
 })
+
+describe('candidates list', opts, () => {
+  test('counts everyone and pages through them without repeats', async () => {
+    const [s, a] = await call('/api/talent', S.staff)
+    assert.equal(s, 200, a.error)
+    const people = db(`SELECT COUNT(DISTINCT contact_id) AS n FROM enquiries WHERE form = 'cv'`)[0].n
+    assert.equal(a.total, people)
+    assert.ok(a.items.length <= a.page)
+    if (a.total > a.page) {
+      const [, b] = await call(`/api/talent?offset=${a.page}`, S.staff)
+      assert.equal(b.offset, a.page)
+      const first = new Set(a.items.map((p) => p.contact_id))
+      assert.ok(b.items.length > 0 && b.items.every((p) => !first.has(p.contact_id)))
+    }
+  })
+
+  test('a long search still works (more than 100 values in one query would fail)', async () => {
+    const [s, d] = await call('/api/talent?q=a&stage=new', S.staff)
+    assert.equal(s, 200, d.error)
+    assert.ok(d.items.every((p) => p.stage === 'new'))
+  })
+})

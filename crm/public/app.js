@@ -5699,13 +5699,16 @@ async function renderTalent(mode = 'talent') {
   const key = pool ? 'poolF' : 'talent'
   const f = state[key] || (state[key] = { q: '', field: '', stage: '', job: '', rating: '', source: '' })
   const again = () => renderTalent(mode)
-  const qs = new URLSearchParams(Object.entries({ ...f, pool: pool ? '1' : '' }).filter(([, v]) => v)).toString()
+  // Which page of the list (100 people a page); a new search or filter starts again at the first.
+  const offKey = `${key}Off`, offset = state[offKey] || 0
+  const qs = new URLSearchParams(Object.entries({ ...f, pool: pool ? '1' : '', offset: offset || '' }).filter(([, v]) => v)).toString()
   let data
   try { data = await call(`/api/talent?${qs}`) } catch (e) { if (e.message !== 'signed out') fill(box, emptyCard(e.message)); return }
   if (state.page !== mode) return
-  const set = (k, v) => { f[k] = v; again() }
+  const set = (k, v) => { f[k] = v; state[offKey] = 0; again() }
+  const goTo = (o) => { state[offKey] = o; again().then(() => window.scrollTo({ top: 0 })) }
   const search = h('input', { class: 'mini-search wide', type: 'search', placeholder: 'Search name, email, phone, skills, answers…', value: f.q, oninput: (e) => {
-    f.q = e.target.value; clearTimeout(state.tT); state.tT = setTimeout(async () => { await again(); const s = document.querySelector('.mini-search'); s?.focus(); s?.setSelectionRange(s.value.length, s.value.length) }, 300)
+    f.q = e.target.value; state[offKey] = 0; clearTimeout(state.tT); state.tT = setTimeout(async () => { await again(); const s = document.querySelector('.mini-search'); s?.focus(); s?.setSelectionRange(s.value.length, s.value.length) }, 300)
   } })
   const sel = (label, k, pairs) => h('label', { class: 'field inline' }, label, h('select', { onchange: (e) => set(k, e.target.value) }, ...options(pairs, f[k])))
   const any = Object.values(f).some(Boolean)
@@ -5724,7 +5727,7 @@ async function renderTalent(mode = 'talent') {
       sel('Applied for', 'job', [['', 'Any vacancy'], ...(state.jobs || []).map((j) => [String(j.id), j.title])]),
       sel('Source', 'source', [['', 'Any source'], ...(data.sources || []).map((x) => [x, x])]),
       sel('Rating', 'rating', [['', 'Any rating'], ['3', '3 stars or more'], ['4', '4 stars or more'], ['5', '5 stars']]),
-      any ? h('button', { class: 'link-btn', type: 'button', onclick: () => { state[key] = null; again() }, text: 'Clear' }) : null),
+      any ? h('button', { class: 'link-btn', type: 'button', onclick: () => { state[key] = null; state[offKey] = 0; again() }, text: 'Clear' }) : null),
     data.items.length ? h('div', { class: 'panel table-wrap' }, h('table', { class: 'table talent' },
       h('thead', {}, h('tr', {}, ...['Candidate', 'Field', 'Location', 'Experience', 'Stage', 'Applied for', 'Source', 'Rating', 'Last applied'].map((t) => h('th', { text: t })))),
       h('tbody', {}, ...data.items.map((c) => h('tr', { onclick: () => { location.hash = href(c) } },
@@ -5737,10 +5740,15 @@ async function renderTalent(mode = 'talent') {
         h('td', { 'data-label': 'Applied for', text: c.jobs.length ? c.jobs.join(', ') : 'General CV' }),
         h('td', { 'data-label': 'Source', class: 'fine', text: c.source || '–' }),
         h('td', { 'data-label': 'Rating' }, stars(c.rating)),
-        h('td', { 'data-label': 'Last applied', text: agoLong(c.created_at) }))))))
+        h('td', { 'data-label': 'Last applied', text: agoLong(c.created_at) }))))),
+      data.total > data.items.length ? h('div', { class: 'row-between pad' },
+        h('span', { class: 'fine', text: `${offset + 1}–${offset + data.items.length} of ${data.total}` }),
+        h('div', { class: 'btn-row' },
+          offset > 0 ? h('button', { class: 'btn btn-quiet btn-small', type: 'button', onclick: () => goTo(Math.max(0, offset - data.page)), text: 'Previous' }) : null,
+          offset + data.items.length < data.total ? h('button', { class: 'btn btn-quiet btn-small', type: 'button', onclick: () => goTo(offset + data.page), text: 'Next' }) : null)) : null)
       : h('div', { class: 'card empty' }, icon('users'), h('b', { text: any ? 'No one matches.' : pool ? 'The talent pool is empty.' : 'No candidates yet.' }),
         h('span', { class: 'fine', text: any ? 'Try fewer filters.' : pool ? 'Open a candidate and choose “Keep in talent pool” to keep them for future vacancies.' : 'People who send a CV or apply for a vacancy on the website appear here.' }),
-        any ? h('button', { class: 'btn btn-quiet btn-small', type: 'button', onclick: () => { state[key] = null; again() }, text: 'Clear the filters' }) : null),
+        any ? h('button', { class: 'btn btn-quiet btn-small', type: 'button', onclick: () => { state[key] = null; state[offKey] = 0; again() }, text: 'Clear the filters' }) : null),
   ))
 }
 

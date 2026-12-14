@@ -45,7 +45,11 @@ export default {
   },
   async scheduled(event: ScheduledController, env: Env) {
     // Every minute: scheduled emails and the end of snoozes. Once a day: the digest and clean-ups.
-    if (event.cron === '* * * * *') await withContext({ source: 'system', ip: '' }, () => sendDue(env))
+    if (event.cron === '* * * * *') await withContext({ source: 'system', ip: '' }, async () => {
+      await sendDue(env)
+      // Job alerts go out in small batches each minute from 05:00 UTC, until everyone has had theirs today.
+      await jobAlerts(env).catch((err) => console.error('job alerts', err))
+    })
     else await withContext({ source: 'system', ip: '' }, () => daily(env))
   },
 } satisfies ExportedHandler<Env>
@@ -117,7 +121,6 @@ async function daily(env: Env) {
     ])
     await pruneActivity(env, (await settings(env)).auditMonths)
     await candidateRetention(env).catch((err) => console.error('candidate retention', err))
-    await jobAlerts(env).catch((err) => console.error('job alerts', err))
     await prunePortal(env).catch((err) => console.error('portal sessions', err))
     await sendScheduledReports(env)
     await sendEmployerReports(env).catch((err) => console.error('employer reports', err))

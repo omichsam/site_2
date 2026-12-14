@@ -558,13 +558,24 @@ export async function talentPool(env: Env, url: URL, me: User) {
   if (rating) { where.push('e.rating >= ?'); binds.push(rating) }
   if (pool) where.push('cand.pool = 1')
   if (source) { where.push('e.source = ?'); binds.push(source) }
-  // Every application that matches, newest first; grouped per person below.
+  const PAGE = 100
+  const offset = Math.max(0, Math.floor(Number(url.searchParams.get('offset')) || 0))
+  // First everyone who matches, newest application first: one light row per person, so the count is
+  // always right however many there are. SQLite takes stage and status from the row with the latest date.
+  const FROM = `FROM enquiries e JOIN contacts c ON c.id = e.contact_id LEFT JOIN jobs j ON j.id = e.job_id LEFT JOIN candidates cand ON cand.contact_id = c.id
+    WHERE ${where.join(' AND ')}`
+  const everyone = (await env.DB.prepare(`SELECT c.id AS contact_id, MAX(e.created_at) AS last, e.stage, e.status ${FROM} GROUP BY c.id ORDER BY last DESC`)
+    .bind(...binds).all<{ contact_id: number; last: string; stage: string | null; status: 'new' }>()).results
+  const matching = stage ? everyone.filter((p) => stageOf(s, { form: 'cv', stage: p.stage, status: p.status }) === stage) : everyone
+  const pageIds = matching.slice(offset, offset + PAGE).map((p) => p.contact_id)
+  if (!pageIds.length) return { items: [], stages: s.recruitment.stages, sources: s.recruitment.sources, total: matching.length, offset, page: PAGE }
+  // Then every matching application of the people on this page, grouped per person below.
+  // The page's ids are whole numbers from the database, written in rather than bound: D1 takes at most 100 bound values.
   const rows = await env.DB.prepare(`SELECT c.id AS contact_id, c.name, c.email, c.phone, c.tags, e.ref, e.status, e.stage, e.rating, e.created_at, e.owner, e.cv_key IS NOT NULL AS has_cv,
       json_extract(e.details, '$."Career field"') AS field, json_extract(e.details, '$."Location"') AS location,
       json_extract(e.details, '$."Years of experience"') AS experience, json_extract(e.details, '$."Highest qualification"') AS qualification, j.title AS job,
       e.source, COALESCE(cand.pool, 0) AS pool, cand.pool_note, cand.skills AS profile_skills, cand.location AS profile_location
-    FROM enquiries e JOIN contacts c ON c.id = e.contact_id LEFT JOIN jobs j ON j.id = e.job_id LEFT JOIN candidates cand ON cand.contact_id = c.id
-    WHERE ${where.join(' AND ')} ORDER BY e.created_at DESC LIMIT 1000`).bind(...binds).all<Record<string, unknown> & { contact_id: number; stage: string | null; status: 'new'; rating: number | null }>()
+    ${FROM} AND c.id IN (${pageIds.map(Number).join(',')}) ORDER BY e.created_at DESC`).bind(...binds).all<Record<string, unknown> & { contact_id: number; stage: string | null; status: 'new'; rating: number | null }>()
   const people = new Map<number, Record<string, unknown>>()
   for (const r of rows.results) {
     const st = stageOf(s, { form: 'cv', stage: r.stage, status: r.status })
@@ -577,9 +588,9 @@ export async function talentPool(env: Env, url: URL, me: User) {
       for (const k of ['field', 'location', 'experience', 'qualification', 'phone']) if (!p[k] && r[k]) p[k] = r[k]
     }
   }
-  let items = [...people.values()]
-  if (stage) items = items.filter((p) => p.stage === stage)
-  return { items: items.slice(0, 500), stages: s.recruitment.stages, sources: s.recruitment.sources, total: items.length }
+  // In the same order as the list of everyone (newest application first).
+  const items = pageIds.map((id) => people.get(id)).filter(Boolean)
+  return { items, stages: s.recruitment.stages, sources: s.recruitment.sources, total: matching.length, offset, page: PAGE }
 }
 
 // ---------- templates ----------
