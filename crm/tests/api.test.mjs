@@ -281,3 +281,21 @@ describe('candidates list', opts, () => {
     assert.ok(d.items.every((p) => p.stage === 'new'))
   })
 })
+
+describe('new passwords', opts, () => {
+  const signUp = (password) => call('/api/p/signup', { 'x-portal': '1', 'content-type': 'application/json' }, 'POST',
+    { kind: 'applicant', name: 'Test Person', email: 'breach-test@example.invalid', username: 'breachtest', password })
+
+  test('a password found in data breaches is refused', async () => {
+    const [s, d] = await signUp('iloveyou1234')
+    assert.equal(s, 400)
+    assert.match(d.error, /data breach/)
+  })
+
+  test('the breach check passes a password that is not known', async () => {
+    const [s, d] = await signUp(`Zq${Math.random().toString(36).slice(2)}-${Date.now()}-Lw`)
+    assert.ok(!/data breach/.test(d.error || ''), d.error)
+    assert.notEqual(s, 500)
+  })
+  after(() => db(`DELETE FROM rate_limits WHERE key LIKE 'psignup%'; DELETE FROM portal_links WHERE email = 'breach-test@example.invalid'; DELETE FROM outbox WHERE to_addr = 'breach-test@example.invalid'`))
+})

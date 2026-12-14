@@ -23,7 +23,7 @@
 // 5 tries; requests are rate-limited by connection and by address.
 import { feedRoute } from './scheduling'
 import { logActivity } from './activity'
-import { type User, hashPassword, passwordProblem, sha256, verifyPassword } from './auth'
+import { type User, hashPassword, newPasswordProblem, sha256, verifyPassword } from './auth'
 import { deleteBlob, fileLimit, openBlob, putBlob } from './blobs'
 import { getEnquiry, logEvent, stageOf, type EnquiryRow } from './enquiries'
 import { publicStep, wantedDocs } from './ats'
@@ -233,7 +233,7 @@ async function signUp(req: Request, env: Env, b: Record<string, unknown>) {
   if (isDemo(email) || username.startsWith('demo.')) return fail('Please choose another username and email address.')
   const uProblem = usernameProblem(username)
   if (uProblem) return fail(uProblem)
-  const problem = passwordProblem(password, email)
+  const problem = await newPasswordProblem(password, email)
   if (problem) return fail(problem)
   if (await overLimit(env, `psignup-ip:${clientIp(req)}`, 10, 3600)) return fail('Too many sign-ups from this connection. Please try again later.', 429)
   if (await overLimit(env, `psignup:${kind}:${email}`, 4, 3600)) return fail('We have already sent several emails to this address. Please check your inbox, or try again in an hour.', 429)
@@ -417,7 +417,7 @@ async function passwordChange(env: Env, req: Request, a: Account, body: () => Pr
   }
   const b = await body()
   const password = typeof b.password === 'string' ? b.password : ''
-  const problem = passwordProblem(password, a.email)
+  const problem = await newPasswordProblem(password, a.email)
   if (problem) return fail(problem)
   const h = await hashPassword(password)
   const at = nowIso()
