@@ -53,7 +53,7 @@ export function describe(method, path, body, level = checkLevel()) {
 const LABELS = {
   // Settings groups (Settings page)
   senderName: 'Sender name', senderEmail: 'Sender address', teamEmails: 'Team alert addresses', contactEmails: 'Enquiry alert addresses', cvEmails: 'Application alert addresses', digest: 'Daily summary',
-  replyPromise: 'Reply promise', replyTargetHours: 'Reply-time target', signature: 'Company signature', confirmContact: 'Enquiry confirmation email', confirmCv: 'Application confirmation email',
+  replyPromise: 'Reply promise', replyTargetHours: 'Reply-time target', signature: 'Company signature', confirmContact: 'Enquiry confirmation email', confirmCv: 'CV confirmation email', confirmApply: 'Job application confirmation email',
   templates: 'Reply templates', assignment: 'Assignment rules', retentionMonths: 'Keeping submissions', cvMonths: 'Keeping CVs', auditMonths: 'Keeping the activity log', reports: 'Scheduled reports',
   inbox: 'Inbox', security: 'Security', general: 'General', intake: 'Website forms', userDefaults: 'Defaults for new users', api: 'API access', recruitment: 'Recruitment', setup: 'Setup guide',
   portalAccess: 'Portal access', portalPages: 'Portal pages', employerPortal: 'Employer portal', employerPlans: 'Employer plans', settingsAccess: 'Who changes settings',

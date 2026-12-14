@@ -3194,3 +3194,9 @@ b.pv-title { font-size: 14.5px; }
   .sel, body.compact .sel { width: 44px; height: 44px; margin: 7px 2px 0 6px; }
   .row-star { width: 44px; height: 44px; }
 }
+
+/* A page someone may not open: what, who to ask, and a way back. */
+.no-access b { color: var(--ink); font-size: 15px; }
+.no-access p { max-width: 46ch; margin: 0; }
+.no-access .btn-row { justify-content: center; margin-top: 6px; }
+.no-access .btn svg { width: 16px; height: 16px; }

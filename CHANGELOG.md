@@ -6,7 +6,14 @@ Each release is also named after a place in Kenya, in alphabetical order (see [d
 
 ## [Unreleased]
 
+### Added
+- **A confirmation email for job applications** (Settings → Emails & templates → *Job application*): someone who applies for a vacancy now gets an email naming it (*We've received your application for Finance Officer*), instead of the talent-pool CV wording. The new `{job}` fill-in gives the vacancy's title, and *Test application email* sends a sample.
+
 ### Changed
+- **The collapsed side menu shows one icon per section** (Overview, Work, Recruitment, Website, Reports, Admin), with the current one marked. Clicking an icon opens that section's pages in a panel beside the menu. Mid-size screens use the same icon menu, and no longer show the name spilling out of the menu footer.
+- **Pages you can't open say who can help:** instead of a bare "You don't have access", they name the admins to ask (with an email link), explain where access is changed, and offer *Go back* and *Go to Overview*.
+- **Security headers:** the portal and the website tell browsers to always use HTTPS (HSTS), and the website now enforces a Content Security Policy that lists everything it may load. A crawl of the live site found nothing outside the list.
+- **Bigger tap targets in the inbox** on touch screens (checkboxes and stars).
 - **The account menu no longer has *Export CSV*.** Submissions can still be downloaded from the dashboard and from Settings.
 - **Easier-to-read buttons everywhere:** orange buttons, count badges and step numbers on the website and in every portal use a deeper orange, so their white text is easy to read. Secondary buttons such as *Email me a sign-in link* no longer show dark text on dark indigo when the pointer is over them, and grey tab labels are a little darker. Checked by measuring every button on 100 pages, at rest and on hover.
 - **Faster pages in every portal:** opening a page no longer asks the server who is signed in two or three times over, and the team's settings and vacancy pages no longer load the same data twice right after sign-in.

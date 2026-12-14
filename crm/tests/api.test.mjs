@@ -236,3 +236,26 @@ describe('sign-in', opts, () => {
     }
   })
 })
+
+describe('confirmation emails', opts, () => {
+  let since
+  before(() => { since = db('SELECT COALESCE(MAX(id), 0) AS n FROM outbox')[0].n })
+  after(() => db(`DELETE FROM outbox WHERE id > ${since} AND subject LIKE '[Test]%'; DELETE FROM rate_limits WHERE key LIKE 'test-mail:%'`))
+  const sent = async (form) => {
+    const [s, d] = await call('/api/settings/test', S.staff, 'POST', { form })
+    assert.equal(s, 200, d.error)
+    return db(`SELECT subject, body FROM outbox WHERE id > ${since} ORDER BY id DESC LIMIT 1`)[0]
+  }
+
+  test('an application for a vacancy names the vacancy', async () => {
+    const m = await sent('apply')
+    assert.match(m.subject, /application for Finance Officer/)
+    assert.match(m.body, /applying for the Finance Officer role/)
+    assert.doesNotMatch(m.subject + m.body, /\{job\}/)
+  })
+
+  test('a CV for the talent pool keeps the CV wording', async () => {
+    const m = await sent('cv')
+    assert.match(m.subject, /received your CV/)
+  })
+})
