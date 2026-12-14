@@ -8,7 +8,7 @@
 import { logActivity } from './activity'
 import { accountOpen, createSession, sha256, type User, verifyPassword } from './auth'
 import { decrypt, encrypt } from './mailconn'
-import { can, denied } from './permissions'
+import { can, denied, isSuper } from './permissions'
 import { settings, type Security } from './settings'
 import { type Env, clientIp, fail, json, nowIso, overLimit, randomHex } from './util'
 
@@ -191,6 +191,7 @@ export async function twoStepRoute(req: Request, env: Env, path: string, me: Use
     const u = await env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(Number(m[1])).first<User>()
     if (!u) return fail('Not found', 404)
     if (u.role === 'admin' && me.role !== 'admin') return denied('admins’ sign-in')
+    if (isSuper(u) && !isSuper(me)) return denied('a super admin’s sign-in')
     await env.DB.batch([
       env.DB.prepare('UPDATE users SET totp_secret = NULL, totp_pending = NULL, totp_at = NULL, totp_last = NULL, recovery_codes = NULL WHERE id = ?').bind(u.id),
       // Signed out everywhere: if a lost phone was the reason, nobody keeps a session from it.

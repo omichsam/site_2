@@ -87,6 +87,12 @@ svg.i { width: 18px; height: 18px; flex: none; stroke: currentColor; fill: none;
 .avatar.form-enquiry { background: linear-gradient(135deg, #e8803f, var(--orange)); }
 .avatar.form-cv { background: linear-gradient(135deg, #8a66db, var(--peri)); }
 .tag { display: inline-flex; align-items: center; gap: 5px; padding: 2px 9px; border-radius: 999px; font-size: 12px; font-weight: 650; white-space: nowrap; background: #F0EDF7; color: var(--inkSoft); }
+/* Super admin: the tag, and the permissions given person by person on a user's page. */
+.tag-super { margin-left: 8px; background: #271E60; color: #fff; vertical-align: middle; }
+.personal-perms { padding: 14px 16px; border: 1px solid #E2DCF2; border-radius: 14px; background: #F8F6FD; }
+.personal-perms h4 { display: flex; margin-top: 0; align-items: center; gap: 8px; }
+.personal-perms h4 svg { width: 16px; height: 16px; color: var(--indigo); }
+.personal-perms > .fine { margin: -4px 0 6px; }
 .tag-enquiry { background: #FCEEE5; color: var(--orangeText); }
 .tag-cv { background: #EFEAFB; color: var(--periText); }
 .tag-st-new { background: #FCEEE5; color: var(--orangeText); }
