@@ -1,7 +1,7 @@
 import { StrictMode } from 'react'
 import { createRoot, hydrateRoot } from 'react-dom/client'
 import { BrowserRouter } from 'react-router-dom'
-import App from './App.tsx'
+import App, { preloadPage } from './App.tsx'
 import { ROUTER_BASENAME } from './lib/asset.ts'
 // Fonts are bundled with the site rather than loaded from Google Fonts.
 // Variable fonts: every weight from one file each. Plus Jakarta Sans for
@@ -24,8 +24,11 @@ const app = (
   </StrictMode>
 )
 
-// Pages arrive as prerendered HTML (scripts/prerender.mjs), so hydrate them.
-// In development the root is empty, so render from scratch.
+// Pages arrive as prerendered HTML (scripts/prerender.mjs), so hydrate them, once this page's own
+// file has loaded (lib/lazyPage.ts): then the tree matches the HTML at once. In development the
+// root is empty, so render from scratch.
 const container = document.getElementById('root')!
-if (container.hasChildNodes()) hydrateRoot(container, app)
+const base = ROUTER_BASENAME ?? ''
+const here = base && location.pathname.startsWith(base) ? location.pathname.slice(base.length) || '/' : location.pathname
+if (container.hasChildNodes()) preloadPage(here).catch(() => {}).finally(() => hydrateRoot(container, app))
 else createRoot(container).render(app)
