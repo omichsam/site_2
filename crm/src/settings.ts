@@ -61,6 +61,8 @@ export interface Settings {
   signature: string
   confirmContact: { subject: string; body: string }
   confirmCv: { subject: string; body: string }
+  /** Sent instead of confirmCv when the CV is an application for a vacancy. */
+  confirmApply: { subject: string; body: string }
   templates: { enquiry: Template[]; cv: Template[] }
   assignment: Assignment
   /** Delete finished submissions (won, lost, closed) this many months after their last activity. 0 keeps them. */
@@ -443,6 +445,10 @@ export function defaults(env: Env): Settings {
       subject: 'We’ve received your CV ({ref})',
       body: 'Dear {first_name},\n\nThank you for sending your CV to {company}. It is now in our talent pool, and our recruitment team will contact you when a suitable role opens.\n\nYour reference is {ref}. To update your details or add anything, simply reply to this email.',
     },
+    confirmApply: {
+      subject: 'We’ve received your application for {job} ({ref})',
+      body: 'Dear {first_name},\n\nThank you for applying for the {job} role with {company}. Our recruitment team will review your application and contact you about the next step.\n\nYour reference is {ref}. To add anything, simply reply to this email.',
+    },
     assignment: { enabled: false, rules: [], rotate: [], notifyOwner: true },
     retentionMonths: 0,
     cvMonths: 0,
@@ -499,7 +505,7 @@ const GROUP_OF: [string, AccessGroup][] = [
   ['recruitment.applicantLink', 'data'], ['recruitment.blindScreening', 'data'], ['recruitment.cvReading', 'data'], ['recruitment.candidateMonths', 'data'], ['recruitment.poolMonths', 'data'],
   ['recruitment', 'hiring'], ['general', 'general'],
   ['intake', 'inbox'], ['assignment', 'inbox'], ['inbox', 'inbox'], ['replyTargetHours', 'inbox'], ['replyPromise', 'inbox'], ['teamEmails', 'inbox'], ['contactEmails', 'inbox'], ['cvEmails', 'inbox'], ['digest', 'inbox'],
-  ['confirmContact', 'emails'], ['confirmCv', 'emails'], ['signature', 'emails'], ['templates', 'emails'],
+  ['confirmContact', 'emails'], ['confirmCv', 'emails'], ['confirmApply', 'emails'], ['signature', 'emails'], ['templates', 'emails'],
   ['senderName', 'email'], ['senderEmail', 'email'],
   ['security', 'people'], ['userDefaults', 'people'],
   ['retentionMonths', 'data'], ['cvMonths', 'data'], ['auditMonths', 'data'],
@@ -587,7 +593,7 @@ export function validate(env: Env, input: Record<string, unknown>): { ok: true; 
     out.replyTargetHours = Math.round(n)
   }
   if ('signature' in input) out.signature = text(input.signature, 1000)
-  for (const key of ['confirmContact', 'confirmCv'] as const) {
+  for (const key of ['confirmContact', 'confirmCv', 'confirmApply'] as const) {
     if (!(key in input)) continue
     const v = (input[key] ?? {}) as Record<string, unknown>
     const subject = clean(v.subject, 160)
@@ -764,7 +770,7 @@ export async function save(env: Env, value: Partial<Settings>, by: string) {
 }
 
 /** Fills {first_name}, {ref} and the other fields. Unknown {words} are left as they are. */
-export function fillIn(text: string, s: Settings, vars: { name?: string; ref?: string; me?: string }) {
+export function fillIn(text: string, s: Settings, vars: { name?: string; ref?: string; me?: string; job?: string }) {
   const map: Record<string, string> = {
     '{first_name}': (vars.name ?? '').trim().split(/\s+/)[0] || 'there',
     '{name}': vars.name ?? '',
@@ -772,6 +778,7 @@ export function fillIn(text: string, s: Settings, vars: { name?: string; ref?: s
     '{reply_time}': s.replyPromise,
     '{company}': s.senderName,
     '{my_name}': vars.me ?? '',
+    ...(vars.job !== undefined ? { '{job}': vars.job } : {}),
   }
   return text.replace(/\{[a-z_]+\}/g, (m) => map[m] ?? m)
 }

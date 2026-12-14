@@ -35,8 +35,8 @@ visitor/team reply ──► reply+<token>@reply.avenyraglobal.com ──► Ema
 | Service | Free allowance | What uses it |
 |---|---|---|
 | Cloudflare Workers | 100,000 requests a day | form posts, dashboard |
-| Cloudflare D1 | 5 GB storage | submissions and threads |
-| Cloudflare R2 | 10 GB storage | CV files (about 30,000 CVs) |
+| Cloudflare D1 | 500 MB per database (5 GB per account); 10 GB per database on the paid plan | submissions, threads, and CVs while R2 is off |
+| Cloudflare R2 | 10 GB storage (not switched on yet) | CV files, once enabled (about 30,000 CVs) |
 | Cloudflare Email Routing | unlimited | replies coming in |
 | Resend | 3,000 emails a month, 100 a day | confirmations, replies, alerts |
 

@@ -23,7 +23,7 @@
 // 5 tries; requests are rate-limited by connection and by address.
 import { feedRoute } from './scheduling'
 import { logActivity } from './activity'
-import { type User, hashPassword, passwordProblem, sha256, verifyPassword } from './auth'
+import { type User, hashPassword, newPasswordProblem, sha256, verifyPassword } from './auth'
 import { deleteBlob, fileLimit, openBlob, putBlob } from './blobs'
 import { getEnquiry, logEvent, stageOf, type EnquiryRow } from './enquiries'
 import { publicStep, wantedDocs } from './ats'
@@ -233,7 +233,7 @@ async function signUp(req: Request, env: Env, b: Record<string, unknown>) {
   if (isDemo(email) || username.startsWith('demo.')) return fail('Please choose another username and email address.')
   const uProblem = usernameProblem(username)
   if (uProblem) return fail(uProblem)
-  const problem = passwordProblem(password, email)
+  const problem = await newPasswordProblem(password, email)
   if (problem) return fail(problem)
   if (await overLimit(env, `psignup-ip:${clientIp(req)}`, 10, 3600)) return fail('Too many sign-ups from this connection. Please try again later.', 429)
   if (await overLimit(env, `psignup:${kind}:${email}`, 4, 3600)) return fail('We have already sent several emails to this address. Please check your inbox, or try again in an hour.', 429)
@@ -417,7 +417,7 @@ async function passwordChange(env: Env, req: Request, a: Account, body: () => Pr
   }
   const b = await body()
   const password = typeof b.password === 'string' ? b.password : ''
-  const problem = passwordProblem(password, a.email)
+  const problem = await newPasswordProblem(password, a.email)
   if (problem) return fail(problem)
   const h = await hashPassword(password)
   const at = nowIso()
@@ -685,18 +685,27 @@ async function applicantRoute(req: Request, env: Env, path: string, a: Account, 
   return fail('Not found', 404)
 }
 
-/** Every morning: new vacancies that match each applicant's alerts, in one email. */
-export async function jobAlerts(env: Env) {
-  const accounts = (await env.DB.prepare(`SELECT * FROM portal_accounts WHERE kind = 'applicant' AND status = 'active' AND demo = 0 AND prefs LIKE '%"on":true%' LIMIT 2000`).all<Account>()).results
+/**
+ * Every morning: new vacancies that match each applicant's alerts, in one email.
+ * Runs from the every-minute timer, a small batch at a time, from 05:00 UTC (08:00 in Nairobi)
+ * until everyone with alerts on has been seen today, so there is no ceiling on how many get them
+ * and no single run sends more emails than a Worker may.
+ */
+export async function jobAlerts(env: Env, batch = 25) {
+  const now = new Date()
+  if (now.getUTCHours() < 5) return
+  const today = now.toISOString().slice(0, 10)
+  const accounts = (await env.DB.prepare(`SELECT * FROM portal_accounts WHERE kind = 'applicant' AND status = 'active' AND demo = 0 AND prefs LIKE '%"on":true%'
+      AND (alerts_sent_at IS NULL OR alerts_sent_at < ?) ORDER BY COALESCE(alerts_sent_at, created_at) LIMIT ?`).bind(today, batch).all<Account>()).results
   if (!accounts.length) return
-  const today = new Date().toISOString().slice(0, 10)
   const jobs = (await env.DB.prepare(`SELECT slug, title, field, location, summary, employment_type, published_at, closing_date FROM jobs
       WHERE status = 'open' AND (closing_date IS NULL OR closing_date >= ?) AND published_at > ? ORDER BY published_at DESC`).bind(today, new Date(Date.now() - 14 * 86400e3).toISOString())
     .all<{ slug: string; title: string; field: string | null; location: string | null; summary: string | null; employment_type: string | null; published_at: string; closing_date: string | null }>()).results
   const s = await settings(env)
   for (const a of accounts) {
     const al = parse<{ alerts?: Alerts }>(a.prefs, {}).alerts
-    if (!al?.on) continue
+    // Matched "on":true somewhere else in the preferences: mark it seen today, or it would come back every minute.
+    if (!al?.on) { await env.DB.prepare('UPDATE portal_accounts SET alerts_sent_at = ? WHERE id = ?').bind(nowIso(), a.id).run(); continue }
     const since = a.alerts_sent_at ?? a.created_at
     const words = al.words.toLowerCase().split(/[,;]+|\s+/).map((w) => w.trim()).filter((w) => w.length > 1)
     const match = jobs.filter((j) => j.published_at > since

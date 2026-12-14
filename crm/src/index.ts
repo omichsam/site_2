@@ -45,7 +45,11 @@ export default {
   },
   async scheduled(event: ScheduledController, env: Env) {
     // Every minute: scheduled emails and the end of snoozes. Once a day: the digest and clean-ups.
-    if (event.cron === '* * * * *') await withContext({ source: 'system', ip: '' }, () => sendDue(env))
+    if (event.cron === '* * * * *') await withContext({ source: 'system', ip: '' }, async () => {
+      await sendDue(env)
+      // Job alerts go out in small batches each minute from 05:00 UTC, until everyone has had theirs today.
+      await jobAlerts(env).catch((err) => console.error('job alerts', err))
+    })
     else await withContext({ source: 'system', ip: '' }, () => daily(env))
   },
 } satisfies ExportedHandler<Env>
@@ -117,7 +121,6 @@ async function daily(env: Env) {
     ])
     await pruneActivity(env, (await settings(env)).auditMonths)
     await candidateRetention(env).catch((err) => console.error('candidate retention', err))
-    await jobAlerts(env).catch((err) => console.error('job alerts', err))
     await prunePortal(env).catch((err) => console.error('portal sessions', err))
     await sendScheduledReports(env)
     await sendEmployerReports(env).catch((err) => console.error('employer reports', err))
@@ -957,12 +960,14 @@ async function settingsRoute(req: Request, env: Env, path: string, me: User) {
 
   if (path === '/api/settings/test' && req.method === 'POST') {
     if (await overLimit(env, `test-mail:${me.id}`, 5, 600)) return fail('Too many test emails. Try again in a few minutes.', 429)
-    const form = ((await req.json().catch(() => ({}))) as { form?: string }).form === 'cv' ? 'cv' : 'enquiry'
+    const asked = ((await req.json().catch(() => ({}))) as { form?: string }).form
+    const apply = asked === 'apply'
+    const form = asked === 'cv' || apply ? 'cv' : 'enquiry'
     const s = await settings(env)
     const sample = confirmation(s, {
       ref: form === 'cv' ? 'CV-1000' : 'AVG-1000', form, name: me.name, email: me.email,
       organisation: form === 'cv' ? null : 'Example Organisation', enquiry_type: form === 'cv' ? null : 'Request a consultation',
-      details: form === 'cv' ? { 'Career field': 'Finance & Payroll' } : undefined,
+      details: apply ? { 'Career field': 'Finance & Payroll', 'Applying for': 'Finance Officer' } : form === 'cv' ? { 'Career field': 'Finance & Payroll' } : undefined,
       message: 'This is a test message from the Settings page.',
     })
     const sent = await sendMail(env, { to: me.email, subject: `[Test] ${sample.subject}`, text: sample.text })

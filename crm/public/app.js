@@ -906,7 +906,23 @@ const sect = (title, help, ...body) => h('section', { class: 'sect' },
   h('div', { class: 'sect-h' }, h('h3', { text: title }), help ? h('p', { class: 'fine', text: help }) : null),
   h('div', { class: 'sect-b' }, ...body))
 const fieldBox = (lbl, el, hint) => h('label', { class: 'field' }, lbl, el, hint ? h('span', { class: 'fine', text: hint }) : null)
-const emptyCard = (text) => h('div', { class: 'card empty' }, h('span', { text }))
+const emptyCard = (text) => (/^You don’t have access to |needs the “[^”]+” permission/.test(text) ? noAccessCard(text) : h('div', { class: 'card empty' }, h('span', { text })))
+/** A page this person may not open: says so, names who can give access, and offers a way back. */
+function noAccessCard(text) {
+  const what = String(text).replace(/\s*Ask an admin\.?$/, '')
+  const admins = (state.team || []).filter((t) => t.role === 'admin' && t.name !== me())
+  const card = h('div', { class: 'card empty no-access' },
+    h('b', { text: what }),
+    h('p', { class: 'fine' }, ...(admins.length
+      ? ['To get access, ask ', ...admins.slice(0, 3).flatMap((a, i, l) => [i ? (i === l.length - 1 ? ' or ' : ', ') : '', h('a', { href: `mailto:${a.email}`, text: a.name })]), admins.length > 3 ? ' or another admin' : '', '. They can change what your role allows under Users → Roles and access.']
+      : ['To get access, ask an admin. They can change what your role allows under Users → Roles and access.'])),
+    h('div', { class: 'btn-row' },
+      history.length > 1 ? h('button', { class: 'btn btn-quiet btn-small', type: 'button', onclick: () => history.back() }, icon('back'), 'Go back') : null,
+      h('a', { class: 'btn btn-quiet btn-small', href: '#/' }, 'Go to Overview')))
+  // The team list loads in the background; name the admins once it is here.
+  if (!state.team) loadTeam().then(() => { if (card.isConnected && (state.team || []).some((t) => t.role === 'admin')) card.replaceWith(noAccessCard(text)) })
+  return card
+}
 // ---------- templates: one editor for every email and letter text in Settings ----------
 
 /** Sample details for previews: what a real email would be filled in with. */
@@ -2401,7 +2417,7 @@ const SETTINGS_TABS = [
 async function renderSettings() {
   const box = document.getElementById('content')
   await loadSettings(5000)
-  if (!anySettings()) { fill(box, h('div', { class: 'card empty' }, h('span', { text: 'You don’t have access to portal settings.' }))); return }
+  if (!anySettings()) { fill(box, emptyCard('You don’t have access to portal settings.')); return }
   if (state.page !== 'settings' || !state.settings) return
   const { settings: saved, defaults: defs, meta } = state.settings
   const draft = JSON.parse(JSON.stringify(saved))
@@ -2464,10 +2480,10 @@ async function renderSettings() {
             hint(meta.verifiedDomain ? `Must end in @${meta.verifiedDomain}.` : 'Must be on a domain you can send from.')),
           h('div', { class: 'span-2 row-between' },
             h('span', { class: 'fine', text: 'Sends a sample confirmation to your own address, using the saved settings.' }),
-            h('span', { class: 'btn-row' }, ...['enquiry', 'cv'].map((f) => h('button', { class: 'btn btn-quiet btn-small', type: 'button', onclick: async () => {
+            h('span', { class: 'btn-row' }, ...['enquiry', 'cv', 'apply'].map((f) => h('button', { class: 'btn btn-quiet btn-small', type: 'button', onclick: async () => {
               if (dirty) { toast('Save your changes first, then send the test.', true); return }
               try { const res = await call('/api/settings/test', { method: 'POST', body: JSON.stringify({ form: f }) }); toast(res.delivery === 'logged' ? `Test saved for ${res.to} (test mode: not sent)` : `Test email sent to ${res.to}`) } catch (x) { toast(x.message, true) }
-            } }, icon('mail'), `Test ${f === 'cv' ? 'CV' : 'contact'} email`))),
+            } }, icon('mail'), `Test ${f === 'cv' ? 'CV' : f === 'apply' ? 'application' : 'contact'} email`))),
           ),
         )),
       panel('Sending: how emails go out', null, connBox),
@@ -2539,7 +2555,7 @@ async function renderSettings() {
     ...(anySettings() ? (() => { const r = recruitmentPanels(draft, touch, panel, updatedNote('recruitment')); return { stages: [r.stages], appform: [r.appform], screening: [r.screening], interviews: [r.interviews], assess: [r.assess], offers: [r.offers], candidates: [r.candidates], keep: [r.keep], options: [r.options], approval: [r.approval], ai: [r.ai] } })() : {}),
   }
   // Emails & templates: every email text in one editor, folded by kind.
-  if (anySettings()) subs.all = [panel('Every email, in one place', updatedNote('confirmContact', 'confirmCv', 'signature', 'templates', 'recruitment', 'inbox'), h('div', { class: 'pad' }, allEmailsStudio(draft, touch, meta, defs, panel)))]
+  if (anySettings()) subs.all = [panel('Every email, in one place', updatedNote('confirmContact', 'confirmCv', 'confirmApply', 'signature', 'templates', 'recruitment', 'inbox'), h('div', { class: 'pad' }, allEmailsStudio(draft, touch, meta, defs, panel)))]
   // Privacy & data → Keeping data: every retention period in one place, then the export.
   subs.privacy = [tabs.data[0], ...(subs.keep || []), tabs.data[1]]
   const groups = settingsAllowed()
@@ -3308,7 +3324,7 @@ async function loadDetail(ref) {
     state.detail = await call(`/api/enquiries/${ref}`)
     renderDetail()
   } catch (e) {
-    if (e.message !== 'signed out') box.replaceChildren(h('div', { class: 'card empty' }, h('span', { text: e.message })))
+    if (e.message !== 'signed out') box.replaceChildren(emptyCard(e.message))
   }
 }
 
@@ -4195,7 +4211,7 @@ const siteLink = (path) => {
 
 async function renderWebsite() {
   const box = document.getElementById('content')
-  try { await loadCms() } catch (e) { if (e.message !== 'signed out') fill(box, h('div', { class: 'card empty' }, h('span', { text: e.message }))); return }
+  try { await loadCms() } catch (e) { if (e.message !== 'signed out') fill(box, emptyCard(e.message)); return }
   if (state.page !== 'website') return
   const c = state.cms
   const drafts = c.docs.filter((d) => d.has_draft)
@@ -4248,7 +4264,7 @@ async function renderDocEditor(key) {
   try {
     const [d] = await Promise.all([call(`/api/cms/doc/${key}`), state.cms ? null : loadCms(), state.cmsDefaults ? null : loadDefaultsHint()])
     doc = d
-  } catch (e) { if (e.message !== 'signed out') fill(box, h('div', { class: 'card empty' }, h('span', { text: e.message }))); return }
+  } catch (e) { if (e.message !== 'signed out') fill(box, emptyCard(e.message)); return }
   if (state.page !== 'doc' || state.docKey !== key) return
   if (key === 'articles') state.cmsCategories = await call('/api/cms/doc/insightCategories').then((r) => r.value).catch(() => [])
   const value = clone(doc.value)
@@ -4612,7 +4628,7 @@ async function showHistory(key) {
 async function renderMedia() {
   const box = document.getElementById('content')
   let m
-  try { m = await loadMedia() } catch (e) { if (e.message !== 'signed out') fill(box, h('div', { class: 'card empty' }, h('span', { text: e.message }))); return }
+  try { m = await loadMedia() } catch (e) { if (e.message !== 'signed out') fill(box, emptyCard(e.message)); return }
   if (state.page !== 'media') return
   const tile = (x) => h('div', { class: 'media-card' },
     h('img', { src: x.path, alt: x.alt || '', loading: 'lazy' }),
@@ -4658,7 +4674,7 @@ async function renderPublishing() {
   const box = document.getElementById('content')
   const admin = can('website.connection')
   let c, w
-  try { c = await loadCms(); w = admin ? (await call('/api/cms/website')).website : c.website } catch (e) { if (e.message !== 'signed out') fill(box, h('div', { class: 'card empty' }, h('span', { text: e.message }))); return }
+  try { c = await loadCms(); w = admin ? (await call('/api/cms/website')).website : c.website } catch (e) { if (e.message !== 'signed out') fill(box, emptyCard(e.message)); return }
   if (state.page !== 'publishing') return
   const runs = h('div', { class: 'pad' }, h('p', { class: 'muted', text: 'Checking GitHub…' }))
   const field = (lbl, el, hint) => h('label', { class: 'field' }, lbl, el, hint ? h('span', { class: 'fine', text: hint }) : null)
@@ -4724,7 +4740,7 @@ async function renderContacts() {
   const box = document.getElementById('content')
   const q = state.contactQ || ''
   let data
-  try { data = await call(`/api/contacts?q=${encodeURIComponent(q)}`) } catch (e) { if (e.message !== 'signed out') fill(box, h('div', { class: 'card empty' }, h('span', { text: e.message }))); return }
+  try { data = await call(`/api/contacts?q=${encodeURIComponent(q)}`) } catch (e) { if (e.message !== 'signed out') fill(box, emptyCard(e.message)); return }
   if (state.page !== 'contacts') return
   const search = h('input', { class: 'mini-search wide', type: 'search', placeholder: 'Search name, email, phone, company or tag', value: q, oninput: (e) => {
     state.contactQ = e.target.value; clearTimeout(state.cT); state.cT = setTimeout(async () => { await renderContacts(); const s = document.querySelector('.mini-search'); s?.focus(); s?.setSelectionRange(s.value.length, s.value.length) }, 250)
@@ -4767,7 +4783,7 @@ function timelineList(items) {
 async function renderContact(id) {
   const box = document.getElementById('content')
   let d
-  try { d = await call(`/api/contacts/${id}`) } catch (e) { if (e.message !== 'signed out') fill(box, h('div', { class: 'card empty' }, h('span', { text: e.message }))); return }
+  try { d = await call(`/api/contacts/${id}`) } catch (e) { if (e.message !== 'signed out') fill(box, emptyCard(e.message)); return }
   if (state.page !== 'contact') return
   const c = d.contact
   let companies = []
@@ -4813,7 +4829,7 @@ async function renderCompanies() {
   const q = state.companyQ || ''
   let data
   let signups = null
-  try { [data, signups] = await Promise.all([call(`/api/companies?q=${encodeURIComponent(q)}`), q ? null : call('/api/clients/signups').catch(() => null)]) } catch (e) { if (e.message !== 'signed out') fill(box, h('div', { class: 'card empty' }, h('span', { text: e.message }))); return }
+  try { [data, signups] = await Promise.all([call(`/api/companies?q=${encodeURIComponent(q)}`), q ? null : call('/api/clients/signups').catch(() => null)]) } catch (e) { if (e.message !== 'signed out') fill(box, emptyCard(e.message)); return }
   if (state.page !== 'companies') return
   fill(box, h('div', { class: 'page' },
     pageHead('Companies', 'Organisations people have written from. New ones are added automatically from the forms.',
@@ -5463,7 +5479,7 @@ function signupsPanel(d) {
 async function renderCompany(id) {
   const box = document.getElementById('content')
   let d
-  try { d = await call(`/api/companies/${id}`) } catch (e) { if (e.message !== 'signed out') fill(box, h('div', { class: 'card empty' }, h('span', { text: e.message }))); return }
+  try { d = await call(`/api/companies/${id}`) } catch (e) { if (e.message !== 'signed out') fill(box, emptyCard(e.message)); return }
   if (state.page !== 'company') return
   const c = d.company
   fill(box, h('div', { class: 'page' },
@@ -5683,13 +5699,16 @@ async function renderTalent(mode = 'talent') {
   const key = pool ? 'poolF' : 'talent'
   const f = state[key] || (state[key] = { q: '', field: '', stage: '', job: '', rating: '', source: '' })
   const again = () => renderTalent(mode)
-  const qs = new URLSearchParams(Object.entries({ ...f, pool: pool ? '1' : '' }).filter(([, v]) => v)).toString()
+  // Which page of the list (100 people a page); a new search or filter starts again at the first.
+  const offKey = `${key}Off`, offset = state[offKey] || 0
+  const qs = new URLSearchParams(Object.entries({ ...f, pool: pool ? '1' : '', offset: offset || '' }).filter(([, v]) => v)).toString()
   let data
   try { data = await call(`/api/talent?${qs}`) } catch (e) { if (e.message !== 'signed out') fill(box, emptyCard(e.message)); return }
   if (state.page !== mode) return
-  const set = (k, v) => { f[k] = v; again() }
+  const set = (k, v) => { f[k] = v; state[offKey] = 0; again() }
+  const goTo = (o) => { state[offKey] = o; again().then(() => window.scrollTo({ top: 0 })) }
   const search = h('input', { class: 'mini-search wide', type: 'search', placeholder: 'Search name, email, phone, skills, answers…', value: f.q, oninput: (e) => {
-    f.q = e.target.value; clearTimeout(state.tT); state.tT = setTimeout(async () => { await again(); const s = document.querySelector('.mini-search'); s?.focus(); s?.setSelectionRange(s.value.length, s.value.length) }, 300)
+    f.q = e.target.value; state[offKey] = 0; clearTimeout(state.tT); state.tT = setTimeout(async () => { await again(); const s = document.querySelector('.mini-search'); s?.focus(); s?.setSelectionRange(s.value.length, s.value.length) }, 300)
   } })
   const sel = (label, k, pairs) => h('label', { class: 'field inline' }, label, h('select', { onchange: (e) => set(k, e.target.value) }, ...options(pairs, f[k])))
   const any = Object.values(f).some(Boolean)
@@ -5708,7 +5727,7 @@ async function renderTalent(mode = 'talent') {
       sel('Applied for', 'job', [['', 'Any vacancy'], ...(state.jobs || []).map((j) => [String(j.id), j.title])]),
       sel('Source', 'source', [['', 'Any source'], ...(data.sources || []).map((x) => [x, x])]),
       sel('Rating', 'rating', [['', 'Any rating'], ['3', '3 stars or more'], ['4', '4 stars or more'], ['5', '5 stars']]),
-      any ? h('button', { class: 'link-btn', type: 'button', onclick: () => { state[key] = null; again() }, text: 'Clear' }) : null),
+      any ? h('button', { class: 'link-btn', type: 'button', onclick: () => { state[key] = null; state[offKey] = 0; again() }, text: 'Clear' }) : null),
     data.items.length ? h('div', { class: 'panel table-wrap' }, h('table', { class: 'table talent' },
       h('thead', {}, h('tr', {}, ...['Candidate', 'Field', 'Location', 'Experience', 'Stage', 'Applied for', 'Source', 'Rating', 'Last applied'].map((t) => h('th', { text: t })))),
       h('tbody', {}, ...data.items.map((c) => h('tr', { onclick: () => { location.hash = href(c) } },
@@ -5721,10 +5740,15 @@ async function renderTalent(mode = 'talent') {
         h('td', { 'data-label': 'Applied for', text: c.jobs.length ? c.jobs.join(', ') : 'General CV' }),
         h('td', { 'data-label': 'Source', class: 'fine', text: c.source || '–' }),
         h('td', { 'data-label': 'Rating' }, stars(c.rating)),
-        h('td', { 'data-label': 'Last applied', text: agoLong(c.created_at) }))))))
+        h('td', { 'data-label': 'Last applied', text: agoLong(c.created_at) }))))),
+      data.total > data.items.length ? h('div', { class: 'row-between pad' },
+        h('span', { class: 'fine', text: `${offset + 1}–${offset + data.items.length} of ${data.total}` }),
+        h('div', { class: 'btn-row' },
+          offset > 0 ? h('button', { class: 'btn btn-quiet btn-small', type: 'button', onclick: () => goTo(Math.max(0, offset - data.page)), text: 'Previous' }) : null,
+          offset + data.items.length < data.total ? h('button', { class: 'btn btn-quiet btn-small', type: 'button', onclick: () => goTo(offset + data.page), text: 'Next' }) : null)) : null)
       : h('div', { class: 'card empty' }, icon('users'), h('b', { text: any ? 'No one matches.' : pool ? 'The talent pool is empty.' : 'No candidates yet.' }),
         h('span', { class: 'fine', text: any ? 'Try fewer filters.' : pool ? 'Open a candidate and choose “Keep in talent pool” to keep them for future vacancies.' : 'People who send a CV or apply for a vacancy on the website appear here.' }),
-        any ? h('button', { class: 'btn btn-quiet btn-small', type: 'button', onclick: () => { state[key] = null; again() }, text: 'Clear the filters' }) : null),
+        any ? h('button', { class: 'btn btn-quiet btn-small', type: 'button', onclick: () => { state[key] = null; state[offKey] = 0; again() }, text: 'Clear the filters' }) : null),
   ))
 }
 
@@ -6701,10 +6725,10 @@ function allEmailsStudio(draft, touch, meta, defs, panel) {
   }))
   const items = () => [
     // Sent automatically when the website forms are used
-    ...[['confirmContact', 'Contact form'], ['confirmCv', 'CV or application']].map(([k, label]) => ({
-      key: k, section: 'Confirmations', label, sign: true, fields: reply,
-      extra: k === 'confirmCv' ? 'What you sent us:\nReference: {ref}\nName: {name}\n…' : 'What you sent us:\nReference: AVG-1042\nName: {name}\n…',
-      hint: k === 'confirmCv' ? 'Sent straight away when someone sends a CV or applies for a vacancy.' : 'Sent straight away when someone sends the contact form.',
+    ...[['confirmContact', 'Contact form'], ['confirmCv', 'CV for the talent pool'], ['confirmApply', 'Job application']].map(([k, label]) => ({
+      key: k, section: 'Confirmations', label, sign: true, fields: k === 'confirmApply' ? [...reply, '{job}'] : reply,
+      extra: k === 'confirmContact' ? 'What you sent us:\nReference: AVG-1042\nName: {name}\n…' : k === 'confirmApply' ? 'What you sent us:\nReference: {ref}\nName: {name}\nApplying for: {job}\n…' : 'What you sent us:\nReference: {ref}\nName: {name}\n…',
+      hint: { confirmContact: 'Sent straight away when someone sends the contact form.', confirmCv: 'Sent straight away when someone sends a CV without choosing a vacancy.', confirmApply: 'Sent straight away when someone applies for a vacancy. {job} is filled with the vacancy’s title.' }[k],
       subject: [() => draft[k].subject, (v) => { draft[k].subject = v; touch() }], body: [() => draft[k].body, (v) => { draft[k].body = v; touch() }],
       restore: () => { draft[k] = JSON.parse(JSON.stringify(defs[k])); touch() } })),
     { key: 'signature', section: 'Confirmations', label: 'Company signature', fields: ['{company}'], body: [() => draft.signature, (v) => { draft.signature = v; touch() }],
@@ -10054,7 +10078,7 @@ function clientCard(e) {
 const SYS_STATUS = [['planned', 'Planned'], ['in-progress', 'In progress'], ['testing', 'Testing'], ['done', 'Done']]
 async function renderSystem() {
   const box = document.getElementById('content')
-  if (state.user?.role !== 'admin') { fill(box, emptyCard('System is for admins.')); return }
+  if (state.user?.role !== 'admin') { fill(box, emptyCard('You don’t have access to System: it is for admins only.')); return }
   let d
   try { d = await call('/api/system') } catch (e) { if (e.message !== 'signed out') fill(box, emptyCard(e.message)); return }
   if (state.page !== 'system') return

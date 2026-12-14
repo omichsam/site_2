@@ -1,7 +1,7 @@
 // Sign-in, password reset, invitations, user management and personal settings for the portal.
 import { feedRoute } from './scheduling'
 import {
-  accountOpen, checkLinkToken, clearCookie, createLinkToken, createSession, currentUser, endAllSessions, endSession, passwordProblem,
+  accountOpen, checkLinkToken, clearCookie, createLinkToken, createSession, currentUser, endAllSessions, endSession, newPasswordProblem,
   sessionHash, setPassword, sha256, type User, useLinkToken, verifyPassword,
 } from './auth'
 import { sendMail } from './mail'
@@ -119,7 +119,7 @@ export async function publicAccountRoute(req: Request, env: Env, path: string): 
     const email = str(b.email, 254).toLowerCase()
     if (!name) return fail('Enter your name.')
     if (!isEmail(email)) return fail('Enter a valid email address.')
-    const problem = passwordProblem(pw(b.password), email, await rules(env))
+    const problem = await newPasswordProblem(pw(b.password), email, await rules(env))
     if (problem) return fail(problem)
     const res = await env.DB.prepare(`INSERT INTO users (email, name, role) VALUES (?, ?, 'admin')`).bind(email, name).run()
     await setPassword(env, Number(res.meta.last_row_id), pw(b.password))
@@ -216,7 +216,7 @@ export async function publicAccountRoute(req: Request, env: Env, path: string): 
     const token = str(b.token, 64)
     const link = await checkLinkToken(env, token)
     if (!link) return fail('This link has expired or has already been used. Ask for a new one.', 410)
-    const problem = passwordProblem(pw(b.password), link.email, await rules(env))
+    const problem = await newPasswordProblem(pw(b.password), link.email, await rules(env))
     if (problem) return fail(problem)
     await useLinkToken(env, token)
     await setPassword(env, link.id, pw(b.password))
@@ -292,7 +292,7 @@ export async function accountRoute(req: Request, env: Env, path: string, me: Use
     const b = await body(req)
     if (await overLimit(env, `change-pw:${me.id}`, 10, 900)) return fail('Too many attempts. Try again in 15 minutes.', 429)
     if (!(await verifyPassword(me, pw(b.current)))) return fail('Your current password is not correct.', 400)
-    const problem = passwordProblem(pw(b.password), me.email, await rules(env))
+    const problem = await newPasswordProblem(pw(b.password), me.email, await rules(env))
     if (problem) return fail(problem)
     await setPassword(env, me.id, pw(b.password))
     // Sign out everywhere else; keep this browser signed in with a fresh session.

@@ -32,8 +32,10 @@ export const subjectFor = (s: Settings, ref: string, form?: string) =>
 
 /** To the visitor, straight after they send the form. Wording from Settings. */
 export function confirmation(s: Settings, e: EnquiryForMail) {
-  const t = e.form === 'cv' ? s.confirmCv : s.confirmContact
-  const vars = { name: e.name, ref: e.ref }
+  // An application for a vacancy gets its own wording, naming the vacancy; a CV for the talent pool keeps the CV wording.
+  const job = e.form === 'cv' ? e.details?.['Applying for'] : undefined
+  const t = job ? s.confirmApply : e.form === 'cv' ? s.confirmCv : s.confirmContact
+  const vars = { name: e.name, ref: e.ref, job: job ?? '' }
   return {
     subject: fillIn(t.subject, s, vars),
     text: withSignature(`${fillIn(t.body, s, vars)}${e.statusLink ? `\n\nFollow your application, send documents, choose interview times or withdraw here:\n${e.statusLink}\nKeep this link private: anyone with it can see your application.` : ''}\n\nWhat you sent us:\n${summary(e)}`, s),

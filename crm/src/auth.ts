@@ -81,6 +81,28 @@ export function passwordProblem(password: string, email = '', rules: Pick<Securi
   return null
 }
 
+/**
+ * True when the password appears in known data breaches (Have I Been Pwned's Pwned Passwords).
+ * Only the first 5 characters of its SHA-1 hash leave the server (k-anonymity), and the answer is
+ * padded so its size gives nothing away. If the service is slow or down, the password is allowed:
+ * the other rules still apply, and nobody is stuck unable to sign up.
+ */
+export async function breachedPassword(password: string): Promise<boolean> {
+  try {
+    const sha = [...new Uint8Array(await crypto.subtle.digest('SHA-1', new TextEncoder().encode(password)))].map((b) => b.toString(16).padStart(2, '0')).join('').toUpperCase()
+    const res = await fetch(`https://api.pwnedpasswords.com/range/${sha.slice(0, 5)}`, { headers: { 'add-padding': 'true', 'user-agent': 'avenyra-portal' }, signal: AbortSignal.timeout(3000) })
+    if (!res.ok) return false
+    const rest = sha.slice(5)
+    return (await res.text()).split('\n').some((line) => { const [suffix, count] = line.trim().split(':'); return suffix === rest && Number(count) > 0 })
+  } catch { return false }
+}
+
+/** passwordProblem, plus the check against breached passwords. For new passwords only, never at sign-in. */
+export async function newPasswordProblem(password: string, email = '', rules?: Pick<Security, 'passwordMin' | 'passwordMix'>) {
+  return passwordProblem(password, email, rules)
+    ?? (await breachedPassword(password) ? 'This password has appeared in a data breach elsewhere, so it is easy to guess. Choose a different one.' : null)
+}
+
 export async function setPassword(env: Env, userId: number, password: string) {
   const p = await hashPassword(password)
   await env.DB.prepare('UPDATE users SET password_hash = ?, password_salt = ?, password_iterations = ?, password_changed_at = ? WHERE id = ?')

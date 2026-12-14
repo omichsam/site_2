@@ -236,3 +236,66 @@ describe('sign-in', opts, () => {
     }
   })
 })
+
+describe('confirmation emails', opts, () => {
+  let since
+  before(() => { since = db('SELECT COALESCE(MAX(id), 0) AS n FROM outbox')[0].n })
+  after(() => db(`DELETE FROM outbox WHERE id > ${since} AND subject LIKE '[Test]%'; DELETE FROM rate_limits WHERE key LIKE 'test-mail:%'`))
+  const sent = async (form) => {
+    const [s, d] = await call('/api/settings/test', S.staff, 'POST', { form })
+    assert.equal(s, 200, d.error)
+    return db(`SELECT subject, body FROM outbox WHERE id > ${since} ORDER BY id DESC LIMIT 1`)[0]
+  }
+
+  test('an application for a vacancy names the vacancy', async () => {
+    const m = await sent('apply')
+    assert.match(m.subject, /application for Finance Officer/)
+    assert.match(m.body, /applying for the Finance Officer role/)
+    assert.doesNotMatch(m.subject + m.body, /\{job\}/)
+  })
+
+  test('a CV for the talent pool keeps the CV wording', async () => {
+    const m = await sent('cv')
+    assert.match(m.subject, /received your CV/)
+  })
+})
+
+describe('candidates list', opts, () => {
+  test('counts everyone and pages through them without repeats', async () => {
+    const [s, a] = await call('/api/talent', S.staff)
+    assert.equal(s, 200, a.error)
+    const people = db(`SELECT COUNT(DISTINCT contact_id) AS n FROM enquiries WHERE form = 'cv'`)[0].n
+    assert.equal(a.total, people)
+    assert.ok(a.items.length <= a.page)
+    if (a.total > a.page) {
+      const [, b] = await call(`/api/talent?offset=${a.page}`, S.staff)
+      assert.equal(b.offset, a.page)
+      const first = new Set(a.items.map((p) => p.contact_id))
+      assert.ok(b.items.length > 0 && b.items.every((p) => !first.has(p.contact_id)))
+    }
+  })
+
+  test('a long search still works (more than 100 values in one query would fail)', async () => {
+    const [s, d] = await call('/api/talent?q=a&stage=new', S.staff)
+    assert.equal(s, 200, d.error)
+    assert.ok(d.items.every((p) => p.stage === 'new'))
+  })
+})
+
+describe('new passwords', opts, () => {
+  const signUp = (password) => call('/api/p/signup', { 'x-portal': '1', 'content-type': 'application/json' }, 'POST',
+    { kind: 'applicant', name: 'Test Person', email: 'breach-test@example.invalid', username: 'breachtest', password })
+
+  test('a password found in data breaches is refused', async () => {
+    const [s, d] = await signUp('iloveyou1234')
+    assert.equal(s, 400)
+    assert.match(d.error, /data breach/)
+  })
+
+  test('the breach check passes a password that is not known', async () => {
+    const [s, d] = await signUp(`Zq${Math.random().toString(36).slice(2)}-${Date.now()}-Lw`)
+    assert.ok(!/data breach/.test(d.error || ''), d.error)
+    assert.notEqual(s, 500)
+  })
+  after(() => db(`DELETE FROM rate_limits WHERE key LIKE 'psignup%'; DELETE FROM portal_links WHERE email = 'breach-test@example.invalid'; DELETE FROM outbox WHERE to_addr = 'breach-test@example.invalid'`))
+})
