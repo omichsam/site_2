@@ -661,6 +661,9 @@ To turn on Cloudflare Turnstile, a spam check without puzzles:
   - Sessions last 12 hours. The cookie is a random token (HttpOnly, Secure, SameSite=Strict), and only its hash is stored.
   - Sign-in is limited to 10 attempts every 15 minutes per connection and per account. A wrong email and a wrong password get the same message.
   - Reset and invitation links are random, stored hashed, work once and expire. They sit after the `#` in the address, so they never reach server logs.
+  - New passwords that appear in known data breaches are refused (Have I Been Pwned, sending only the first 5 characters of the password's SHA-1).
+  - **Two-step sign-in** (src/twostep.ts): after the password, a 6-digit code from an authenticator app, or one of ten single-use recovery codes. Settings → Security chooses who must use it: each person's choice, admins (the default) or everyone. Someone who must use it and hasn't set it up can only set it up. Between the password and the code there is a 5-minute ticket with 5 tries, never a session. The app key is stored encrypted with `SETTINGS_KEY`, each code works once, and with two-step on an emailed reset link never signs in by itself.
+  - Lost phone: an admin resets it on the person's page (Users → the person → Reset two-step sign-in), which also signs them out everywhere. If the only admin loses both their phone and their recovery codes, turn it off for them from a terminal: `npx wrangler d1 execute avenyra-crm --remote --command "UPDATE users SET totp_secret = NULL, totp_at = NULL, recovery_codes = NULL WHERE email = 'their@email'"`.
   - The name on replies, notes and history comes from the signed-in account, not from the browser.
   - Every change must come from the dashboard's own scripts.
 - **Safe display:** anything a visitor types is shown as text, never run as code. The CSV export escapes cells that start with `=`, `+`, `-` or `@`, so spreadsheets don't run them as formulas.

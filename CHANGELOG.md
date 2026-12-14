@@ -7,6 +7,7 @@ Each release is also named after a place in Kenya, in alphabetical order (see [d
 ## [Unreleased]
 
 ### Added
+- **Two-step sign-in for the team:** after the password, a 6-digit code from an authenticator app on the phone (Google Authenticator, Microsoft Authenticator, 1Password and the like), with ten single-use recovery codes for a lost phone. Set it up in My account → Two-step sign-in by scanning a QR code. Settings → Security chooses who must use it: each person's choice, admins (the default) or everyone. People it is required for set it up at their next sign-in. Admins can reset it for someone who lost their phone (Users → the person).
 - **A confirmation email for job applications** (Settings → Emails & templates → *Job application*): someone who applies for a vacancy now gets an email naming it (*We've received your application for Finance Officer*), instead of the talent-pool CV wording. The new `{job}` fill-in gives the vacancy's title, and *Test application email* sends a sample.
 
 ### Changed

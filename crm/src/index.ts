@@ -31,6 +31,7 @@ import { billingReminders, billingRoute, cardWebhook, mpesaCallback } from './pa
 import { clientsStaffRoute, demoStaffRoute, jobAlerts, portalRoute, prunePortal } from './portals'
 import { applicantRoute, atsRoute, candidateRetention, jobsFeed, readCv } from './ats'
 import { BOXES, boxWhere, conversationExtras, deleteMailData, mailRoute, searchWhere, sendDue, sweepSoon, trackOpen } from './mailbox'
+import { mustSetUp, SET_UP_PATHS, twoStepLoginRoute, twoStepRoute } from './twostep'
 
 const REF = '(?:AVG|CV)-[A-Z0-9]+'
 
@@ -357,7 +358,7 @@ async function api(req: Request, env: Env, url: URL, ctx: ExecutionContext): Pro
   // header cross-site without permission, and the session cookie is SameSite=Strict.
   if (req.method !== 'GET' && req.headers.get('x-crm') !== '1') return fail('Not allowed', 403)
 
-  const open = await publicAccountRoute(req, env, path)
+  const open = (await publicAccountRoute(req, env, path)) ?? (await twoStepLoginRoute(req, env, path))
   if (open) return open
 
   const me = await currentUser(env, req)
@@ -369,6 +370,10 @@ async function api(req: Request, env: Env, url: URL, ctx: ExecutionContext): Pro
   if (me.role !== 'admin' && path !== '/api/session') { const down = await isDown(env, 'team'); if (down) return downResponse(down) }
   // System → Check before changes, for the team portal (admins included). The rule itself can always be changed back.
   if (path !== '/api/system/confirm') { const need = await confirmNeeded(env, 'team', req, path); if (need) return need }
+  // Two-step sign-in required (Settings → Security) and not set up yet: setting it up is all they can do.
+  if (!SET_UP_PATHS.includes(path) && mustSetUp(me, (await settings(env)).security)) return json({ ok: false, error: 'Set up two-step sign-in first.', setUpTwoStep: true }, 403)
+  const twoStep = await twoStepRoute(req, env, path, me)
+  if (twoStep) return twoStep
   if (path === '/api/system' || path.startsWith('/api/system/')) return systemRoute(req, env, path, me)
 
   const account = await accountRoute(req, env, path, me)

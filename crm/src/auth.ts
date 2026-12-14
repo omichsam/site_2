@@ -34,6 +34,12 @@ export interface User {
   /** JSON: this person's preferences. */
   prefs?: string | null
   expires_on?: string | null
+  /** Two-step sign-in (twostep.ts). */
+  totp_secret?: string | null
+  totp_pending?: string | null
+  totp_at?: string | null
+  totp_last?: number | null
+  recovery_codes?: string | null
   /** Filled in by loadAccess (permissions.ts). */
   perms?: Set<string>
   roleName?: string

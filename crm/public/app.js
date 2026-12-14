@@ -387,6 +387,7 @@ async function call(path, options = {}) {
   }), { checked })
   const data = await res.json().catch(() => ({ ok: false, error: `Error ${res.status}` }))
   if (res.status === 401) { renderLogin('Your session ended. Please sign in again.'); throw new Error('signed out') }
+  if (res.status === 403 && data.setUpTwoStep) { if (state.user) renderTwoStepGate(state.user); throw new Error('signed out') }
   if (!res.ok || data.ok === false) { const err = new Error(data.error || `Error ${res.status}`); err.data = data; err.status = res.status; throw err }
   return data
 }
@@ -561,6 +562,8 @@ async function renderSetPassword(token) {
     const res = await post('/api/password/set', { token, password: f.password.value })
     localStorage.setItem('crm-email', link.email)
     history.replaceState(null, '', '#/')
+    // Two-step sign-in on: an emailed link never signs in by itself.
+    if (res.signIn) { renderLogin('Password saved. Sign in with your new password and the code from your app.'); return }
     signedIn(res.user, invite ? `Welcome to the portal, ${firstName(res.user.name)}` : 'Password changed')
   })
 }
@@ -600,7 +603,12 @@ async function start() {
   } catch { renderLogin('The portal could not be reached. Check your connection and try again.'); return }
   state.provider = session.provider
   if (session.passwordRules) state.pwRules = session.passwordRules
-  if (session.user) { signedIn(session.user); return }
+  if (session.user && session.twoStep?.setUpNow) { renderTwoStepGate(session.user); return }
+  if (session.user) {
+    let msg = ''
+    try { msg = sessionStorage.getItem('avg-welcome-msg') || ''; sessionStorage.removeItem('avg-welcome-msg') } catch { /* private mode */ }
+    signedIn(session.user, msg || undefined); return
+  }
   if (session.setupNeeded) { renderSetup(); return }
   if (/^#\/forgot/.test(location.hash)) renderForgot()
   else renderLogin()
@@ -1066,10 +1074,112 @@ function homeHash() {
 }
 
 // ---------- my account ----------
+// ---------- two-step sign-in ----------
+
+/** A QR code for the authenticator app, drawn as SVG squares (vendor/qrcode.js does the encoding). */
+async function qrSvg(text, size = 184) {
+  const { default: qrcode } = await import('/vendor/qrcode.js')
+  const q = qrcode(0, 'M'); q.addData(text); q.make()
+  const n = q.getModuleCount(), m = 4, total = n + m * 2, NS = 'http://www.w3.org/2000/svg'
+  const svg = document.createElementNS(NS, 'svg')
+  for (const [k, v] of Object.entries({ viewBox: `0 0 ${total} ${total}`, width: size, height: size, role: 'img', 'aria-label': 'QR code to scan with your authenticator app', 'shape-rendering': 'crispEdges', class: 'qr' })) svg.setAttribute(k, v)
+  const bg = document.createElementNS(NS, 'rect'); bg.setAttribute('width', total); bg.setAttribute('height', total); bg.setAttribute('fill', '#fff')
+  let d = ''
+  for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (q.isDark(r, c)) d += `M${c + m} ${r + m}h1v1h-1z`
+  const path = document.createElementNS(NS, 'path'); path.setAttribute('d', d); path.setAttribute('fill', '#000')
+  svg.append(bg, path)
+  return svg
+}
+
+/** Ten recovery codes, shown once, with copy and download. */
+function recoveryCodesView(codes, onDone, doneText = 'I’ve saved them') {
+  const text = `Avenyra Portal recovery codes for ${state.user?.email || ''}\nEach code works once, in place of the code from your app.\n\n${codes.join('\n')}\n`
+  return h('div', { class: 'stack two-step' },
+    h('div', { class: 'notice warn', role: 'status' }, icon('shield'), h('span', { text: 'Save these recovery codes somewhere safe, such as a password manager. If you lose your phone, each one signs you in once. They won’t be shown again.' })),
+    h('ol', { class: 'recovery-codes' }, ...codes.map((c) => h('li', {}, h('code', { text: c })))),
+    h('div', { class: 'btn-row' },
+      h('button', { class: 'btn btn-quiet btn-small', type: 'button', onclick: async () => { try { await navigator.clipboard.writeText(text); toast('Copied') } catch { toast('Copy them by hand: the browser refused.', true) } } }, 'Copy'),
+      h('button', { class: 'btn btn-quiet btn-small', type: 'button', onclick: () => { const a = h('a', { href: URL.createObjectURL(new Blob([text], { type: 'text/plain' })), download: 'avenyra-recovery-codes.txt' }); document.body.append(a); a.click(); a.remove() } }, 'Download'),
+      h('button', { class: 'btn btn-primary btn-small', type: 'button', onclick: onDone, text: doneText })))
+}
+
+/** Setting up two-step sign-in: the app, the QR code (or the key typed in), then the first code. */
+function twoStepSetup(onDone) {
+  const box = h('div', { class: 'stack two-step' })
+  const begin = async () => {
+    let d
+    try { d = await call('/api/me/two-step/start', { method: 'POST', body: '{}' }) } catch (x) { if (x.message !== 'signed out') toast(x.message, true); return }
+    const code = h('input', { class: 'code-input', inputmode: 'numeric', autocomplete: 'one-time-code', maxlength: 6, placeholder: '123456', 'aria-label': 'The 6-digit code from your app' })
+    const err = h('p', { class: 'error', role: 'alert' })
+    const confirmBtn = h('button', { class: 'btn btn-primary', type: 'button', text: 'Turn on two-step sign-in' })
+    const confirmIt = async () => {
+      err.textContent = ''; confirmBtn.disabled = true
+      try {
+        const r = await call('/api/me/two-step/confirm', { method: 'POST', body: JSON.stringify({ code: code.value }) })
+        fill(box, recoveryCodesView(r.recoveryCodes, () => { toast('Two-step sign-in is on'); onDone() }))
+      } catch (x) { err.textContent = x.message; code.select() } finally { confirmBtn.disabled = false }
+    }
+    confirmBtn.addEventListener('click', confirmIt)
+    code.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); confirmIt() } })
+    const qr = h('div', { class: 'qr-box' })
+    fill(box,
+      h('ol', { class: 'steps-list' },
+        h('li', { text: 'On your phone, open an authenticator app: Google Authenticator, Microsoft Authenticator, 1Password or similar. Any of them works; install one if you have none.' }),
+        h('li', {}, 'In the app, add an account and scan this code.', qr,
+          h('details', { class: 'fine' }, h('summary', { text: 'Can’t scan it? Type this key instead' }), h('p', {}, h('code', { class: 'secret', text: d.secret })), h('p', { text: 'Choose “time-based” if the app asks.' }))),
+        h('li', {}, 'Type the 6-digit code the app shows for Avenyra Portal.', h('div', { class: 'code-row' }, code, confirmBtn), err)))
+    qrSvg(d.uri).then((svg) => qr.append(svg)).catch(() => qr.append(h('p', { class: 'fine', text: 'The QR code could not be drawn: type the key below instead.' })))
+    code.focus()
+  }
+  fill(box,
+    h('p', { text: 'After your password, you’ll also type a 6-digit code from an app on your phone. Someone who learns your password still can’t get in without your phone.' }),
+    h('div', {}, h('button', { class: 'btn btn-primary', type: 'button', onclick: begin, text: 'Set up two-step sign-in' })))
+  return box
+}
+
+/** Two-step sign-in is required (Settings → Security) and this person hasn't set it up: nothing else until they do. */
+function renderTwoStepGate(user) {
+  state.user = user
+  authLayout({ roles: false },
+    h('h1', { text: 'Set up two-step sign-in' }),
+    h('p', { class: 'sub', text: `Hello ${firstName(user.name)}. Your portal requires two-step sign-in for your account. It takes about two minutes, with your phone.` }),
+    twoStepSetup(() => location.reload()),
+    h('button', { class: 'link-btn', type: 'button', onclick: signOut, text: 'Sign out' }))
+}
+
+/** My account → Two-step sign-in. */
+function twoStepSection(st) {
+  const box = h('div', { class: 'stack' })
+  const askThen = (label, field, run) => {
+    const input = h('input', field)
+    const err = h('p', { class: 'error', role: 'alert' })
+    const go = async () => { err.textContent = ''; try { await run(input.value) } catch (x) { if (x.message !== 'signed out') err.textContent = x.message } }
+    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); go() } })
+    fill(box, h('div', { class: 'stack two-step' }, h('label', { class: 'field' }, label, input), err,
+      h('div', { class: 'btn-row' }, h('button', { class: 'btn btn-primary btn-small', type: 'button', onclick: go, text: 'Continue' }), h('button', { class: 'link-btn', type: 'button', onclick: renderAccount, text: 'Cancel' }))))
+    input.focus()
+  }
+  if (!st.on) fill(box, twoStepSetup(renderAccount))
+  else fill(box,
+    h('div', { class: 'status-line ok' }, `On since ${full(st.since)}. ${st.recoveryLeft} recovery code${st.recoveryLeft === 1 ? '' : 's'} left.`),
+    st.recoveryLeft <= 3 ? h('p', { class: 'fine', text: 'Running low on recovery codes: make new ones, so you can still get in if you lose your phone.' }) : null,
+    h('div', { class: 'btn-row' },
+      h('button', { class: 'btn btn-quiet btn-small', type: 'button', text: 'New recovery codes', onclick: () => askThen('The 6-digit code from your app', { class: 'code-input', inputmode: 'numeric', autocomplete: 'one-time-code', maxlength: 6 }, async (code) => {
+        const r = await call('/api/me/two-step/recovery', { method: 'POST', body: JSON.stringify({ code }) })
+        fill(box, recoveryCodesView(r.recoveryCodes, renderAccount, 'Done'))
+      }) }),
+      st.required ? null : h('button', { class: 'link-btn danger', type: 'button', text: 'Turn off', onclick: () => askThen('Your password, to turn it off', { type: 'password', autocomplete: 'current-password' }, async (password) => {
+        await call('/api/me/two-step', { method: 'DELETE', body: JSON.stringify({ password }) })
+        toast('Two-step sign-in is off'); renderAccount()
+      }) })),
+    st.required ? h('p', { class: 'fine', text: 'Required for your account. New phone? Ask an admin to reset it, then set it up again.' }) : null)
+  return box
+}
+
 async function renderAccount() {
   const box = document.getElementById('content')
-  let meData, sess
-  try { [meData, sess] = await Promise.all([call('/api/me'), call('/api/me/sessions')]) } catch (e) { if (e.message !== 'signed out') toast(e.message, true); return }
+  let meData, sess, twoStep
+  try { [meData, sess, { twoStep }] = await Promise.all([call('/api/me'), call('/api/me/sessions'), call('/api/me/two-step')]) } catch (e) { if (e.message !== 'signed out') toast(e.message, true); return }
   if (state.page !== 'account') return
   const u = meData.user
   state.user = { ...state.user, ...u }
@@ -1155,6 +1265,7 @@ async function renderAccount() {
       ['calendar', 'Calendar', () => sect('Calendar sync', 'Interviews you lead, sit on the panel for, or that are on vacancies you recruit for, in Google Calendar, Outlook or Apple Calendar.',
         calendarSync({ call: (path, body, method) => call(path, method === 'GET' ? {} : { method, body: JSON.stringify(body || {}) }), path: '/api/me/calendar', btn: { primary: 'btn btn-primary btn-small', quiet: 'btn btn-quiet', small: 'btn-small' }, toast, confirm: async (t) => confirm(t) }))],
       ['security', 'Password', () => sect('Password', `At least ${pwMin()} characters${state.pwRules?.mix ? ', with letters and a number or symbol' : ''}. Changing it signs out your other devices.`, pass)],
+      ['two-step', 'Two-step sign-in', () => sect('Two-step sign-in', 'A code from your phone after your password, so your password alone can’t open your account.', twoStepSection(twoStep)), twoStep.on ? null : '!'],
       ['devices', 'Devices', () => sect('Devices', `Where you are signed in now. Each sign-in lasts up to ${state.settings?.settings?.security?.sessionHours || 12} hours.`, devices), sessions.length],
       ['access', 'Your access', () => sect('Your access', `Your role is ${u.roleName}. An admin can change what you can do.`, access,
       can('users.manage') || can('roles.manage') || can('settings.manage') ? h('div', { class: 'btn-row' },
@@ -1343,6 +1454,9 @@ async function renderUser(id) {
       !self && !lockedAdmin && d.sessions.length ? h('button', { class: 'btn btn-quiet btn-small', type: 'button', onclick: () => {
         if (confirm(`Sign ${u.name} out on every device?`)) act(() => call(`/api/users/${u.id}/signout`, { method: 'POST', body: '{}' }), `${u.name} signed out everywhere`, redraw)
       } }, icon('logout'), 'Sign out everywhere') : null,
+      !self && !lockedAdmin && u.two_step ? h('button', { class: 'btn btn-quiet btn-small', type: 'button', onclick: () => {
+        if (confirm(`Reset two-step sign-in for ${u.name}? Use this when they lost their phone: they are signed out everywhere, and set it up again at their next sign-in.`)) act(() => call(`/api/users/${u.id}/two-step`, { method: 'DELETE' }), `Two-step sign-in reset for ${u.name}`, redraw)
+      } }, icon('shield'), 'Reset two-step sign-in') : null,
       u.invited && !lockedAdmin ? h('button', { class: 'link-btn danger', type: 'button', onclick: () => {
         if (confirm(`Withdraw the invitation for ${u.name}? The link stops working.`)) act(() => call(`/api/users/${u.id}`, { method: 'DELETE' }), 'Invitation withdrawn', async () => { location.hash = '#/users' })
       }, text: 'Withdraw invitation' }) : null),
@@ -1350,6 +1464,7 @@ async function renderUser(id) {
       h('div', {}, h('dt', { text: 'Account created' }), h('dd', { text: full(u.created_at) })),
       h('div', {}, h('dt', { text: 'Last sign-in' }), h('dd', { text: u.last_login_at ? full(u.last_login_at) : 'Never' })),
       h('div', {}, h('dt', { text: 'Password changed' }), h('dd', { text: u.password_changed_at ? full(u.password_changed_at) : u.invited ? 'Not chosen yet' : '–' })),
+      h('div', {}, h('dt', { text: 'Two-step sign-in' }), h('dd', { text: u.two_step ? 'On' : 'Off' })),
     ))
 
   const devices = d.sessions.length ? h('ul', { class: 'mlist' }, ...d.sessions.map((s) => h('li', {},
@@ -3737,6 +3852,8 @@ function securityPanels(draft, touch, note, panel) {
   return [
     panel('Signing in', note,
       h('div', { class: 'pad grid-form' },
+        fieldBox('Two-step sign-in', h('select', { onchange: (e) => set('twoStep', e.target.value) }, ...options([['optional', 'Each person chooses'], ['admins', 'Required for admins'], ['everyone', 'Required for everyone']], sec.twoStep || 'admins')),
+          'A code from an authenticator app after the password. People it is required for set it up at their next sign-in, and can do nothing else until they have. Each person turns it on in My account → Two-step sign-in.'),
         num('sessionHours', 'Stay signed in for (hours)', 1, 168, 'After this, everyone signs in again. 12 hours covers a working day.'),
         pick('idleMinutes', 'Sign out when idle', [[0, 'Never'], [15, 'After 15 minutes'], [30, 'After 30 minutes'], [60, 'After 1 hour'], [120, 'After 2 hours'], [240, 'After 4 hours'], [480, 'After 8 hours']], 'Useful on shared computers.'),
         pick('maxSessions', 'Devices per person', [[0, 'No limit'], [1, '1 (signing in elsewhere signs out the first)'], [2, '2'], [3, '3'], [5, '5'], [10, '10']], 'The oldest sign-in ends when someone goes over.'),

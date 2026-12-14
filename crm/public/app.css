@@ -3200,3 +3200,15 @@ b.pv-title { font-size: 14.5px; }
 .no-access p { max-width: 46ch; margin: 0; }
 .no-access .btn-row { justify-content: center; margin-top: 6px; }
 .no-access .btn svg { width: 16px; height: 16px; }
+
+/* Two-step sign-in: setup, the QR code and recovery codes (My account, and the required-setup screen). */
+.two-step .steps-list { display: grid; gap: 14px; margin: 0; padding-left: 20px; }
+.two-step .steps-list > li { line-height: 1.5; }
+.qr-box { margin: 10px 0 6px; }
+.qr-box svg.qr { display: block; border: 1px solid var(--line, #E6E2F0); border-radius: 10px; }
+.two-step code.secret { font-size: 15px; letter-spacing: .06em; word-break: break-all; user-select: all; }
+.code-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; }
+.code-input { width: 150px; padding: 10px 12px; font-size: 20px; letter-spacing: .25em; text-align: center; }
+.recovery-codes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 24px; margin: 0; padding: 14px 14px 14px 36px; border: 1px dashed var(--line, #E6E2F0); border-radius: 12px; background: #FBFAFD; }
+.recovery-codes code { font-size: 15px; letter-spacing: .05em; }
+@media (max-width: 480px) { .recovery-codes { grid-template-columns: 1fr; } }

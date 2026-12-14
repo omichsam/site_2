@@ -39,7 +39,11 @@ const later = () => new Date(Date.now() + 86400e3).toISOString()
 
 /** A signed-in admin (team portal) and an employer manager (employer portal). */
 export function sessions() {
-  const admin = db(`SELECT id FROM users WHERE role = 'admin' ORDER BY id LIMIT 1`)[0]
+  // A test admin of its own, with two-step sign-in marked as on: admins must have it, and the tests
+  // sign in by session, not with a code. (tests/two-step.test.mjs covers the codes themselves.)
+  db(`INSERT OR IGNORE INTO users (id, email, name, role) VALUES (9100, 'test-admin@example.invalid', 'Test Admin', 'admin');
+      UPDATE users SET totp_at = COALESCE(totp_at, '2026-01-01T00:00:00Z'), active = 1 WHERE id = 9100`)
+  const admin = { id: 9100 }
   const client = db(`SELECT id, company_id FROM portal_accounts WHERE kind = 'client' AND status = 'active' AND company_id IS NOT NULL AND client_role != 'viewer' ORDER BY id LIMIT 1`)[0]
   if (!admin || !client) throw new Error('The local database needs an admin user and an active employer account.')
   const st = token(), ct = token()
