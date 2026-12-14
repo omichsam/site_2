@@ -375,7 +375,8 @@ export async function mpesaCallback(req: Request, env: Env, token: string) {
   // Checked with Daraja before money is counted: a callback alone could be imitated.
   const q = await mpesaQuery(env, p)
   if (q.state !== 'paid') return ok
-  await settle(env, p, String(item('MpesaReceiptNumber') ?? '') || null, Number(item('Amount') ?? p.amount))
+  // The amount is the one we asked for: a prompt can only be paid in full, and the status query doesn't repeat the amount.
+  await settle(env, p, String(item('MpesaReceiptNumber') ?? '') || null, p.amount)
   return ok
 }
 
