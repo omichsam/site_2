@@ -29,6 +29,13 @@ ErrorDocument 404 /404.html
   Header always set Referrer-Policy "strict-origin-when-cross-origin"
   Header always set X-Frame-Options "SAMEORIGIN"
   Header always set Permissions-Policy "camera=(), microphone=(), geolocation=()"
+  # Browsers use HTTPS for this site for a year, even when someone types http:// (subdomains not included).
+  Header always set Strict-Transport-Security "max-age=31536000"
+  # What the pages may load: their own files, GoatCounter (visit counts), the portal (forms, vacancies,
+  # images), Cloudflare Turnstile (spam check) and YouTube / Vimeo embeds. Report-only for now: browsers
+  # report anything outside the list in the console but still load it. Switch to Content-Security-Policy
+  # once a crawl of the live site shows no reports. The portal address must match VITE_CRM_API.
+  Header always set Content-Security-Policy-Report-Only "default-src 'self'; script-src 'self' https://gc.zgo.at https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://avenyra-crm.avenyra-crm.workers.dev https://avenyra.goatcounter.com; font-src 'self' data:; media-src 'self' https://avenyra-crm.avenyra-crm.workers.dev; connect-src 'self' https://avenyra-crm.avenyra-crm.workers.dev https://avenyra.goatcounter.com; frame-src https://challenges.cloudflare.com https://www.youtube-nocookie.com https://player.vimeo.com; frame-ancestors 'self'; base-uri 'self'; form-action 'self' https://avenyra-crm.avenyra-crm.workers.dev; object-src 'none'"
 
   # Files in /assets have a content hash in their name, so they can be cached for a year.
   <If "%{REQUEST_URI} =~ m#^/assets/#">

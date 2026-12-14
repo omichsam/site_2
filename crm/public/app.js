@@ -247,6 +247,48 @@ function navArrange(model, cfg, keepHidden = false) {
   order.sort((a, b) => pos(cfg.groupOrder, a[0][0], a[1]) - pos(cfg.groupOrder, b[0][0], b[1]))
   return order.map((x) => x[0]).filter((g) => keepHidden || !(cfg.groups[g[0]]?.hidden && g[0] !== 'home'))
 }
+// ---------- the menu down to icons (collapsed, or a mid-size screen) ----------
+// One icon per section instead of every page: a section's pages open in a panel beside the menu,
+// so the sections and their order stay as set in Settings → Navigation menu.
+const NAV_GROUP_ICON = { work: 'inbox', recruit: 'briefcase', website: 'globe', insights: 'chart', admin: 'gear' }
+const navRailMq = matchMedia('(min-width: 761px) and (max-width: 1100px)')
+const navPhoneMq = matchMedia('(max-width: 760px)')
+/** True when the side menu shows icons only. Kept as the class "rail" on the frame, for the styles. */
+function navRail() {
+  const shell = document.getElementById('app-shell')
+  const on = !!shell && !navPhoneMq.matches && (shell.classList.contains('mini') || navRailMq.matches)
+  shell?.classList.toggle('rail', on)
+  if (!on) navFlyClose()
+  return on
+}
+function navFlyClose() {
+  document.querySelectorAll('.nav-group.fly').forEach((g) => {
+    g.classList.remove('fly'); g.querySelector(':scope > .nav-label')?.setAttribute('aria-expanded', 'false')
+    const p = g.querySelector(':scope > .nav-items'); if (p) { p.style.background = ''; p.style.left = ''; p.style.top = '' }
+  })
+}
+function navFly(g, btn, label) {
+  const wasOpen = g.classList.contains('fly')
+  navFlyClose()
+  if (wasOpen) return
+  const side = g.closest('.side'), panel = g.querySelector(':scope > .nav-items')
+  if (!side || !panel) return
+  g.classList.add('fly'); btn.setAttribute('aria-expanded', 'true')
+  panel.dataset.title = label
+  // The panel wears the menu's own colours, so it suits every menu style.
+  panel.style.background = getComputedStyle(side).backgroundColor
+  panel.style.left = `${Math.round(side.getBoundingClientRect().right + 8)}px`
+  const top = btn.getBoundingClientRect().top
+  panel.style.top = `${Math.round(Math.max(8, Math.min(top, innerHeight - panel.offsetHeight - 8)))}px`
+  panel.querySelector('a.nav')?.focus({ preventScroll: true })
+}
+navRailMq.addEventListener('change', navRail)
+navPhoneMq.addEventListener('change', navRail)
+document.addEventListener('click', (e) => { if (!e.target.closest?.('.nav-group.fly')) navFlyClose() })
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && document.querySelector('.nav-group.fly')) { const b = document.querySelector('.nav-group.fly > .nav-label'); navFlyClose(); b?.focus() } })
+window.addEventListener('hashchange', navFlyClose)
+window.addEventListener('resize', navFlyClose)
+
 function navGroups(item = navItem, cfg = navCfg()) {
   // The admin changed which groups start open: forget this device's own choices once, so the new setting shows.
   if (cfg.groupsReset && localStorage.getItem('crm-nav-groups-at') !== cfg.groupsReset) { localStorage.removeItem(NAV_KEY); localStorage.setItem('crm-nav-groups-at', cfg.groupsReset) }
@@ -261,12 +303,15 @@ function navGroups(item = navItem, cfg = navCfg()) {
     const one = foldable && navOneAtATime()
     const closed = foldable && (one ? true : key in saved ? saved[key] === false : mode === 'closed')
     const g = h('div', { class: `nav-group${closed ? ' closed' : ''}`, 'data-group': key })
+    // Shown only when the menu is down to icons: the section's own icon, which opens its pages beside the menu.
+    const gIcon = h('span', { class: 'nav-gicon', 'aria-hidden': 'true' }, NAV_GROUP_ICON[key] ? icon(NAV_GROUP_ICON[key]) : items[0]?.querySelector('svg')?.cloneNode(true) ?? '')
     g.append(
-      foldable ? h('button', { class: 'nav-label', type: 'button', 'aria-expanded': String(!closed), onclick: (e) => {
+      foldable ? h('button', { class: 'nav-label', type: 'button', title: label, 'aria-expanded': String(!closed), onclick: (e) => {
+        if (navRail()) { navFly(g, e.currentTarget, label); return }
         const nowOpen = !g.classList.toggle('closed')
         e.currentTarget.setAttribute('aria-expanded', String(nowOpen))
         if (one) { if (nowOpen) navCloseOthers(g, '.nav-group:not(.nav-top)', 'closed') } else navSave(key, nowOpen)
-      } }, h('span', { text: label }), h('span', { class: 'caret', 'aria-hidden': 'true', text: '▾' }))
+      } }, gIcon, h('span', { text: label }), h('span', { class: 'caret', 'aria-hidden': 'true', text: '▾' }))
         : h('div', { class: 'nav-label' }, h('span', { text: label })),
       h('div', { class: 'nav-items' }, ...items))
     return g
@@ -769,7 +814,6 @@ function renderFrame() {
     h('a', { role: 'menuitem', href: '#/account' }, icon('users'), 'My account'),
     can('settings.manage') ? h('a', { role: 'menuitem', href: '#/settings' }, icon('gear'), 'Settings') : null,
     h('a', { role: 'menuitem', href: '#/roadmap' }, icon('rocket'), 'Coming next'),
-    can('inbox.export') ? h('a', { role: 'menuitem', href: '/api/export.csv' }, icon('download'), 'Export CSV') : null,
     switchSlot,
     h('hr'),
     h('button', { role: 'menuitem', type: 'button', onclick: signOut }, icon('logout'), 'Sign out'),
@@ -810,6 +854,7 @@ function renderFrame() {
         h('button', { class: 'collapse', type: 'button', title: collapsed ? 'Expand menu' : 'Collapse menu', 'aria-label': collapsed ? 'Expand menu' : 'Collapse menu', onclick: (e) => {
           const mini = document.getElementById('app-shell').classList.toggle('mini')
           localStorage.setItem('crm-nav', mini ? 'mini' : 'full')
+          navRail()
           e.currentTarget.title = mini ? 'Expand menu' : 'Collapse menu'; e.currentTarget.setAttribute('aria-label', e.currentTarget.title)
         } }, icon('sidebar')),
         h('button', { class: 'drawer-close', type: 'button', title: 'Close the menu', 'aria-label': 'Close the menu', onclick: () => { navDrawer(false); document.querySelector('.tab-menu')?.focus() } }, icon('x')),
@@ -2713,6 +2758,9 @@ function updateNav() {
   document.querySelectorAll('.tabbar [data-nav]').forEach((a) => a.setAttribute('aria-current', a.dataset.nav === section ? 'page' : 'false'))
   // A parent whose sub-item is open is shown as the section you are in.
   document.querySelectorAll('.nav-parent').forEach((p) => p.classList.toggle('has-current', !!p.querySelector('.nav-subs [aria-current="page"]')))
+  // The section holding the page: highlighted when the menu is down to icons.
+  document.querySelectorAll('.nav-list > .nav-group').forEach((g) => g.classList.toggle('has-current', !!g.querySelector('[aria-current="page"]')))
+  navRail()
   const title = document.getElementById('title')
   if (title) title.textContent = (state.page === 'analytics' ? AN_TITLES[state.anTab] : state.page === 'activity' && state.actSecurity ? 'Security events' : PAGE_TITLES[state.page]) || (state.form ? (state.form === 'cv' ? 'CVs' : 'Contact form') : 'Inbox')
   document.title = `${title?.textContent || 'Portal'} · ${portalName()}`
