@@ -59,6 +59,47 @@ export function chooseSide(sides, who = '', { title = 'Continue as', sub = '' } 
 }
 
 /**
+ * The second step of a team sign-in: asks for the 6-digit code from the authenticator app (or a
+ * recovery code) and sends it with the ticket. Resolves true once signed in, false if closed.
+ */
+export function askCode(ticket) {
+  return new Promise((done) => {
+    const finish = (v) => { wrap.remove(); document.removeEventListener('keydown', onKey); prev?.focus?.(); done(v) }
+    const onKey = (e) => { if (e.key === 'Escape') finish(false) }
+    const prev = document.activeElement
+    const input = el('input', { class: 'side-pick-code', name: 'code', inputmode: 'numeric', autocomplete: 'one-time-code', maxlength: '12', 'aria-label': 'Code', placeholder: '123456' })
+    const err = el('p', { class: 'side-pick-err', role: 'alert' })
+    const go = el('button', { type: 'submit', class: 'side-pick-go' }, 'Sign in')
+    const cancel = el('button', { type: 'button', class: 'side-pick-cancel' }, 'Cancel')
+    cancel.addEventListener('click', () => finish(false))
+    const box = el('form', { class: 'side-pick', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'side-pick-h' },
+      el('h2', { id: 'side-pick-h' }, 'Enter your code'),
+      el('p', { class: 'side-pick-sub' }, 'Open your authenticator app and type the 6-digit code for Avenyra Portal. Lost your phone? Type one of your recovery codes instead.'),
+      input, err, go, cancel)
+    box.addEventListener('submit', async (e) => {
+      e.preventDefault()
+      const code = input.value.trim()
+      if (!code) { err.textContent = 'Type the code from your app.'; input.focus(); return }
+      go.disabled = true; err.textContent = ''
+      try {
+        const r = await post('/api/login/two-step', { ticket, code }, { 'x-crm': '1' })
+        if (r.recoveryLeft !== null && r.recoveryLeft !== undefined) { try { sessionStorage.setItem('avg-welcome-msg', `Signed in with a recovery code. ${r.recoveryLeft} left: make new ones in My account → Two-step sign-in.`) } catch { /* private mode */ } }
+        finish(true)
+      } catch (x) {
+        err.textContent = x.message
+        go.disabled = false; input.select()
+        // The ticket ran out (too slow, or too many wrong codes): back to the password.
+        if (/Sign in again/.test(x.message)) { go.remove(); input.disabled = true }
+      }
+    })
+    const wrap = el('div', { class: 'side-pick-wrap' }, box)
+    document.body.append(wrap)
+    document.addEventListener('keydown', onKey)
+    input.focus()
+  })
+}
+
+/**
  * Checks the sign-in on every side, asks which to open when there is more than one, and signs in
  * there. Returns the side signed in to, or null when the person closed the popup.
  */
@@ -69,7 +110,9 @@ export async function signInAnywhere(login, password) {
   if (!side) return null
   if (side === 'team') {
     if (!login.includes('@')) throw new Error('The team signs in with an email address.')
-    await post('/api/login', { email: login, password }, { 'x-crm': '1' })
+    const res = await post('/api/login', { email: login, password }, { 'x-crm': '1' })
+    // Two-step sign-in on: the password was right; now the code from their authenticator app.
+    if (res.twoStep && !(await askCode(res.ticket))) return null
   } else {
     await post('/api/p/password', { kind: side, login, password }, { 'x-portal': '1' })
   }

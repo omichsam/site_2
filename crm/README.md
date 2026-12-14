@@ -263,6 +263,16 @@ Under **Website → Content**, the team edits everything on the website. Nothing
 - **Extra sections:** add any of those sections to an existing page, at its top or bottom.
 - **Images:** upload photos (they are made smaller in the browser first), describe them for screen readers, and pick from the website's own photos. Images are stored in R2 when it is bound, otherwise in the database (up to 1.5 MB each).
 
+**Content view and developer view.** Only people with the **Website developer** permission (Users → Roles; admins have it) change links, web addresses, layout choices, the site settings and the list of sections and items, and bring back old versions. Everyone else who can edit the website works in **content view**:
+
+- they change the words and the photos, nothing else; links inside text keep their address (the words in the square brackets can change);
+- each text field has a word limit, set from its current wording with some room to spare, between a floor and a ceiling for its kind (a title 8 to 18 words, a button 4 to 8, a paragraph 40 to 220, an article 300 to 3,000). The box counts as they type, and saving is refused while a field is over;
+- photos come from the uploaded or the website's own photos, not from outside links.
+
+The server checks the same rules on every save (`src/content-rules.ts`), whatever the browser sends. Developers can switch to content view to see what editors see.
+
+**Upload rules** (Website → Images, set by website developers): photos must be JPEG, PNG or WebP (read from the file itself, not its name; GIF and AVIF are no longer accepted, those already uploaded still show). Who may upload (everyone with *Manage images*, or developers only), the largest file (default 1,500 KB), the narrowest photo (default 600 pixels) and whether every photo needs a description. Developers are held only to the file type and the storage limit. The photo's width and height are read from the file on the server.
+
 How a change goes live:
 
 1. **Save draft.** It is kept in the portal only. Every save is in **History**, and any version can be restored.
@@ -661,6 +671,9 @@ To turn on Cloudflare Turnstile, a spam check without puzzles:
   - Sessions last 12 hours. The cookie is a random token (HttpOnly, Secure, SameSite=Strict), and only its hash is stored.
   - Sign-in is limited to 10 attempts every 15 minutes per connection and per account. A wrong email and a wrong password get the same message.
   - Reset and invitation links are random, stored hashed, work once and expire. They sit after the `#` in the address, so they never reach server logs.
+  - New passwords that appear in known data breaches are refused (Have I Been Pwned, sending only the first 5 characters of the password's SHA-1).
+  - **Two-step sign-in** (src/twostep.ts): after the password, a 6-digit code from an authenticator app, or one of ten single-use recovery codes. Settings → Security chooses who must use it: each person's choice, admins (the default) or everyone. Someone who must use it and hasn't set it up can only set it up. Between the password and the code there is a 5-minute ticket with 5 tries, never a session. The app key is stored encrypted with `SETTINGS_KEY`, each code works once, and with two-step on an emailed reset link never signs in by itself.
+  - Lost phone: an admin resets it on the person's page (Users → the person → Reset two-step sign-in), which also signs them out everywhere. If the only admin loses both their phone and their recovery codes, turn it off for them from a terminal: `npx wrangler d1 execute avenyra-crm --remote --command "UPDATE users SET totp_secret = NULL, totp_at = NULL, recovery_codes = NULL WHERE email = 'their@email'"`.
   - The name on replies, notes and history comes from the signed-in account, not from the browser.
   - Every change must come from the dashboard's own scripts.
 - **Safe display:** anything a visitor types is shown as text, never run as code. The CSV export escapes cells that start with `=`, `+`, `-` or `@`, so spreadsheets don't run them as formulas.

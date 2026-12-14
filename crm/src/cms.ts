@@ -13,6 +13,7 @@ import { logActivity } from './activity'
 import type { User } from './auth'
 import { can, denied } from './permissions'
 import { decrypt, encrypt } from './mailconn'
+import { IMAGE_KEY, simpleEditProblem, wordLimits } from './content-rules'
 import { type Env, clean, fail, json, list, nowIso, randomHex } from './util'
 
 const DEFAULTS = siteDefaults.docs as Record<string, unknown>
@@ -22,7 +23,55 @@ const LIBRARY = siteDefaults.images as { path: string; thumb: string; size: [num
 const MAX_DOC = 900_000 // bytes of JSON per document (D1 rows are limited to 2 MB)
 const MAX_DB_IMAGE = 1_500_000 // images kept in D1 when R2 is not bound
 const MAX_R2_IMAGE = 8_000_000
-const IMAGE_TYPES: Record<string, string> = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif', 'image/avif': 'avif' }
+// Photos only: JPEG, PNG and WebP. GIF and AVIF already uploaded are still served.
+const IMAGE_TYPES: Record<string, string> = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' }
+const SERVE_TYPES: Record<string, string> = { ...IMAGE_TYPES, 'image/gif': 'gif', 'image/avif': 'avif' }
+
+/** Website → Images → Upload rules. Developers ("Website developer") are held only to the file type and storage limit. */
+export interface Uploads {
+  /** Who may upload: everyone with "Manage images", or only website developers. */
+  who: 'editors' | 'developers'
+  /** Largest file, in KB. */
+  maxKB: number
+  /** Narrowest photo, in pixels (smaller photos look blurred on wide screens). */
+  minWidth: number
+  /** A short description of the photo is required (read aloud by screen readers, shown when it cannot load). */
+  requireAlt: boolean
+}
+export const UPLOAD_DEFAULTS: Uploads = { who: 'editors', maxKB: 1500, minWidth: 600, requireAlt: true }
+const mayUpload = (s: WebsiteSettings, me: User) => s.uploads.who === 'editors' || can(me, 'website.developer')
+
+/** The real type and size of an image, read from its first bytes, or null when it is not a JPEG, PNG or WebP. */
+export function imageInfo(buf: ArrayBuffer): { type: string; width: number; height: number } | null {
+  const b = new Uint8Array(buf)
+  const v = new DataView(buf)
+  if (b.length > 24 && b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47) {
+    return { type: 'image/png', width: v.getUint32(16), height: v.getUint32(20) }
+  }
+  if (b.length > 4 && b[0] === 0xff && b[1] === 0xd8) {
+    let i = 2
+    while (i + 9 < b.length) {
+      if (b[i] !== 0xff) { i++; continue }
+      const marker = b[i + 1]
+      if (marker === 0xff) { i++; continue }
+      if (marker === 0xd8 || marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) { i += 2; continue }
+      // Start-of-frame markers carry the size (not DHT c4, JPG c8 or DAC cc).
+      if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) {
+        return { type: 'image/jpeg', height: v.getUint16(i + 5), width: v.getUint16(i + 7) }
+      }
+      i += 2 + v.getUint16(i + 2)
+    }
+    return null
+  }
+  const tag = (at: number) => String.fromCharCode(...b.slice(at, at + 4))
+  if (b.length > 30 && tag(0) === 'RIFF' && tag(8) === 'WEBP') {
+    const chunk = tag(12)
+    if (chunk === 'VP8 ') return { type: 'image/webp', width: v.getUint16(26, true) & 0x3fff, height: v.getUint16(28, true) & 0x3fff }
+    if (chunk === 'VP8L') { const n = v.getUint32(21, true); return { type: 'image/webp', width: (n & 0x3fff) + 1, height: ((n >> 14) & 0x3fff) + 1 } }
+    if (chunk === 'VP8X') return { type: 'image/webp', width: 1 + (b[24] | (b[25] << 8) | (b[26] << 16)), height: 1 + (b[27] | (b[28] << 8) | (b[29] << 16)) }
+  }
+  return null
+}
 
 interface DocRow {
   key: string; draft: string | null; draft_updated_at: string | null; draft_updated_by: string | null
@@ -44,6 +93,8 @@ export interface WebsiteSettings {
   siteUrl: string
   /** Rebuild the website straight after publishing. */
   autoDeploy: boolean
+  /** Website → Images → Upload rules: who may upload, the largest file and the narrowest photo. */
+  uploads: Uploads
   updatedAt?: string
   updatedBy?: string
 }
@@ -57,7 +108,7 @@ export async function websiteSettings(env: Env): Promise<WebsiteSettings> {
   const row = await env.DB.prepare(`SELECT value FROM settings WHERE key = 'website'`).first<{ value: string }>().catch(() => null)
   const saved = (row ? parse(row.value) : null) ?? {}
   const firstOrigin = list(env.SITE_ORIGIN)[0] ?? ''
-  return { repo: '', workflow: 'deploy.yml', ref: 'main', publishers: 'admins', siteUrl: firstOrigin, autoDeploy: true, ...saved }
+  return { repo: '', workflow: 'deploy.yml', ref: 'main', publishers: 'admins', siteUrl: firstOrigin, autoDeploy: true, ...saved, uploads: { ...UPLOAD_DEFAULTS, ...(saved.uploads ?? {}) } }
 }
 
 /** Publishing is a permission (Users → Roles: “Publish to the live website”). */
@@ -98,7 +149,7 @@ export async function serveMedia(env: Env, file: string) {
   if (!body) return new Response('Not found', { status: 404 })
   return new Response(body, {
     headers: {
-      'content-type': IMAGE_TYPES[row.type] ? row.type : 'application/octet-stream',
+      'content-type': SERVE_TYPES[row.type] ? row.type : 'application/octet-stream',
       'cache-control': 'public, max-age=31536000, immutable',
       'x-content-type-options': 'nosniff',
       'content-security-policy': "default-src 'none'",
@@ -135,7 +186,7 @@ export async function cmsRoute(req: Request, env: Env, path: string, url: URL, m
     const deploys = await env.DB.prepare('SELECT * FROM deploys ORDER BY id DESC LIMIT 5').all()
     return json({
       ok: true, keys: DOC_KEYS, docs: rows.results, deploys: deploys.results,
-      website: { ...publicWebsiteSettings(s), canPublish: canPublish(s, me), canEdit: can(me, 'website.edit'), canMedia: can(me, 'media.manage'), canConnect: can(me, 'website.connection') },
+      website: { ...publicWebsiteSettings(s), canPublish: canPublish(s, me), canEdit: can(me, 'website.edit'), canMedia: can(me, 'media.manage'), canUpload: can(me, 'media.manage') && mayUpload(s, me), canConnect: can(me, 'website.connection'), canDevelop: can(me, 'website.developer') },
     })
   }
 
@@ -153,6 +204,8 @@ export async function cmsRoute(req: Request, env: Env, path: string, url: URL, m
       return json({
         ok: true, key, default: DEFAULTS[key], draft, published,
         value: draft ?? published ?? DEFAULTS[key],
+        // The most words each text field may hold (content-rules.ts); enforced for content editors.
+        limits: wordLimits(draft ?? published ?? DEFAULTS[key]), developer: can(me, 'website.developer'),
         meta: row ? { draft_updated_at: row.draft_updated_at, draft_updated_by: row.draft_updated_by, published_at: row.published_at, published_by: row.published_by } : {},
       })
     }
@@ -160,6 +213,13 @@ export async function cmsRoute(req: Request, env: Env, path: string, url: URL, m
       const body = (await req.json().catch(() => ({}))) as { value?: unknown }
       const problem = checkDoc(key, body.value)
       if (problem) return fail(problem)
+      // Content editors change words and photos only, within the word limits (content-rules.ts).
+      if (!can(me, 'website.developer')) {
+        if (key === 'settings') return denied('the site settings (they need “Website developer”)')
+        const base = parse(row?.draft ?? null) ?? parse(row?.published ?? null) ?? DEFAULTS[key]
+        const why = simpleEditProblem(base, body.value)
+        if (why) return fail(why)
+      }
       const text = JSON.stringify(body.value)
       if (row?.draft && text === row.draft) return json({ ok: true, hasDraft: true, unchanged: true })
       // Saving exactly what is already live clears the draft instead.
@@ -204,6 +264,7 @@ export async function cmsRoute(req: Request, env: Env, path: string, url: URL, m
       return json({ ok: true, revisions: revs.results })
     }
     if (action === '/restore' && req.method === 'POST') {
+      if (!can(me, 'website.developer')) return denied('bring back older versions (it needs “Website developer”)')
       const id = Number(((await req.json().catch(() => ({}))) as { id?: number }).id)
       const rev = await env.DB.prepare('SELECT * FROM content_revisions WHERE id = ? AND key = ?').bind(id, key).first<{ data: string | null; created_at: string }>()
       if (!rev?.data) return fail('That version has nothing to restore.', 404)
@@ -287,25 +348,52 @@ export async function cmsRoute(req: Request, env: Env, path: string, url: URL, m
       library: LIBRARY.map((i) => ({ ...i, used: text.includes(i.path) })),
       storage: env.FILES ? 'r2' : 'db',
       maxBytes: env.FILES ? MAX_R2_IMAGE : MAX_DB_IMAGE,
+      uploads: (await websiteSettings(env)).uploads,
+      canUpload: can(me, 'media.manage') && mayUpload(await websiteSettings(env), me),
+      canDevelop: can(me, 'website.developer'),
     })
+  }
+  // Upload rules: website developers set them.
+  if (path === '/api/cms/uploads' && req.method === 'PUT') {
+    if (!can(me, 'website.developer')) return denied('change the upload rules (they need “Website developer”)')
+    const body = (await req.json().catch(() => ({}))) as Partial<Uploads>
+    const s = await websiteSettings(env)
+    const storageKB = Math.floor((env.FILES ? MAX_R2_IMAGE : MAX_DB_IMAGE) / 1000)
+    const maxKB = Math.round(Number(body.maxKB ?? s.uploads.maxKB))
+    const minWidth = Math.round(Number(body.minWidth ?? s.uploads.minWidth))
+    if (!(maxKB >= 100 && maxKB <= storageKB)) return fail(`The largest file must be between 100 and ${storageKB} KB.`)
+    if (!(minWidth >= 0 && minWidth <= 3000)) return fail('The narrowest photo must be between 0 and 3000 pixels.')
+    const uploads: Uploads = { who: body.who === 'developers' ? 'developers' : 'editors', maxKB, minWidth, requireAlt: body.requireAlt !== false }
+    const saved = parse((await env.DB.prepare(`SELECT value FROM settings WHERE key = 'website'`).first<{ value: string }>())?.value ?? null) ?? {}
+    await env.DB.prepare(`INSERT INTO settings (key, value) VALUES ('website', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`).bind(JSON.stringify({ ...saved, uploads })).run()
+    await logActivity(env, who, 'updated', 'settings', 'website', 'Changed the image upload rules')
+    return json({ ok: true, uploads })
   }
   if (path === '/api/cms/media' && req.method === 'POST') {
     const form = await req.formData().catch(() => null)
     const file = form?.get('file')
     if (!file || typeof file === 'string') return fail('Choose an image to upload.')
-    const ext = IMAGE_TYPES[file.type]
-    if (!ext) return fail('Upload a JPEG, PNG, WebP, GIF or AVIF image.')
-    const max = env.FILES ? MAX_R2_IMAGE : MAX_DB_IMAGE
-    if (file.size > max) return fail(`That image is too large (${Math.round(file.size / 1024)} KB). The limit is ${Math.round(max / 1_000_000 * 10) / 10} MB.`)
+    const rules = (await websiteSettings(env)).uploads
+    const developer = can(me, 'website.developer')
+    if (rules.who === 'developers' && !developer) return denied('upload images (only website developers may, under Website → Images → Upload rules)')
+    const bytes = await file.arrayBuffer()
+    // Trust the file's own bytes, not its name or the browser's label.
+    const info = imageInfo(bytes)
+    if (!info || !IMAGE_TYPES[info.type]) return fail('Upload a photo saved as JPEG, PNG or WebP.')
+    const ext = IMAGE_TYPES[info.type]
+    const kb = Math.round(file.size / 1000)
+    const max = developer ? (env.FILES ? MAX_R2_IMAGE : MAX_DB_IMAGE) : Math.min(rules.maxKB * 1000, env.FILES ? MAX_R2_IMAGE : MAX_DB_IMAGE)
+    if (file.size > max) return fail(`That photo is too large (${kb} KB). The limit is ${Math.round(max / 1000)} KB.`)
+    if (!developer && info.width < rules.minWidth) return fail(`That photo is too small (${info.width} pixels wide). Use one at least ${rules.minWidth} pixels wide so it stays sharp.`)
+    if (!info.width || !info.height || info.width > 12000 || info.height > 12000) return fail('That photo’s size could not be read. Save it again as JPEG, PNG or WebP.')
     const base = (file.name || 'image').toLowerCase().replace(/\.[a-z0-9]+$/, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'image'
     const name = `${base}-${randomHex(4)}.${ext}`
-    const bytes = await file.arrayBuffer()
-    const width = Math.round(Number(form?.get('width'))) || null
-    const height = Math.round(Number(form?.get('height'))) || null
+    const { width, height } = info
     const alt = clean(form?.get('alt'), 300)
-    if (env.FILES) await env.FILES.put(`media/${name}`, bytes, { httpMetadata: { contentType: file.type } })
+    if (rules.requireAlt && alt.trim().length < 3) return fail('Describe the photo in a few words (for example “Team meeting in the Nairobi office”).')
+    if (env.FILES) await env.FILES.put(`media/${name}`, bytes, { httpMetadata: { contentType: info.type } })
     const res = await env.DB.prepare('INSERT INTO media (file, name, alt, type, size, width, height, storage, data, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-      .bind(name, clean(file.name, 200) || name, alt, file.type, file.size, width, height, env.FILES ? 'r2' : 'db', env.FILES ? null : bytes, who).run()
+      .bind(name, clean(file.name, 200) || name, alt, info.type, file.size, width, height, env.FILES ? 'r2' : 'db', env.FILES ? null : bytes, who).run()
     await logActivity(env, who, 'uploaded', 'media', name, `Uploaded image ${clean(file.name, 120) || name}`)
     return json({ ok: true, id: res.meta.last_row_id, path: `/media/${name}` }, 201)
   }

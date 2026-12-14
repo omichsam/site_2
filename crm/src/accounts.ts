@@ -9,6 +9,7 @@ import { resolveMail } from './mailconn'
 import { logActivity } from './activity'
 import { ALL, can, denied, loadAccess, overrides, PERMISSIONS, roleOf, roles, within } from './permissions'
 import { settings } from './settings'
+import { startTicket, twoStepStatus } from './twostep'
 import { inviteEmail, passwordChangedEmail, passwordLink, resetEmail } from './templates'
 import { type Env, clean, clientIp, fail, isEmail, json, nowIso, overLimit } from './util'
 
@@ -75,6 +76,7 @@ export const publicUser = (u: User) => ({
   job_title: u.job_title ?? '', phone: u.phone ?? '', expires_on: u.expires_on ?? null,
   permissions: u.perms ? ALL.filter((p) => u.role === 'admin' || u.perms!.has(p)) : [],
   prefs: prefsOf(u),
+  two_step: !!u.totp_at,
 })
 
 const userByEmail = (env: Env, email: string) => env.DB.prepare('SELECT * FROM users WHERE email = ?').bind(email).first<User>()
@@ -104,7 +106,7 @@ export async function publicAccountRoute(req: Request, env: Env, path: string): 
     const user = await currentUser(env, req)
     const sec = await rules(env)
     return json({
-      ok: true, user: user ? publicUser(await loadAccess(env, user)) : null, setupNeeded: !user && (await userCount(env)) === 0,
+      ok: true, user: user ? publicUser(await loadAccess(env, user)) : null, twoStep: user ? twoStepStatus(user, sec) : null, setupNeeded: !user && (await userCount(env)) === 0,
       provider: (await resolveMail(env)).provider, passwordRules: { min: sec.passwordMin, mix: sec.passwordMix },
     })
   }
@@ -175,6 +177,8 @@ export async function publicAccountRoute(req: Request, env: Env, path: string): 
         return fail('This account was switched off because it had not been used for a while. Ask an admin to turn it back on.', 403)
       }
     }
+    // Two-step sign-in on: the password was right, now the code (POST /api/login/two-step, twostep.ts).
+    if (user.totp_at) return json({ ok: true, twoStep: true, ticket: await startTicket(env, user) })
     await env.DB.prepare('DELETE FROM rate_limits WHERE key = ?').bind(`login-account:${email}`).run()
     await logActivity(env, user.name, 'signed in', 'user', user.id, `${user.name} signed in`)
     return json({ ok: true, user: publicUser(await loadAccess(env, user)) }, 200, { 'set-cookie': await createSession(env, user, req) })
@@ -227,6 +231,8 @@ export async function publicAccountRoute(req: Request, env: Env, path: string): 
       await sendMail(env, { to: link.email, subject: mail.subject, text: mail.text })
     }
     const user = await loadAccess(env, (await userById(env, link.id))!)
+    // With two-step sign-in on, an emailed link alone never signs anyone in: they sign in with the new password and their code.
+    if (user.totp_at) return json({ ok: true, signIn: true })
     return json({ ok: true, user: publicUser(user) }, 200, { 'set-cookie': await createSession(env, user, req) })
   }
 

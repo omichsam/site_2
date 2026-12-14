@@ -392,6 +392,8 @@ const plan = (key: string, name: string, price: string, seats: number, on: PlanF
 
 /** Sign-in and account rules (Settings → Security). */
 export interface Security {
+  /** Two-step sign-in (a code from an authenticator app): up to each person, required for admins, or required for everyone. */
+  twoStep: 'optional' | 'admins' | 'everyone'
   /** How long a sign-in lasts, in hours. */
   sessionHours: number
   /** Sign out after this many minutes without using the portal. 0: never. */
@@ -417,7 +419,7 @@ export interface Security {
 }
 
 export const SECURITY_DEFAULTS: Security = {
-  sessionHours: 12, idleMinutes: 0, passwordMin: 10, passwordMix: false, lockoutAttempts: 10, lockoutMinutes: 15,
+  twoStep: 'admins', sessionHours: 12, idleMinutes: 0, passwordMin: 10, passwordMix: false, lockoutAttempts: 10, lockoutMinutes: 15,
   inviteDays: 7, resetMinutes: 30, allowedDomains: [], maxSessions: 0, inactiveDays: 0,
 }
 
@@ -675,7 +677,8 @@ export function validate(env: Env, input: Record<string, unknown>): { ok: true; 
       .map((v) => clean(v, 100).toLowerCase().replace(/^@/, '')).filter(Boolean)
     const badDomain = domains.find((v) => !/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(v))
     if (badDomain) return { ok: false, error: `“${badDomain}” is not a valid domain.` }
-    out.security = { ...(sec as unknown as Security), passwordMix: x.passwordMix === true, allowedDomains: [...new Set(domains)].slice(0, 20) }
+    const twoStep = (['optional', 'admins', 'everyone'] as const).find((v) => v === x.twoStep) ?? d.twoStep
+    out.security = { ...(sec as unknown as Security), twoStep, passwordMix: x.passwordMix === true, allowedDomains: [...new Set(domains)].slice(0, 20) }
   }
   if ('general' in input) {
     const x = (input.general ?? {}) as Record<string, unknown>
