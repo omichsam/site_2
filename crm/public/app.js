@@ -10607,37 +10607,50 @@ async function renderBilling() {
     const mp = d.methods.mpesa, cd = d.methods.card
     const mEnv = h('select', { disabled: ro }, h('option', { value: 'sandbox', text: 'Sandbox (testing)', selected: mp.env !== 'live' }), h('option', { value: 'live', text: 'Live', selected: mp.env === 'live' }))
     const mType = h('select', { disabled: ro }, h('option', { value: 'paybill', text: 'Paybill', selected: mp.type !== 'till' }), h('option', { value: 'till', text: 'Till (Buy Goods)', selected: mp.type === 'till' }))
-    const mShort = h('input', { value: mp.shortcode || '', placeholder: 'e.g. 174379', disabled: ro }), mTill = h('input', { value: mp.till || '', placeholder: 'Till number', disabled: ro })
-    const secret = (ph) => h('input', { type: 'password', autocomplete: 'off', placeholder: ph, disabled: ro })
+    // No autofill: browsers otherwise put the signed-in email and password into these key fields.
+    const plain = (value, ph) => h('input', { value, placeholder: ph, autocomplete: 'off', spellcheck: 'false', 'data-1p-ignore': '', 'data-lpignore': 'true', disabled: ro })
+    const mShort = plain(mp.shortcode || '', 'e.g. 174379'), mTill = plain(mp.till || '', 'e.g. 5123456')
+    const secret = (ph) => h('input', { type: 'password', autocomplete: 'new-password', 'data-1p-ignore': '', 'data-lpignore': 'true', placeholder: ph, disabled: ro })
     const mKey = secret(mp.ready ? 'Saved; type to replace' : 'Consumer key'), mSec = secret(mp.ready ? 'Saved; type to replace' : 'Consumer secret'), mPass = secret(mp.ready ? 'Saved; type to replace' : 'Passkey')
-    const cPub = h('input', { value: cd.publicKey || '', placeholder: 'pk_test_…', disabled: ro }), cSec = secret(cd.ready ? 'Saved; type to replace' : 'sk_test_…')
+    // Paybill: one number. Till (Buy Goods): the store number and the till number.
+    const tillRow = { short: h('label', { class: 'field' }, 'Paybill number', mShort), till: h('label', { class: 'field' }, 'Till number', mTill) }
+    const drawTill = () => {
+      const till = mType.value === 'till'
+      tillRow.short.firstChild.textContent = till ? 'Store number' : 'Paybill number'
+      tillRow.short.classList.toggle('span-2', !till)
+      tillRow.till.hidden = !till
+    }
+    mType.addEventListener('change', drawTill); drawTill()
+    const cPub = plain(cd.publicKey || '', 'pk_test_…'), cSec = secret(cd.ready ? 'Saved; type to replace' : 'sk_test_…')
     const conn = (what, body) => act(() => call(`/api/billing/${what}`, { method: 'PUT', body: JSON.stringify(body) }), what === 'mpesa' ? 'M-Pesa connected' : 'Card payments connected', again)
     const off = (what) => act(() => call(`/api/billing/${what}`, { method: 'DELETE' }), 'Disconnected', again)
     const status = (m, label) => h('span', { class: `bill-tag ${m.ready ? 'ok' : 'muted'}`, text: m.ready ? `${label}${m.env === 'sandbox' || m.test ? ' · test mode' : ''}` : 'Not connected' })
     return h('div', { class: 'stack' },
       ro ? h('div', { class: 'lock-note', text: 'Only an admin can change payment settings.' }) : null,
-      h('section', { class: 'card stack' }, h('div', { class: 'row-between' }, h('h3', { text: 'M-Pesa (Daraja)' }), status(mp, 'Connected')),
+      h('section', { class: 'card bill-set' }, h('div', { class: 'bill-set-h' }, h('h3', { text: 'M-Pesa (Daraja)' }), status(mp, 'Connected')),
         h('p', { class: 'fine', text: 'Employers get a prompt on their phone and enter their M-Pesa PIN. Create an app at developer.safaricom.co.ke (Lipa Na M-Pesa Online) and paste its keys here. Start in sandbox to test.' }),
-        h('div', { class: 'grid-2' }, h('label', { class: 'field' }, 'Mode', mEnv), h('label', { class: 'field' }, 'Account type', mType)),
-        h('div', { class: 'grid-2' }, h('label', { class: 'field' }, 'Paybill or store number', mShort), h('label', { class: 'field' }, 'Till number (Buy Goods only)', mTill)),
-        h('div', { class: 'grid-2' }, h('label', { class: 'field' }, 'Consumer key', mKey), h('label', { class: 'field' }, 'Consumer secret', mSec)),
-        h('label', { class: 'field' }, 'Passkey', mPass),
+        h('div', { class: 'grid-form two' },
+          h('label', { class: 'field' }, 'Mode', mEnv), h('label', { class: 'field' }, 'Account type', mType),
+          tillRow.short, tillRow.till,
+          h('label', { class: 'field' }, 'Consumer key', mKey), h('label', { class: 'field' }, 'Consumer secret', mSec),
+          h('label', { class: 'field span-2' }, 'Passkey', mPass, h('span', { class: 'fine', text: 'From the Lipa Na M-Pesa Online section of the app (sandbox has a test one).' }))),
         ro ? null : h('div', { class: 'btn-row' }, h('button', { class: 'btn btn-primary btn-small', type: 'button', text: mp.ready ? 'Save and test' : 'Connect and test', onclick: () => conn('mpesa', { env: mEnv.value, type: mType.value, shortcode: mShort.value, till: mTill.value, key: mKey.value, secret: mSec.value, passkey: mPass.value }) }),
           mp.ready ? h('button', { class: 'btn btn-quiet btn-small danger', type: 'button', text: 'Disconnect', onclick: () => off('mpesa') }) : null)),
-      h('section', { class: 'card stack' }, h('div', { class: 'row-between' }, h('h3', { text: 'Card (Paystack)' }), status(cd, 'Connected')),
+      h('section', { class: 'card bill-set' }, h('div', { class: 'bill-set-h' }, h('h3', { text: 'Card (Paystack)' }), status(cd, 'Connected')),
         h('p', { class: 'fine' }, 'Employers pay by card on Paystack’s secure page. Copy the keys from Paystack → Settings → API keys, and set the webhook URL there to ', h('code', { text: `${location.origin}/api/pay/card/webhook` }), '.'),
-        h('div', { class: 'grid-2' }, h('label', { class: 'field' }, 'Public key', cPub), h('label', { class: 'field' }, 'Secret key', cSec)),
+        h('div', { class: 'grid-form two' }, h('label', { class: 'field' }, 'Public key', cPub), h('label', { class: 'field' }, 'Secret key', cSec)),
         ro ? null : h('div', { class: 'btn-row' }, h('button', { class: 'btn btn-primary btn-small', type: 'button', text: cd.ready ? 'Save and test' : 'Connect and test', onclick: () => conn('card', { publicKey: cPub.value, secret: cSec.value }) }),
           cd.ready ? h('button', { class: 'btn btn-quiet btn-small danger', type: 'button', text: 'Disconnect', onclick: () => off('card') }) : null)),
-      h('section', { class: 'card stack' }, h('h3', { text: 'Prices and invoices' }),
+      h('section', { class: 'card bill-set' }, h('div', { class: 'bill-set-h' }, h('h3', { text: 'Prices and invoices' })),
         h('p', { class: 'fine', text: `Monthly price of each employer plan, in ${cur}. Plans with a price can be renewed or bought in the employer portal.` }),
-        planKeys.length ? h('div', { class: 'grid-2' }, ...planKeys.map((k) => h('label', { class: 'field' }, prices[k] || k, priceIn[k]))) : h('p', { class: 'fine', text: 'Add plans under Admin → Portals → Employer plans first.' }),
+        planKeys.length ? h('div', { class: 'grid-form two' }, ...planKeys.map((k) => h('label', { class: 'field' }, prices[k] || k, priceIn[k]))) : h('p', { class: 'fine', text: 'Add plans under Admin → Portals → Employer plans first.' }),
         h('div', { class: 'field' }, 'Months employers can pay for at once', h('div', { class: 'btn-row' }, ...terms.map(([m, c]) => h('label', { class: 'check' }, c, `${m}`)))),
-        h('div', { class: 'grid-2' }, h('label', { class: 'field' }, 'Placement fee', fee), h('label', { class: 'field' }, 'Fee is', feeKind)),
-        h('label', { class: 'field' }, `Minimum placement fee (${cur})`, feeMin, h('span', { class: 'hint', text: 'Used when the offer and the vacancy have no salary, or the percentage comes to less.' })),
-        h('div', { class: 'grid-2' }, h('label', { class: 'field' }, 'Days to pay', dueDays), h('label', { class: 'field' }, 'VAT included (%)', vat)),
+        h('div', { class: 'grid-form two' },
+          h('label', { class: 'field' }, 'Placement fee', fee), h('label', { class: 'field' }, 'Fee is', feeKind),
+          h('label', { class: 'field span-2' }, `Minimum placement fee (${cur})`, feeMin, h('span', { class: 'fine', text: 'Used when the offer and the vacancy have no salary, or the percentage comes to less.' })),
+          h('label', { class: 'field' }, 'Days to pay', dueDays), h('label', { class: 'field' }, 'VAT included (%)', vat),
+          h('label', { class: 'field' }, 'Invoice number prefix', prefix)),
         h('label', { class: 'check' }, remind, 'Email payment reminders: 3 days before the due date, on the day, then 7, 14 and 30 days after'),
-        h('label', { class: 'field' }, 'Invoice number prefix', prefix),
         h('label', { class: 'field' }, 'Note on every invoice', note),
         ro ? null : h('div', { class: 'btn-row' }, h('button', { class: 'btn btn-primary btn-small', type: 'button', text: 'Save', onclick: saveTerms }))))
   }

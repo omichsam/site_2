@@ -15,9 +15,39 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const dist = path.join(root, 'dist')
 const server = await import(pathToFileURL(path.join(root, 'dist-server', 'entry-server.js')).href)
-const { render, PRERENDER_ROUTES, SITEMAP_ROUTES, getPageMeta, structuredData, fullTitle, canonicalUrl, ogImageUrl, SITE_URL, lastModified, llmsTxt, settings } = server
+const { render, pageFile, preloadAllPages, PRERENDER_ROUTES, SITEMAP_ROUTES, getPageMeta, structuredData, fullTitle, canonicalUrl, ogImageUrl, SITE_URL, lastModified, llmsTxt, settings } = server
+
+// Each page is its own file (src/lib/lazyPage.ts); load them all, since renderToString can't wait.
+await preloadAllPages()
 
 let template = await fs.readFile(path.join(dist, 'index.html'), 'utf8')
+
+// Each page's own CSS and script (dist/.vite/manifest.json): the CSS is linked so the prerendered
+// page shows styled at once, and the script is preloaded so it hydrates without waiting. The files
+// the entry already loads are linked by index.html itself.
+const manifestFile = path.join(dist, '.vite', 'manifest.json')
+const manifest = JSON.parse(await fs.readFile(manifestFile, 'utf8'))
+const BASE = process.env.BASE_PATH || '/'
+const entryKey = Object.keys(manifest).find((k) => manifest[k].isEntry)
+function filesOf(key, out = { js: new Set(), css: new Set() }, seen = new Set()) {
+  if (!key || seen.has(key) || !manifest[key]) return out
+  seen.add(key)
+  const chunk = manifest[key]
+  out.js.add(chunk.file)
+  for (const c of chunk.css ?? []) out.css.add(c)
+  for (const i of chunk.imports ?? []) filesOf(i, out, seen)
+  return out
+}
+const entryFiles = filesOf(entryKey)
+function pageLinks(pathname) {
+  const key = pageFile(pathname)
+  if (key && !manifest[key]) throw new Error(`prerender: ${key} is not in the build manifest`)
+  const { js, css } = filesOf(key)
+  return [
+    ...[...css].filter((f) => !entryFiles.css.has(f)).map((f) => `<link rel="stylesheet" crossorigin href="${BASE}${f}">`),
+    ...[...js].filter((f) => !entryFiles.js.has(f)).map((f) => `<link rel="modulepreload" crossorigin href="${BASE}${f}">`),
+  ].map((tag) => `  ${tag}\n  `).join('')
+}
 const ROOT_DIV = '<div id="root"></div>'
 const SEO_BLOCK = /<!--seo:start-->[\s\S]*?<!--seo:end-->/
 if (!template.includes(ROOT_DIV)) throw new Error(`prerender: ${ROOT_DIV} not found in dist/index.html`)
@@ -78,6 +108,7 @@ async function writePage(pathname, file) {
   const meta = getPageMeta(pathname)
   const html = template
     .replace(SEO_BLOCK, headFor(pathname, meta))
+    .replace('</head>', `${pageLinks(pathname)}</head>`)
     .replace(ROOT_DIV, `<div id="root">${render(pathname)}</div>`)
   await fs.mkdir(path.dirname(file), { recursive: true })
   await fs.writeFile(file, html)
@@ -103,4 +134,6 @@ await fs.writeFile(
 )
 // A plain summary of the site for AI assistants (llmstxt.org).
 await fs.writeFile(path.join(dist, 'llms.txt'), llmsTxt())
+// The manifest was only for the links above; it is not part of the website.
+await fs.rm(path.join(dist, '.vite'), { recursive: true, force: true })
 console.log(`sitemap.xml: ${SITEMAP_ROUTES.length} URLs on ${SITE_URL}`)

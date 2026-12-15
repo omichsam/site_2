@@ -304,17 +304,17 @@ button.switch:disabled { opacity: .5; cursor: not-allowed; }
 body:has(> #app > .mt), body:has(.mt) { margin: 0; }
 
 /* Moving a candidate on a pipeline card (stage-move.js): "Next stage" and a short menu of stages. */
-.sm { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; }
-.sm button { font: inherit; cursor: pointer; }
+.sm-wrap { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; }
+.sm-wrap button { font: inherit; cursor: pointer; }
 .sm-next { display: inline-flex; align-items: center; gap: 5px; max-width: 150px; height: 28px; padding: 0 9px 0 10px; border: 1px solid #E4E0F0; border-radius: 8px; background: #fff; color: var(--indigo, #271E60); font-size: 12.5px !important; font-weight: 600; white-space: nowrap; transition: border-color .15s, background .15s, color .15s; }
 .sm-next span { overflow: hidden; text-overflow: ellipsis; }
 .sm-next svg { flex: none; color: var(--orange, #DF6E28); transition: transform .15s; }
 .sm-next:hover { border-color: #F3C9A8; background: #FFF7F1; color: var(--indigo, #271E60); }
 .sm-next:hover svg { transform: translateX(2px); }
 .sm-more { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--inkSoft, #5A5478); }
-.sm-more:hover, .sm.open .sm-more { border-color: #E4E0F0; background: #fff; color: var(--indigo, #271E60); }
-.sm button:focus-visible { outline: 2px solid var(--peri, #7149CC); outline-offset: 2px; }
-.sm button:disabled { opacity: .55; cursor: wait; }
+.sm-more:hover, .sm-wrap.open .sm-more { border-color: #E4E0F0; background: #fff; color: var(--indigo, #271E60); }
+.sm-wrap button:focus-visible { outline: 2px solid var(--peri, #7149CC); outline-offset: 2px; }
+.sm-wrap button:disabled { opacity: .55; cursor: wait; }
 .sm-menu { position: fixed; z-index: 1200; display: grid; min-width: 210px; max-height: min(380px, 70vh); overflow: auto; padding: 5px; border: 1px solid var(--line, #E7E3F0); border-radius: 12px; background: #fff; box-shadow: 0 18px 40px -16px rgba(29, 22, 80, .35), 0 2px 6px rgba(29, 22, 80, .06); animation: sm-in .12s ease; }
 @keyframes sm-in { from { opacity: 0; transform: translateY(-3px); } }
 .sm-h { margin: 0; padding: 7px 10px 5px; font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--inkSoft, #5A5478); }
