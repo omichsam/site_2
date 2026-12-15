@@ -1,4 +1,4 @@
-import { Link } from 'react-router-dom'
+import Link from '../components/SiteLink'
 import styles from '../styles/site.module.css'
 import Layout from '../components/Layout'
 import Archivable from '../components/Archivable'
@@ -65,7 +65,7 @@ export default function IndustriesPage() {
                 <h3 className={styles.miniHead}>{c.servicesTitle}</h3>
                 <div className={styles.industryChips}>
                   {industry.services.map((title) => (
-                    <Link key={title} to={`/services/${serviceSlug(title) ?? ''}`} className={styles.industryChip}>{title}</Link>
+                    <Link keep key={title} to={`/services/${serviceSlug(title) ?? ''}`} className={styles.industryChip}>{title}</Link>
                   ))}
                 </div>
                 <p className={styles.supportNote}>{industry.support}</p>

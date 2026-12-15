@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
-import { Link } from 'react-router-dom'
+import Link from './SiteLink'
 import styles from '../styles/site.module.css'
 import { ArrowRightIcon } from './icons'
 import type { ServiceIcon } from '../content/services'

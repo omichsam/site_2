@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
+import Link from './SiteLink'
 import b from '../styles/blocks.module.css'
 import { settings } from '../content/settings'
 

@@ -60,8 +60,8 @@ export async function archiveRoute(req: Request, env: Env, me: User, deps: Archi
     const pageIn = (list: Obj[] | undefined, path: string) => (list ?? []).find((p) => p.path === path)
     const secIn = (list: Obj[] | undefined, page: string, part: string) => (list ?? []).find((s) => s.page === page && s.part === part)
     // Parts of the content that link to a page (a button's link, or [text](/about) in wording), in a draft
-    // or on the live site, so whoever archives it knows what to change. Links built into the website's
-    // own pages aren't listed.
+    // or on the live site. The website hides those links while the page is archived (src/components/
+    // SiteLink.tsx), so whoever archives it can check the words still read well without them.
     const docs = await deps.all()
     const linkedFrom = (path: string) => {
       if (!path.startsWith('/') || path.includes('#')) return []

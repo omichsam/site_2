@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { Link } from 'react-router-dom'
+import Link from './SiteLink'
 import styles from '../styles/site.module.css'
 import { CONTACT, enquiryTypes, employmentTypes, experienceBands, jobCategories, qualifications } from '../content/company'
 import { settings } from '../content/settings'
@@ -318,7 +318,7 @@ export default function EnquiryForm({ kind = 'enquiry', defaultType, defaultSolu
           <input type="checkbox" required />
           <span>
             I agree to Avenyra Global using these details to respond, as described in the{' '}
-            <Link to="/privacy">Privacy Policy</Link>.
+            <Link keep to="/privacy">Privacy Policy</Link>.
           </span>
         </label>
       </div>

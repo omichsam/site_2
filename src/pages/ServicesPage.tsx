@@ -1,4 +1,4 @@
-import { Link } from 'react-router-dom'
+import Link from '../components/SiteLink'
 import styles from '../styles/site.module.css'
 import Layout from '../components/Layout'
 import Archivable from '../components/Archivable'
@@ -35,7 +35,7 @@ export default function ServicesPage() {
           <div className={styles.wrap}>
             <nav className={styles.entryLinks} aria-label="Where to start">
               {entryPoints.map((entry) => (
-                <Link key={entry.to} to={entry.to} className={styles.entryLink}>
+                <Link keep key={entry.to} to={entry.to} className={styles.entryLink}>
                   <span className={styles.entryLinkIcon}><ServiceGlyph name={entry.icon} /></span>
                   <span>
                     <b>{entry.title}</b>
@@ -91,7 +91,7 @@ export default function ServicesPage() {
                       <p className={styles.pillarServices}>
                         <span>{c.servicesLabel}</span>
                         {related.map((service) => (
-                          <Link key={service.slug} to={`/services/${service.slug}`}>{service.title}</Link>
+                          <Link keep key={service.slug} to={`/services/${service.slug}`}>{service.title}</Link>
                         ))}
                       </p>
                     )}

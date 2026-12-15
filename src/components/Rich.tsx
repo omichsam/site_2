@@ -1,5 +1,5 @@
 import { Fragment, type ReactNode } from 'react'
-import { Link } from 'react-router-dom'
+import Link from './SiteLink'
 
 // Text written in the portal, drawn safely. Supports a small set of marks:
 //   blank line        new paragraph
@@ -12,7 +12,7 @@ const SAFE_HREF = /^(\/|#|https?:\/\/|mailto:|tel:)/i
 
 function linkTo(href: string, children: ReactNode, key: string) {
   if (!SAFE_HREF.test(href)) return <Fragment key={key}>{children}</Fragment>
-  if (href.startsWith('/') && !href.startsWith('//')) return <Link key={key} to={href}>{children}</Link>
+  if (href.startsWith('/') && !href.startsWith('//')) return <Link keep key={key} to={href}>{children}</Link>
   const external = /^https?:/i.test(href)
   return <a key={key} href={href} {...(external ? { target: '_blank', rel: 'noopener noreferrer' } : {})}>{children}</a>
 }

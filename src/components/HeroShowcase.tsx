@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
-import { Link } from 'react-router-dom'
+import Link from './SiteLink'
 import styles from '../styles/site.module.css'
 import { ArrowRightIcon, PinIcon } from './icons'
 import ServiceGlyph from './ServiceGlyph'
@@ -54,7 +54,7 @@ export default function HeroShowcase() {
               onMouseEnter={() => setActive(i)}
             >
               <span className={styles.heroRowIcon}><ServiceGlyph name={item.icon} /></span>
-              <Link to={item.to} className={styles.heroRowText}>
+              <Link keep to={item.to} className={styles.heroRowText}>
                 <span className={styles.heroRowStep}>0{i + 1}</span>
                 <b>{item.title}</b>
                 <small>{item.detail}</small>

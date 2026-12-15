@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Link } from 'react-router-dom'
+import Link from '../components/SiteLink'
 import styles from '../styles/site.module.css'
 import Layout from '../components/Layout'
 import Reveal from '../components/Reveal'
@@ -70,7 +70,7 @@ export default function InsightsPage() {
           ) : (
             <>
               <Reveal key={featured.slug}>
-                <Link to={`/insights/${featured.slug}`} className={styles.featured}>
+                <Link keep to={`/insights/${featured.slug}`} className={styles.featured}>
                   <span className={styles.featuredMedia}>
                     <Photo src={featured.image} alt={featured.imageAlt} priority sizes="(max-width: 980px) 100vw, 600px" />
                   </span>
@@ -88,7 +88,7 @@ export default function InsightsPage() {
                 <div className={styles.articleList}>
                   {list.map((article, i) => (
                     <Reveal key={article.slug} delay={(i % 2) * 90} className={styles.articleItem}>
-                      <Link to={`/insights/${article.slug}`}>
+                      <Link keep to={`/insights/${article.slug}`}>
                         <span className={styles.articleThumb}>
                           <Photo src={article.image} alt={article.imageAlt} sizes="(max-width: 720px) 96px, 220px" />
                         </span>

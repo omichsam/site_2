@@ -4577,13 +4577,13 @@ async function renderArchive() {
   const pageName = (path) => a.pages.find((p) => p.path === path)?.label || (path === '/' ? 'Home page' : path)
   const rows = [
     ...a.pages.map((p) => ({ group: 'Pages', kind: 'Page', name: p.label, where: `${p.path}${p.note ? ` (${p.note})` : ''}`, path: p.path, ...p,
-      warn: `Archive the ${p.label} page? It leaves the website, its menus and the sitemap${p.note ? `, ${p.note}` : ''}.\n\n${(p.linkedFrom || []).length ? `Links to ${p.path} in ${p.linkedFrom.join(', ')} will lead to “Page not found”: change or remove them.` : `Nothing in the website’s content links to ${p.path}.`} Buttons built into other pages may still link to it.`,
+      warn: `Archive the ${p.label} page? It leaves the website, its menus and the sitemap${p.note ? `, ${p.note}` : ''}, and every link to it goes too: buttons disappear, and links in text become plain words.${(p.linkedFrom || []).length ? `\n\nThe content links to it in ${p.linkedFrom.join(', ')}: check those places still read well without the link.` : ''}`,
       body: { what: 'page', path: p.path } })),
     ...a.sections.map((s) => ({ group: `Sections of ${pageName(s.path)}`, kind: 'Section', name: s.label, where: `${pageName(s.path)} (${s.path})`, path: s.path, ...s,
       warn: `Archive the “${s.label}” section of ${pageName(s.path)}? Its words and photos are kept, and Restore brings it back.`,
       body: { what: 'section', page: s.page, part: s.part } })),
     ...a.items.map((i) => ({ group: `${i.kind === 'Industry' ? 'Industries' : `${i.kind}s`}`, kind: i.kind, name: i.title, where: i.path, ...i,
-      warn: `Archive the ${i.kind.toLowerCase()} “${i.title}”? It leaves the website. Restore brings it back.${(i.linkedFrom || []).length ? `\n\nLinks to ${i.path} in ${i.linkedFrom.join(', ')} will lead to “Page not found”: change or remove them.` : ''}`,
+      warn: `Archive the ${i.kind.toLowerCase()} “${i.title}”? It leaves the website, with the links to it. Restore brings it back.${(i.linkedFrom || []).length ? `\n\nThe content links to it in ${i.linkedFrom.join(', ')}: check those places still read well without the link.` : ''}`,
       body: { what: 'item', doc: i.doc, key: i.key } })),
   ]
   const pending = rows.filter((r) => r.archived !== r.live)
@@ -4602,7 +4602,7 @@ async function renderArchive() {
   const status = (r) => (r.archived === r.live ? null : h('span', { class: 'tag tag-due', text: r.archived ? 'Leaves the site when published' : 'Comes back when published' }))
   const row = (r) => h('li', { class: 'ar-row' },
     h('span', { class: 'ar-main' }, h('b', { text: r.name }), h('small', {}, h('span', { class: 'tag', text: r.kind }), ' ', r.where),
-      r.archived && (r.linkedFrom || []).length ? h('small', { class: 'ar-warn', text: `Still linked from ${r.linkedFrom.join(', ')}: those links lead to “Page not found”.` }) : null),
+      r.archived && (r.linkedFrom || []).length ? h('small', { class: 'ar-warn', text: `Linked from ${r.linkedFrom.join(', ')}: those links are hidden on the website while this is archived.` }) : null),
     h('span', { class: 'ar-meta' }, r.archived ? h('small', { class: 'fine', text: when(r) }) : r.hidden ? h('span', { class: 'tag', text: 'Hidden' }) : null, status(r)),
     may ? h('button', { type: 'button', class: `btn btn-small ${r.archived ? 'btn-primary' : 'btn-quiet'}`, onclick: () => act(r, !r.archived), text: r.archived ? 'Restore' : 'Archive' }) : null)
 
@@ -4630,7 +4630,7 @@ async function renderArchive() {
   const keys = keysOf(pending)
   fill(box, h('div', { class: 'page' },
     h('a', { class: 'back-link', href: '#/website' }, icon('back'), 'Website'),
-    pageHead('Archive', 'Take pages, sections and items off the website without deleting them, and bring them back later.'),
+    pageHead('Archive', 'Take pages, sections and items off the website without deleting them, and bring them back later. Links to them go too.'),
     may ? null : h('div', { class: 'mode-note' }, icon('lock'), h('span', { text: 'Only website developers can archive or restore. Ask one if something should come off the website, or back on.' })),
     pending.length ? h('section', { class: 'panel publish-panel has' },
       h('div', { class: 'panel-h' }, h('h3', {}, icon('rocket'), `${pending.length} change${pending.length === 1 ? '' : 's'} waiting to be published`)),

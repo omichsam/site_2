@@ -1,4 +1,4 @@
-import { Link } from 'react-router-dom'
+import Link from './SiteLink'
 import styles from '../styles/site.module.css'
 import b from '../styles/blocks.module.css'
 import Reveal from './Reveal'
@@ -87,7 +87,7 @@ function BlockView({ block }: { block: Block }) {
               )
               return (
                 <Reveal key={i} delay={(i % 3) * 90} className={styles.valueCard}>
-                  {item.link && item.link.startsWith('/') ? <Link to={item.link} className={b.cardLink}>{inner}</Link>
+                  {item.link && item.link.startsWith('/') ? <Link keep to={item.link} className={b.cardLink}>{inner}</Link>
                     : item.link && /^https?:/.test(item.link) ? <a href={item.link} className={b.cardLink} target="_blank" rel="noopener noreferrer">{inner}</a>
                     : inner}
                 </Reveal>
