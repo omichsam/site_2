@@ -28,6 +28,7 @@ export const PERMISSIONS = [
   ['jobs.publish', 'Recruitment', 'Approve vacancies and hiring decisions', 'Approve, publish, pause and close vacancies, and approve the selected candidate. Without it, these wait for approval.'],
   ['recruit.offers', 'Recruitment', 'Offers and salaries', 'Prepare and send job offers, see offered salaries and track onboarding.'],
   ['recruit.privacy', 'Recruitment', 'Candidate data requests', 'Export everything held about a candidate, and delete it when they ask or when it is no longer needed.'],
+  ['recruit.delete', 'Recruitment', 'Delete applications', 'Delete a finished application (not successful or withdrawn), giving a reason. Open and hired applications can’t be deleted.'],
   ['tasks.all', 'Recruitment', 'Everyone’s tasks', 'See and change tasks and interviews of the whole team, not only their own.'],
   ['analytics.view', 'Reports', 'Analytics', 'Charts of submissions, where they come from and how quickly the team replies.'],
   ['analytics.team', 'Reports', 'Team performance', 'Workload and service delivery per team member: assignments, replies, response times, tasks and interviews.'],

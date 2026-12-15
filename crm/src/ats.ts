@@ -443,11 +443,26 @@ export async function atsRoute(req: Request, env: Env, path: string, url: URL, m
       return json({ ok: true, ...n })
     }
   }
+  const delApp = path.match(/^\/api\/recruit\/applications\/(CV-[A-Z0-9]+)$/i)
+  if (delApp && method === 'DELETE') {
+    if (!can(me, 'recruit.delete')) return denied('deleting applications')
+    if (!s.recruitment.deleteRules.manual) return fail('Deleting applications by hand is switched off (Settings → Privacy & data).', 403)
+    const a = await env.DB.prepare(`${APP_FOR_DELETE} AND e.ref = ?`).bind(delApp[1].toUpperCase()).first<AppForDelete>()
+    if (!a) return fail('Application not found', 404)
+    const problem = deleteProblem(s, a)
+    if (problem) return fail(problem, 409)
+    const b = await body()
+    if (clean(b.confirm, 40).toUpperCase() !== a.ref) return fail(`Type the reference ${a.ref} to confirm.`)
+    const reason = clean(b.reason, 300)
+    if (!reason) return fail('Give a reason for deleting it.')
+    return json({ ok: true, ...(await deleteApplication(env, a, me.name, reason)) })
+  }
   if (path === '/api/recruit/privacy' && method === 'GET') {
     if (!can(me, 'recruit.privacy') && !recruiter(me)) return denied('candidate data')
     const requests = await env.DB.prepare(`SELECT c.id, c.name, cand.erase_requested_at FROM candidates cand JOIN contacts c ON c.id = cand.contact_id WHERE cand.erase_requested_at IS NOT NULL ORDER BY cand.erase_requested_at`).all()
     const due = await retentionDue(env, s, 30)
-    return json({ ok: true, requests: requests.results, due, candidateMonths: s.recruitment.candidateMonths, poolMonths: s.recruitment.poolMonths, canErase: can(me, 'recruit.privacy') })
+    const appsDue = (await applicationsDue(env, s, 30, 50)).map((a) => ({ ref: a.ref, name: a.name, job: a.job, status: a.status, due: a.due }))
+    return json({ ok: true, requests: requests.results, due, appsDue, deleteRules: s.recruitment.deleteRules, candidateMonths: s.recruitment.candidateMonths, poolMonths: s.recruitment.poolMonths, canErase: can(me, 'recruit.privacy') })
   }
   return null
 }
@@ -659,6 +674,9 @@ export async function eraseCandidate(env: Env, contactId: number, by: string, re
   const stmts = ids.length ? [
     env.DB.prepare(`DELETE FROM messages WHERE enquiry_id IN (${list})`).bind(...ids),
     env.DB.prepare(`DELETE FROM evaluations WHERE enquiry_id IN (${list})`).bind(...ids),
+    env.DB.prepare(`DELETE FROM offers WHERE enquiry_id IN (${list})`).bind(...ids),
+    env.DB.prepare(`DELETE FROM reference_checks WHERE enquiry_id IN (${list})`).bind(...ids),
+    env.DB.prepare(`UPDATE invoices SET enquiry_id = NULL WHERE enquiry_id IN (${list})`).bind(...ids),
     env.DB.prepare(`DELETE FROM tasks WHERE enquiry_id IN (${list}) AND kind IN ('interview','assessment')`).bind(...ids),
     env.DB.prepare(`UPDATE tasks SET enquiry_id = NULL WHERE enquiry_id IN (${list})`).bind(...ids),
     env.DB.prepare(`UPDATE interview_slots SET enquiry_id = NULL, task_id = NULL WHERE enquiry_id IN (${list})`).bind(...ids),
@@ -678,6 +696,95 @@ export async function eraseCandidate(env: Env, contactId: number, by: string, re
   await env.DB.batch(stmts)
   await logActivity(env, by, 'deleted', 'contact', contactId, `Deleted the data of candidate #${contactId}: ${apps.length} ${apps.length === 1 ? 'application' : 'applications'} (${apps.map((a) => a.ref).join(', ') || 'none'}) · ${reason}`, { category: 'security', source: by === 'System' ? 'system' : undefined })
   return { applications: apps.length, contactKept: !!others?.n }
+}
+
+// ---------- deleting job applications ----------
+
+type AppForDelete = { id: number; ref: string; contact_id: number; status: string; cv_key: string | null; attachments: string | null; job_id: number | null; job: string | null; job_status: string | null; invoiced: number }
+const APP_FOR_DELETE = `SELECT e.id, e.ref, e.contact_id, e.status, e.updated_at, e.cv_key, e.attachments, e.job_id, j.title AS job, j.status AS job_status,
+    (SELECT COUNT(*) FROM invoices i WHERE i.enquiry_id = e.id AND i.status <> 'void') AS invoiced
+  FROM enquiries e LEFT JOIN jobs j ON j.id = e.job_id WHERE e.form = 'cv'`
+const STILL_OPEN = ['draft', 'pending', 'approved', 'open', 'paused']
+
+/**
+ * Why this application may not be deleted, or null. The rules: only finished applications (not
+ * successful or withdrawn); never a hire, nor anything an invoice points at; and, when the rules say
+ * so, not while its vacancy is still open.
+ */
+export function deleteProblem(s: Settings, a: AppForDelete) {
+  if (a.status === 'won') return 'Hired applications are kept: they are the record of the placement.'
+  if (!['lost', 'closed'].includes(a.status)) return 'Only finished applications can be deleted. Move it to “Not successful” or “Withdrawn” first.'
+  if (a.invoiced) return 'An invoice points at this application, so it is kept.'
+  if (s.recruitment.deleteRules.waitForClose && a.job_status && STILL_OPEN.includes(a.job_status)) return `The vacancy “${a.job}” is still open. Applications are kept until it closes (Settings → Privacy & data).`
+  return null
+}
+
+/**
+ * Deletes one job application and everything attached to it: files, emails, scores, interviews,
+ * offers and reference checks. The person's profile goes too when nothing else of theirs is left.
+ * The activity log records the reference and the reason, not the person's name.
+ */
+export async function deleteApplication(env: Env, a: AppForDelete, by: string, reason: string) {
+  await deleteBlob(env, a.cv_key)
+  for (const f of parse<Attachment[]>(a.attachments, [])) await deleteBlob(env, f.key)
+  await deleteMailData(env, [a.id])
+  const stmts = [
+    env.DB.prepare('DELETE FROM messages WHERE enquiry_id = ?').bind(a.id),
+    env.DB.prepare('DELETE FROM evaluations WHERE enquiry_id = ?').bind(a.id),
+    env.DB.prepare('DELETE FROM offers WHERE enquiry_id = ?').bind(a.id),
+    env.DB.prepare('DELETE FROM reference_checks WHERE enquiry_id = ?').bind(a.id),
+    env.DB.prepare(`DELETE FROM tasks WHERE enquiry_id = ? AND kind IN ('interview','assessment')`).bind(a.id),
+    env.DB.prepare('UPDATE tasks SET enquiry_id = NULL WHERE enquiry_id = ?').bind(a.id),
+    env.DB.prepare('UPDATE interview_slots SET enquiry_id = NULL, task_id = NULL WHERE enquiry_id = ?').bind(a.id),
+    env.DB.prepare('DELETE FROM notifications WHERE link = ?').bind(`#/${a.ref}`),
+    env.DB.prepare(`DELETE FROM outbox WHERE (' ' || subject || ' ') GLOB ?`).bind(`*[^0-9A-Za-z-]${a.ref}[^0-9]*`),
+    env.DB.prepare('DELETE FROM enquiries WHERE id = ?').bind(a.id),
+  ]
+  await env.DB.batch(stmts)
+  // Nothing else of theirs left: the profile goes too.
+  const left = await env.DB.prepare('SELECT COUNT(*) AS n FROM enquiries WHERE contact_id = ?').bind(a.contact_id).first<{ n: number }>()
+  if (!left?.n) {
+    const email = (await env.DB.prepare('SELECT email FROM contacts WHERE id = ?').bind(a.contact_id).first<{ email: string }>())?.email
+    await env.DB.batch([
+      env.DB.prepare('DELETE FROM candidates WHERE contact_id = ?').bind(a.contact_id),
+      env.DB.prepare('UPDATE tasks SET contact_id = NULL WHERE contact_id = ?').bind(a.contact_id),
+      env.DB.prepare('DELETE FROM notifications WHERE link = ?').bind(`#/candidates/${a.contact_id}`),
+      ...(email ? [env.DB.prepare('DELETE FROM outbox WHERE to_addr = ?').bind(email)] : []),
+      env.DB.prepare('DELETE FROM contacts WHERE id = ?').bind(a.contact_id),
+    ])
+  }
+  await logActivity(env, by, 'deleted', 'submission', a.id, `Deleted application ${a.ref}${a.job ? ` (${a.job})` : ' (general CV)'}${left?.n ? '' : ' and the candidate’s profile'} · ${reason}`, { category: 'security', source: by === 'System' ? 'system' : undefined, ref: a.ref })
+  return { profileDeleted: !left?.n }
+}
+
+/**
+ * Applications the automatic rules delete within `withinDays` (0: due now): not successful or withdrawn
+ * for the set months, counted from the decision (or from when the vacancy closed, if that was later).
+ */
+export async function applicationsDue(env: Env, s: Settings, withinDays: number, limit = 200) {
+  const r = s.recruitment.deleteRules
+  if (!r.unsuccessfulMonths && !r.withdrawnMonths) return []
+  const rows = (await env.DB.prepare(`SELECT x.*, COALESCE((SELECT MAX(h.entered_at) FROM stage_history h WHERE h.enquiry_id = x.id), x.updated_at) AS decided,
+      (SELECT closed_at FROM jobs WHERE id = x.job_id) AS job_closed, (SELECT name FROM contacts WHERE id = x.contact_id) AS name
+    FROM (${APP_FOR_DELETE} AND e.status IN ('lost','closed')) x LIMIT 5000`).all<AppForDelete & { decided: string; job_closed: string | null; name: string }>()).results
+  const limitDay = addDays(today(), withinDays)
+  const out: (AppForDelete & { due: string; name: string })[] = []
+  for (const a of rows) {
+    const months = a.status === 'lost' ? r.unsuccessfulMonths : r.withdrawnMonths
+    if (!months || deleteProblem(s, a)) continue
+    const from = r.waitForClose && a.job_closed && a.job_closed > a.decided ? a.job_closed : a.decided
+    const due = addMonths(from.slice(0, 10), months)
+    if (due <= limitDay) out.push({ ...a, due })
+  }
+  return out.sort((a, b) => a.due.localeCompare(b.due)).slice(0, limit)
+}
+
+/** Every morning: deletes the applications whose period has ended (up to 50 a day). */
+export async function applicationRetention(env: Env) {
+  const s = await settings(env)
+  const due = await applicationsDue(env, s, 0, 50)
+  for (const a of due) await deleteApplication(env, a, 'System', `${a.status === 'lost' ? 'not successful' : 'withdrawn'} for ${a.status === 'lost' ? s.recruitment.deleteRules.unsuccessfulMonths : s.recruitment.deleteRules.withdrawnMonths} months (Settings → Privacy & data)`)
+  return { deleted: due.length }
 }
 
 const addMonths = (d: string, m: number) => { const x = new Date(`${d}T12:00:00Z`); x.setUTCMonth(x.getUTCMonth() + m); return x.toISOString().slice(0, 10) }

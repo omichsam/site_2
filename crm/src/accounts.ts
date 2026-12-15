@@ -36,10 +36,15 @@ export interface Prefs {
   savedViews: { name: string; link: string }[]
   /** Email signature added under emails written in the portal. Empty fields use the profile (name, job title, phone). */
   signature: Signature
+  /** The Overview: a ready-made version, or the person's own choice of sections and their order. */
+  dashboard: Dashboard
 }
+export interface Dashboard { view: string; order: string[]; hidden: string[] }
+const DASH_VIEWS = ['all', 'management', 'recruitment', 'money', 'myday', 'custom']
+const DASH_SECTIONS = ['pulse', 'insights', 'money', 'recruit', 'website', 'system', 'work', 'board']
 export interface Signature { on: boolean; name: string; position: string; phone: string; website: string; logo: boolean }
 export const SIGNATURE_DEFAULTS: Signature = { on: true, name: '', position: '', phone: '', website: '', logo: true }
-export const PREF_DEFAULTS: Prefs = { home: 'overview', inboxView: 'open', emailAssigned: true, emailDigest: true, density: 'auto', savedViews: [], signature: SIGNATURE_DEFAULTS }
+export const PREF_DEFAULTS: Prefs = { home: 'overview', inboxView: 'open', emailAssigned: true, emailDigest: true, density: 'auto', savedViews: [], signature: SIGNATURE_DEFAULTS, dashboard: { view: 'all', order: [], hidden: [] } }
 const sigText = (v: unknown, max: number) => String(v ?? '').replace(/[<>\r\n\t]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max)
 const HOMES = ['overview', 'inbox', 'contact', 'cvs', 'contacts', 'jobs', 'website'] as const
 const VIEWS = ['needs_reply', 'due', 'open', 'done', 'all'] as const
@@ -54,6 +59,11 @@ export function prefsOf(u: Pick<User, 'prefs'>): Prefs {
     density: p.density === 'compact' || p.density === 'comfortable' ? p.density : 'auto',
     savedViews: (Array.isArray(p.savedViews) ? p.savedViews : []).map((v) => ({ name: String(v?.name ?? '').replace(/\s+/g, ' ').trim().slice(0, 40), link: String(v?.link ?? '').trim().slice(0, 300) }))
       .filter((v) => v.name && /^#\/(inbox|contact|cvs)(\?[\w=&%.\-+]*)?$/.test(v.link)).slice(0, 12),
+    dashboard: (() => {
+      const d = (p.dashboard ?? {}) as Partial<Dashboard>
+      const ok = (l: unknown) => [...new Set((Array.isArray(l) ? l : []).map(String).filter((x) => DASH_SECTIONS.includes(x)))]
+      return { view: DASH_VIEWS.includes(String(d.view)) ? String(d.view) : 'all', order: ok(d.order), hidden: ok(d.hidden) }
+    })(),
     signature: (() => {
       const s = (p.signature ?? {}) as Partial<Signature>
       const site = sigText(s.website, 120)

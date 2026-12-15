@@ -897,6 +897,30 @@ export async function recruitReport(env: Env, url: URL) {
   })
   const months = new Map<string, number>()
   for (const a of apps) months.set(a.created_at.slice(0, 7), (months.get(a.created_at.slice(0, 7)) ?? 0) + 1)
+  // The trend: a week each for periods up to about four months, a month each beyond. Every bucket
+  // in the period is listed, empty ones too, so the line shows the quiet weeks.
+  const span = Math.round(days(`${from}T00:00:00Z`, `${to}T00:00:00Z`))
+  const unit: 'week' | 'month' = span <= 124 ? 'week' : 'month'
+  const keyOf = (dateStr: string) => {
+    if (unit === 'month') return dateStr.slice(0, 7)
+    const i = Math.floor(days(`${from}T00:00:00Z`, `${dateStr}T00:00:00Z`) / 7)
+    return addDays(from, i * 7)
+  }
+  const trendKeys: string[] = []
+  if (unit === 'week') for (let d = from; d <= to; d = addDays(d, 7)) trendKeys.push(d)
+  else for (let m = from.slice(0, 7); m <= to.slice(0, 7); m = new Date(Date.UTC(Number(m.slice(0, 4)), Number(m.slice(5, 7)), 15)).toISOString().slice(0, 7)) trendKeys.push(m)
+  const trendMap = new Map(trendKeys.map((k) => [k, { start: k, applications: 0, interviewed: 0 }]))
+  for (const a of apps) {
+    const t = trendMap.get(keyOf(new Date(Date.parse(a.created_at) + NAIROBI).toISOString().slice(0, 10)))
+    if (t) { t.applications++; if (a.interviewed) t.interviewed++ }
+  }
+  // One vacancy chosen: its own facts for the header.
+  const jobRow = jobId ? await env.DB.prepare(`SELECT j.id, j.ref, j.title, j.department, COALESCE(j.recruiter, j.created_by) AS officer, j.status, j.outcome, j.openings, j.location,
+      j.published_at, j.closing_date, j.closed_at, j.created_at,
+      (SELECT COUNT(*) FROM enquiries e WHERE e.job_id = j.id AND e.form = 'cv') AS allApplications,
+      (SELECT COUNT(*) FROM enquiries e WHERE e.job_id = j.id AND e.form = 'cv' AND e.status NOT IN ('won','lost','closed')) AS inProgress,
+      (SELECT MIN(created_at) FROM enquiries e WHERE e.job_id = j.id AND e.form = 'cv') AS firstApplication
+    FROM jobs j WHERE j.id = ?`).bind(jobId).first<Record<string, string | number | null>>() : null
   const total = sum(apps)
   const result = {
     ok: true, from, to,
@@ -912,6 +936,8 @@ export async function recruitReport(env: Env, url: URL) {
     byOfficer: group((a) => a.officer ?? (a.job_id ? '—' : 'General CVs')),
     byVacancy,
     byMonth: [...months.entries()].sort().map(([month, n]) => ({ month, n })),
+    trend: { unit, rows: [...trendMap.values()] },
+    job: jobRow ? { ...jobRow, outcome: jobRow.outcome ? OUTCOMES[String(jobRow.outcome)] ?? jobRow.outcome : null, daysOpen: jobRow.published_at ? Math.round(days(String(jobRow.published_at), String(jobRow.closed_at ?? new Date().toISOString()))) : null } : null,
     stages: await stageTimes(env, s0(), apps.map((a) => a.id)),
     filters: {
       departments: (await env.DB.prepare(`SELECT DISTINCT department FROM jobs WHERE department IS NOT NULL ORDER BY department`).all<{ department: string }>()).results.map((r) => r.department),

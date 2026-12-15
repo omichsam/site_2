@@ -162,6 +162,18 @@ export interface Recruitment {
   cvReading: 'auto' | 'manual'
   /** Screen without names, contact details or personal answers, to reduce bias. */
   blindScreening: boolean
+  /** When job applications are deleted: by hand, and automatically some months after the decision. */
+  deleteRules: DeleteRules
+}
+export interface DeleteRules {
+  /** People with “Delete applications” may delete a finished application by hand. */
+  manual: boolean
+  /** Months after an application was marked not successful before it is deleted. 0: never automatically. */
+  unsuccessfulMonths: number
+  /** The same for withdrawn applications. */
+  withdrawnMonths: number
+  /** Nothing is deleted while its vacancy is still open, so the whole process stays on record until the vacancy closes. */
+  waitForClose: boolean
 }
 export interface ScreenCriterion { label: string; kind: 'must' | 'rating' }
 export const FORM_FIELD_KEYS = ['phone', 'location', 'qualification', 'experience', 'linkedin', 'salary', 'notice', 'coverLetter'] as const
@@ -223,6 +235,7 @@ export const RECRUITMENT_DEFAULTS: Recruitment = {
   poolMonths: 24,
   cvReading: 'auto',
   blindScreening: false,
+  deleteRules: { manual: true, unsuccessfulMonths: 0, withdrawnMonths: 0, waitForClose: true },
   offerLetter: '{date}\n\nDear {name},\n\nOffer of employment: {position}\n\nFollowing your recent interviews, we are pleased to offer you the position of {position} in the {department} department at {company}.\n\nYour starting salary will be {salary}, and your expected start date is {start_date}. This offer is subject to satisfactory references and verification of your documents.\n\nPlease confirm your acceptance by {expiry_date}.\n\nWe look forward to welcoming you to the team.\n\nYours sincerely,\n\n{my_name}\n{company}',
 }
 /** Settings → the setup checklist: steps marked done by hand, and whether it was put away. */
@@ -504,7 +517,7 @@ export type AccessGroup = keyof typeof ACCESS_GROUPS
 const GROUP_OF: [string, AccessGroup][] = [
   ['inbox.quickReplies', 'emails'], ['recruitment.emails', 'emails'], ['recruitment.stageEmails', 'emails'], ['recruitment.slotEmail', 'emails'],
   ['recruitment.aiAssist', 'ai'],
-  ['recruitment.applicantLink', 'data'], ['recruitment.blindScreening', 'data'], ['recruitment.cvReading', 'data'], ['recruitment.candidateMonths', 'data'], ['recruitment.poolMonths', 'data'],
+  ['recruitment.applicantLink', 'data'], ['recruitment.blindScreening', 'data'], ['recruitment.cvReading', 'data'], ['recruitment.candidateMonths', 'data'], ['recruitment.poolMonths', 'data'], ['recruitment.deleteRules', 'data'],
   ['recruitment', 'hiring'], ['general', 'general'],
   ['intake', 'inbox'], ['assignment', 'inbox'], ['inbox', 'inbox'], ['replyTargetHours', 'inbox'], ['replyPromise', 'inbox'], ['teamEmails', 'inbox'], ['contactEmails', 'inbox'], ['cvEmails', 'inbox'], ['digest', 'inbox'],
   ['confirmContact', 'emails'], ['confirmCv', 'emails'], ['confirmApply', 'emails'], ['signature', 'emails'], ['templates', 'emails'],
@@ -919,7 +932,13 @@ function validRecruitment(v: unknown): Recruitment | string {
     poolMonths: monthsOr(x.poolMonths, RECRUITMENT_DEFAULTS.poolMonths),
     cvReading: x.cvReading === 'manual' ? 'manual' : 'auto',
     blindScreening: x.blindScreening === true,
+    deleteRules: validDeleteRules(x.deleteRules),
   }
+}
+function validDeleteRules(v: unknown): DeleteRules {
+  const x = (v && typeof v === 'object' ? v : {}) as Record<string, unknown>
+  const d = RECRUITMENT_DEFAULTS.deleteRules
+  return { manual: x.manual !== false, unsuccessfulMonths: monthsOr(x.unsuccessfulMonths, d.unsuccessfulMonths), withdrawnMonths: monthsOr(x.withdrawnMonths, d.withdrawnMonths), waitForClose: x.waitForClose !== false }
 }
 /** 0 (keep until deleted by hand) or 3 to 120 months. */
 const monthsOr = (v: unknown, d: number) => { const n = Math.round(Number(v)); return v === undefined || v === null || v === '' || !Number.isFinite(n) ? d : n <= 0 ? 0 : Math.min(120, Math.max(3, n)) }

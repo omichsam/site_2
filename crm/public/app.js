@@ -664,7 +664,8 @@ function parseHash() {
   if (offer) return { page: 'offers', id: offer[1] || '', status: params.get('status') || '' }
   const cand = path.match(/^candidates\/(\d+)$/)
   if (cand) return { page: 'candidate', id: cand[1] }
-  if (path === 'pool' || path === 'recruit-reports' || path === 'reports') return { page: path }
+  if (path === 'recruit-reports') return { page: path, job: params.get('job') || '' }
+  if (path === 'pool' || path === 'reports') return { page: path }
   const an = path.match(/^analytics(?:\/(website|enquiries|team))?$/)
   if (an) return { page: 'analytics', tab: an[1] || 'overview' }
   if (path === 'security') return { page: 'activity', security: true }
@@ -753,7 +754,7 @@ async function route() {
   if (r.page === 'interviews') { await renderInterviews({ id: r.id, when: r.when }); return }
   if (r.page === 'offers') { await renderOffers({ id: r.id, status: r.status }); return }
   if (r.page === 'candidate') { await renderCandidate(r.id); return }
-  if (r.page === 'recruit-reports') { await renderRecruitReports(); return }
+  if (r.page === 'recruit-reports') { if (r.job) { state.rr = { from: isoDate(-365), to: isoDate(0), department: '', job: r.job, recruiter: '' }; history.replaceState(null, '', '#/recruit-reports') } await renderRecruitReports(); return }
   if (r.page === 'setup') { await renderSetupGuide(); return }
   if (r.page === 'roadmap') { renderRoadmap(); return }
   if (r.page === 'system') { await renderSystem(); return }
@@ -6886,6 +6887,7 @@ async function renderJobEditor(id) {
       !isNew() && job.status === 'open' ? h('span', { class: 'st job-open', text: 'Live on the website' }) : null,
       !isNew() && job.status === 'open' ? h('button', { class: 'btn btn-quiet btn-small', type: 'button', onclick: () => shareVacancy(job) }, 'Share') : null,
       !isNew() && res.applications.length ? h('a', { class: 'btn btn-quiet btn-small', href: `#/screening?job=${currentId}` }, 'Screening') : null,
+      !isNew() && res.applications.length && (can('analytics.view') || can('jobs.manage') || can('jobs.publish')) ? h('a', { class: 'btn btn-quiet btn-small', href: `#/recruit-reports?job=${currentId}` }, icon('chart'), 'Analytics') : null,
       !isNew() && editable ? h('button', { class: 'btn btn-quiet btn-small', type: 'button', onclick: () => openApplicationModal({ job_id: currentId, onDone: (ref) => { location.hash = `#/${ref}` } }) }, '+ Application') : null,
       !isNew() && editable ? h('button', { class: 'btn btn-quiet btn-small', type: 'button', onclick: () => openTaskModal({ job_id: currentId, kind: 'task', onDone: () => renderJobEditor(String(currentId)) }) }, '+ Task') : null),
     tabs ? subTabs('job-one', tabs) : builder,
@@ -7027,6 +7029,9 @@ function recruitmentPanels(draft, touch, panel, note) {
       fieldBox('Candidates who didn’t join the talent pool', h('select', { onchange: (e) => { r.candidateMonths = Number(e.target.value); touch() } }, ...options([[0, 'Keep until deleted by hand'], [6, 'Delete 6 months after their last application ends'], [12, 'After 12 months'], [24, 'After 24 months'], [36, 'After 36 months']], r.candidateMonths ?? 12))),
       fieldBox('Candidates who agreed to stay in the talent pool', h('select', { onchange: (e) => { r.poolMonths = Number(e.target.value); touch() } }, ...options([[0, 'Keep until deleted by hand'], [12, '12 months, then ask them'], [24, '24 months, then ask them'], [36, '36 months, then ask them']], r.poolMonths ?? 24)),
         'A month before, they get an email with a “Keep my details” button. People with an open application, and people who were hired, are never deleted automatically.'),
+      h('h3', { class: 'sub-h', text: 'Deleting job applications' }),
+      h('p', { class: 'fine', text: 'Rules for one application at a time. Open applications and hires are never deleted, by hand or automatically, and nor is an application an invoice points at. Every deletion is recorded in the activity log with its reason.' }),
+      deleteRulesEditor(r, touch),
     )),
     appform: panel('Standard application form', note, h('div', { class: 'pad stack' },
       h('p', { class: 'fine', text: 'The company form. The core questions are asked on general CVs and every vacancy; the standard questions on vacancies only (vacancies with their own questions can keep them).' }),
@@ -7246,8 +7251,8 @@ function renderOverview() {
   const kpis = [
     k.pending ? kpi(k.pending.value ? 'hot' : '', 'Waiting for a reply', k.pending.value, k.pending.oldest ? `Longest: ${k.pending.oldest.name}, ${agoLong(k.pending.oldest.last_inbound_at)}` : 'Everyone has had a reply', '#/inbox?view=needs_reply') : null,
     k.followUps ? kpi(k.followUps.overdue ? 'warn' : '', 'Follow-ups due', k.followUps.value, k.followUps.overdue ? `${k.followUps.overdue} overdue` : 'None overdue', '#/inbox?view=due') : null,
-    k.enquiries ? kpi('', 'Enquiries', k.enquiries.value, `vs ${k.enquiries.previous} the ${d.days} days before`, '#/contact?view=all', delta(k.enquiries.value, k.enquiries.previous)) : null,
-    k.applicants ? kpi('', 'Applicants', k.applicants.value, `${k.applicants.active} in progress now`, '#/cvs?view=all', delta(k.applicants.value, k.applicants.previous)) : null,
+    k.enquiries && !o?.pulse ? kpi('', 'Enquiries', k.enquiries.value, `vs ${k.enquiries.previous} the ${d.days} days before`, '#/contact?view=all', delta(k.enquiries.value, k.enquiries.previous)) : null,
+    k.applicants && !o?.pulse ? kpi('', 'Applicants', k.applicants.value, `${k.applicants.active} in progress now`, '#/cvs?view=all', delta(k.applicants.value, k.applicants.previous)) : null,
     k.vacancies ? kpi('', 'Open vacancies', k.vacancies.value, [k.vacancies.pending ? `${k.vacancies.pending} to approve` : '', k.vacancies.closingSoon ? `${k.vacancies.closingSoon} closing this week` : '', k.vacancies.drafts ? `${k.vacancies.drafts} drafts` : ''].filter(Boolean).join(' · ') || 'None closing soon', '#/jobs') : null,
     kpi(k.tasks?.overdue ? 'warn' : '', 'Your tasks', k.tasks?.value ?? 0, [k.tasks?.overdue ? `${k.tasks.overdue} overdue` : '', k.interviews?.value ? `${k.interviews.value} interviews this week` : ''].filter(Boolean).join(' · ') || 'Nothing overdue', '#/tasks'),
   ].filter(Boolean)
@@ -7283,12 +7288,285 @@ function renderOverview() {
     h('div', { class: 'dash-head' },
       h('div', {}, h('h2', { class: 'dash-title', text: `${greeting()}, ${firstName(me())}` }),
         h('p', { class: 'muted', text: d.groups.length ? `${d.groups.reduce((a, g) => a + g.items.length, 0)} things need you today.` : 'Nothing needs you right now.' })),
-      h('div', { class: 'dash-tools' }, rangeCtl, can('inbox.export') ? h('a', { class: 'icon-btn', href: '/api/export.csv', title: 'Export CSV', 'aria-label': 'Export CSV' }, icon('download')) : null)),
+      h('div', { class: 'dash-tools' }, o?.pulse ? dashViewCtl() : null, rangeCtl, can('inbox.export') ? h('a', { class: 'icon-btn', href: '/api/export.csv', title: 'Export CSV', 'aria-label': 'Export CSV' }, icon('download')) : null)),
     setupCard,
-    h('div', { class: 'kpis' }, ...kpis),
-    h('div', { class: 'quick-actions', role: 'group', 'aria-label': 'Quick actions' }, ...quick),
-    dashBoard(d, o, action),
-  ))
+    ...dashSectionsFor(d, o, { kpis, quick, action })))
+}
+
+/** The sections of the Overview this person chose (or the version's), leaving out what they can't see. */
+function dashSectionsFor(d, o, parts) {
+  const p = o?.pulse
+  const work = () => [
+    p ? h('div', { class: 'sec-h' }, h('h3', { text: 'Your work' }), h('span', { class: 'fine', text: 'What is waiting for you and your team' })) : null,
+    h('div', { class: 'kpis' }, ...parts.kpis),
+    h('div', { class: 'quick-actions', role: 'group', 'aria-label': 'Quick actions' }, ...parts.quick)]
+  const make = {
+    pulse: () => (p ? pulseRow(p, o) : null),
+    insights: () => (p ? insightsCard(p, o) : null),
+    money: () => (p?.finance ? moneyCard(p) : null),
+    recruit: () => (o?.business && can('inbox.cv') ? recruitGlance(o) : null),
+    website: () => (p ? websiteGlance(p, o) : null),
+    system: () => (p ? systemCard(p) : null),
+    work,
+    board: () => dashBoard(d, o, parts.action),
+  }
+  // Without analytics only the person's own work shows.
+  const keys = p ? dashSections() : ['work', 'board']
+  const out = keys.flatMap((k) => { const x = make[k]?.(); return x == null ? [] : [x].flat().filter(Boolean) })
+  return out.length ? out : [h('div', { class: 'empty panel pad' }, h('b', { text: 'Nothing chosen to show.' }), h('button', { class: 'link-btn', type: 'button', onclick: customiseDash, text: 'Customise your Overview' }))]
+}
+
+// ---------- Overview: sections, versions and the person's own choice ----------
+
+/** The Overview's sections, in their usual order. `need` says when a section has something to show. */
+const DASH_SECTIONS = [
+  ['pulse', 'The company at a glance', 'Headline numbers with their trend'],
+  ['insights', 'Management summary', 'From visitor to hire, key rates and what changed'],
+  ['money', 'Money', 'Payments, invoices, what is owed and who pays'],
+  ['recruit', 'Recruitment', 'Funnel, busiest vacancies and where applicants come from'],
+  ['website', 'Website', 'Visitors and the pages that bring in work'],
+  ['system', 'How the portal is used', 'Team activity, sign-ins and emails'],
+  ['work', 'Your work', 'Your waiting replies, follow-ups and tasks, and quick actions'],
+  ['board', 'Details', 'Needs you now, pipeline, topics and team'],
+]
+/** Ready-made versions of the Overview. */
+const DASH_VIEWS = [
+  ['all', 'Everything', DASH_SECTIONS.map((s) => s[0])],
+  ['management', 'Management', ['pulse', 'insights', 'money', 'recruit', 'system']],
+  ['recruitment', 'Recruitment', ['recruit', 'pulse', 'work', 'board']],
+  ['money', 'Money', ['money', 'pulse']],
+  ['myday', 'My day', ['work', 'board']],
+]
+const dashPrefs = () => state.user?.prefs?.dashboard || { view: 'all', order: [], hidden: [] }
+/** The sections to show, in order, for the chosen version. */
+function dashSections() {
+  const p = dashPrefs()
+  if (p.view === 'custom') {
+    const order = [...p.order, ...DASH_SECTIONS.map((s) => s[0]).filter((k) => !p.order.includes(k))]
+    return order.filter((k) => !p.hidden.includes(k))
+  }
+  return (DASH_VIEWS.find((v) => v[0] === p.view) || DASH_VIEWS[0])[2]
+}
+async function saveDash(next, message) {
+  const before = state.user.prefs
+  state.user = { ...state.user, prefs: { ...state.user.prefs, dashboard: { ...dashPrefs(), ...next } } }
+  renderOverview()
+  try {
+    const r = await call('/api/me', { method: 'PATCH', body: JSON.stringify({ prefs: { dashboard: state.user.prefs.dashboard } }) })
+    state.user = { ...state.user, ...r.user }
+    if (message) toast(message)
+  } catch (x) { state.user = { ...state.user, prefs: before }; renderOverview(); toast(x.message, true) }
+}
+/** Choose which sections show and in what order. */
+function customiseDash() {
+  const p = dashPrefs()
+  const shown = dashSections()
+  let order = [...shown, ...DASH_SECTIONS.map((s) => s[0]).filter((k) => !shown.includes(k))]
+  let hidden = DASH_SECTIONS.map((s) => s[0]).filter((k) => !shown.includes(k))
+  const list = h('ul', { class: 'dash-pick' })
+  const draw = () => fill(list, ...order.map((k, i) => {
+    const s = DASH_SECTIONS.find((x) => x[0] === k)
+    return h('li', { class: hidden.includes(k) ? 'off' : '' },
+      h('label', { class: 'dp-main' }, h('input', { type: 'checkbox', checked: !hidden.includes(k), onchange: (e) => { hidden = e.target.checked ? hidden.filter((x) => x !== k) : [...hidden, k]; draw() } }),
+        h('span', {}, h('b', { text: s[1] }), h('span', { class: 'fine', text: s[2] }))),
+      h('span', { class: 'dp-move' },
+        h('button', { class: 'icon-btn sm', type: 'button', disabled: !i, 'aria-label': `Move ${s[1]} up`, onclick: () => { [order[i - 1], order[i]] = [order[i], order[i - 1]]; draw() } }, '↑'),
+        h('button', { class: 'icon-btn sm', type: 'button', disabled: i === order.length - 1, 'aria-label': `Move ${s[1]} down`, onclick: () => { [order[i + 1], order[i]] = [order[i], order[i + 1]]; draw() } }, '↓')))
+  }))
+  draw()
+  const close = openModal('Customise your Overview', h('div', { class: 'stack' },
+    h('p', { class: 'fine', text: 'Tick what you want to see and move it up or down. Only you see this choice; sections you have no access to stay hidden.' }),
+    list,
+    h('div', { class: 'btn-row' },
+      h('button', { class: 'btn btn-primary', type: 'button', onclick: () => { close(); saveDash({ view: 'custom', order, hidden }, 'Your Overview is saved') } }, 'Save my Overview'),
+      h('button', { class: 'btn btn-quiet', type: 'button', onclick: () => close() }, 'Cancel'),
+      p.view === 'custom' ? h('button', { class: 'link-btn', type: 'button', onclick: () => { close(); saveDash({ view: 'all', order: [], hidden: [] }, 'Back to the full Overview') } }, 'Reset') : null)))
+}
+function dashViewCtl() {
+  const p = dashPrefs()
+  return h('div', { class: 'dash-views' },
+    h('label', { class: 'sr-only', for: 'dash-view', text: 'Dashboard version' }),
+    h('select', { id: 'dash-view', class: 'dash-view-sel', onchange: (e) => saveDash({ view: e.target.value }) },
+      ...options([...DASH_VIEWS.map((v) => [v[0], `${v[1]} view`]), ...(p.view === 'custom' || p.order.length ? [['custom', 'My own view']] : [])], p.view)),
+    h('button', { class: 'btn btn-quiet btn-small', type: 'button', onclick: customiseDash }, icon('gear'), 'Customise'))
+}
+
+/** A ring showing a share (0 to 100), with its label under it. */
+const rateRing = (label, value, sub) => h('div', { class: 'rate' },
+  h('span', { class: 'ring big', style: `--p:${value == null ? 0 : Math.max(0, Math.min(100, value))}` }, value == null ? '–' : `${value}%`),
+  h('b', { text: label }), sub ? h('span', { class: 'fine', text: sub }) : null)
+const pctOf = (a, b) => (b ? Math.round((a / b) * 100) : null)
+
+/** Management summary: the path from visitor to hire, the key rates, and plain-language highlights. */
+function insightsCard(p, o) {
+  const m = p.metrics, u = p.usage || {}
+  const subs = m.enquiries.value + m.applications.value
+  const step = (label, n, href) => h('a', { class: 'flow-step', href }, h('b', { text: n.toLocaleString('en-US') }), h('span', { text: label }))
+  const arrow = (rate, what) => h('span', { class: 'flow-arrow', title: what }, h('span', { text: rate == null ? '–' : `${rate}%` }), h('i', { 'aria-hidden': 'true' }))
+  const r = o.response || {}
+  // Highlights: the biggest movements against the period before, only on numbers big enough to mean something.
+  const names = { visitors: 'Website visitors', enquiries: 'Enquiries', applications: 'Job applications', interviews: 'Interviews', hires: 'People placed', clients: 'Clients won', vacancies: 'Vacancies published' }
+  const moves = Object.entries(names).map(([k, n]) => ({ n, x: m[k] })).filter(({ x }) => x && x.previous >= 5).map(({ n, x }) => ({ n, ch: Math.round(((x.value - x.previous) / x.previous) * 100), x }))
+    .filter((v) => Math.abs(v.ch) >= 10).sort((a, b) => Math.abs(b.ch) - Math.abs(a.ch)).slice(0, 3)
+  const notes = [
+    ...moves.map((v) => `${v.n} ${v.ch > 0 ? 'rose' : 'fell'} ${Math.abs(v.ch)}% (${v.x.value} against ${v.x.previous}).`),
+    r.waiting ? `${r.waiting} ${r.waiting === 1 ? 'submission is' : 'submissions are'} still waiting for a first reply.` : null,
+    p.unpaid?.overdue ? `${p.unpaid.overdue} ${p.unpaid.overdue === 1 ? 'invoice is' : 'invoices are'} overdue.` : null,
+    u.emailsFailed ? `${u.emailsFailed} ${u.emailsFailed === 1 ? 'email' : 'emails'} could not be sent: see Settings → Email.` : null,
+    u.activeApplications ? `${u.activeApplications} applications are in progress across ${u.openJobs} open ${u.openJobs === 1 ? 'vacancy' : 'vacancies'}.` : null,
+  ].filter(Boolean)
+  return h('section', { class: 'panel' },
+    h('div', { class: 'panel-h' }, h('h3', { text: 'Management summary' }), h('span', { class: 'fine', text: `Last ${p.days} days` })),
+    h('div', { class: 'pad stack' },
+      h('div', { class: 'flow', role: 'group', 'aria-label': 'From website visitor to hire' },
+        step('Website visitors', m.visitors.value, '#/analytics/website'), arrow(pctOf(subs, m.visitors.value), 'Visitors who sent an enquiry or application'),
+        step('Enquiries and applications', subs, '#/analytics/enquiries'), arrow(pctOf(m.interviews.value, m.applications.value), 'Interviews per application'),
+        step('Interviews', m.interviews.value, '#/interviews'), arrow(pctOf(m.hires.value, m.interviews.value), 'People placed per interview'),
+        step('People placed', m.hires.value, '#/recruit-reports')),
+      h('div', { class: 'rates' },
+        rateRing('Replied within target', pctOf(r.withinTarget || 0, r.answered || 0), r.targetHours ? `First reply within ${r.targetHours} h` : null),
+        rateRing('Interview conversion', pctOf(m.interviews.value, m.applications.value), 'Interviews per application'),
+        rateRing('Offers accepted', pctOf(u.offersAccepted || 0, u.offersDecided || 0), u.offersDecided ? `${u.offersAccepted} of ${u.offersDecided} answered` : 'No offers answered'),
+        rateRing('Enquiry win rate', o.winRate, 'Won of decided enquiries')),
+      notes.length ? h('div', {}, h('h4', { class: 'sub-h', text: 'Worth knowing' }), h('ul', { class: 'biz-notes' }, ...notes.map((n) => h('li', { text: n })))) : null))
+}
+
+/** Money: what came in, what is owed and how old it is, how people pay and who pays most. */
+function moneyCard(p) {
+  const f = p.finance, cur = p.currency
+  const kes = (n) => `${cur} ${Math.round(n || 0).toLocaleString('en-US')}`
+  const m = p.metrics.revenue
+  const ag = f.aging || {}
+  const owed = ['current', 'late30', 'late60', 'late90'].reduce((a, k) => a + (ag[k]?.amount || 0), 0)
+  const late = ['late30', 'late60', 'late90'].reduce((a, k) => a + (ag[k]?.amount || 0), 0)
+  const tile = (label, v, sub, tone) => h('div', { class: `biz-tile${tone ? ` ${tone}` : ''}` }, h('span', { class: 'k', text: label }), h('b', { text: v }), sub ? h('span', { class: 'fine', text: sub }) : null)
+  const AG = [['current', 'Not yet due', 'ag-ok'], ['late30', '1–30 days late', 'ag-1'], ['late60', '31–60 days late', 'ag-2'], ['late90', 'Over 60 days late', 'ag-3']]
+  const METHOD = { mpesa: 'M-Pesa', card: 'Card', manual: 'Bank or by hand' }
+  const series = [{ key: 'paid', label: 'Received', cls: 'cv' }, { key: 'invoiced', label: 'Invoiced', cls: 'enquiry' }]
+  return h('section', { class: 'panel biz' },
+    h('div', { class: 'panel-h' }, h('h3', { text: 'Money' }), h('a', { class: 'fine', href: '#/billing', text: 'Billing' })),
+    h('div', { class: 'pad stack' },
+      h('div', { class: 'biz-tiles five' },
+        tile(`Received, last ${p.days} days`, kes(m?.value), m ? `${kes(m.previous)} the ${p.days} days before` : null),
+        tile(`Invoiced, last ${p.days} days`, kes(f.issued?.n), `${f.issued?.c || 0} invoices · ${f.issued?.placements || 0} placements · ${f.issued?.plans || 0} plans`),
+        tile('Owed to us now', kes(owed), `${p.unpaid?.n || 0} unpaid invoices`),
+        tile('Overdue', kes(late), p.unpaid?.overdue ? `${p.unpaid.overdue} invoices past their due date` : 'Nothing overdue', late ? 'warn' : ''),
+        tile('Typical time to pay', f.daysToPay == null ? '–' : `${f.daysToPay} days`, 'From invoice to payment, last 12 months')),
+      owed ? h('div', {}, h('h4', { class: 'sub-h', text: 'What is owed, by age' }),
+        h('div', { class: 'aging', role: 'img', 'aria-label': AG.map(([k, l]) => `${l}: ${kes(ag[k]?.amount)}`).join(', ') },
+          ...AG.filter(([k]) => ag[k]?.amount).map(([k, , c]) => h('span', { class: `ag ${c}`, style: `flex:${ag[k].amount}`, title: kes(ag[k].amount) }))),
+        h('div', { class: 'legend ag-legend' }, ...AG.map(([k, l, c]) => h('span', {}, h('i', { class: `ag ${c}` }), `${l}: ${kes(ag[k]?.amount)}`)))) : null,
+      h('div', { class: 'biz-grid' },
+        h('div', { class: 'biz-chart' },
+          h('div', { class: 'biz-h' }, h('div', {}, h('h4', { text: 'Received and invoiced' }), h('span', { class: 'fine', text: 'Each month, last 12 months' })),
+            h('div', { class: 'legend' }, ...series.map((s) => h('span', {}, h('i', { class: `sw-${s.cls}` }), s.label)))),
+          f.months.some((x) => x.paid || x.invoiced) ? monthChart(f.months, series, 'bar') : h('div', { class: 'biz-empty' }, h('b', { text: 'No invoices yet' }), h('span', { class: 'fine', text: 'Payments and invoices will show here month by month.' }))),
+        h('div', { class: 'stack' },
+          h('div', { class: 'biz-chart' }, h('div', { class: 'biz-h' }, h('div', {}, h('h4', { text: 'How employers pay' }), h('span', { class: 'fine', text: `Last ${p.days} days` }))),
+            f.methods.length ? bizBars(f.methods.map((x) => ({ label: METHOD[x.label] || x.label, n: x.n, note: `${x.c} payments` }))) : h('p', { class: 'fine', text: 'No payments in this period.' })),
+          h('div', { class: 'biz-chart' }, h('div', { class: 'biz-h' }, h('div', {}, h('h4', { text: 'Who pays most' }), h('span', { class: 'fine', text: 'Last 12 months' }))),
+            f.top.length ? bizBars(f.top.map((x) => ({ label: x.label, n: x.n }))) : h('p', { class: 'fine', text: 'No payments yet.' }))))))
+}
+
+/** Recruitment at a glance: funnel, the busiest vacancies (each opens its own analytics) and sources. */
+function recruitGlance(o) {
+  const b = o.business, f = b.funnel, applied = f[0]?.n || 0
+  return h('section', { class: 'panel' },
+    h('div', { class: 'panel-h' }, h('h3', { text: 'Recruitment' }), h('a', { class: 'fine', href: '#/recruit-reports', text: 'Recruitment analytics' })),
+    h('div', { class: 'pad biz-grid three' },
+      h('div', { class: 'biz-chart' }, h('div', { class: 'biz-h' }, h('div', {}, h('h4', { text: 'Hiring funnel' }), h('span', { class: 'fine', text: 'Last 12 months' }))),
+        bizBars(f.map((x, i) => ({ label: x.label, n: x.n, note: i && applied ? `${Math.round((x.n / applied) * 100)}%` : null })))),
+      h('div', { class: 'biz-chart' }, h('div', { class: 'biz-h' }, h('div', {}, h('h4', { text: 'Busiest vacancies' }), h('span', { class: 'fine', text: 'Choose one for its analytics' }))),
+        b.topJobs.length ? h('ul', { class: 'job-links' }, ...b.topJobs.map((j) => h('li', {}, h('a', { href: `#/recruit-reports?job=${j.id}` }, h('span', { text: j.title }), h('b', { text: j.n }), h('span', { class: 'fine', text: j.hired ? `${j.hired} hired` : 'applications' })))))
+          : h('p', { class: 'fine', text: 'No applications to vacancies yet.' })),
+      h('div', { class: 'biz-chart' }, h('div', { class: 'biz-h' }, h('div', {}, h('h4', { text: 'Where applicants come from' }), h('span', { class: 'fine', text: 'Last 12 months' }))),
+        b.sources.length ? bizBars(b.sources.map((x) => ({ label: x.label, n: x.n }))) : h('p', { class: 'fine', text: 'No applications yet.' }))))
+}
+
+function websiteGlance(p, o) {
+  const v = p.metrics.visitors
+  const subs = p.metrics.enquiries.value + p.metrics.applications.value
+  return h('section', { class: 'panel' },
+    h('div', { class: 'panel-h' }, h('h3', { text: 'Website' }), h('a', { class: 'fine', href: '#/analytics/website', text: 'Website analytics' })),
+    h('div', { class: 'pad biz-grid' },
+      h('div', { class: 'mini-stats three' },
+        h('div', {}, h('span', { text: 'Visitors' }), h('b', { text: v.value.toLocaleString('en-US') })),
+        h('div', {}, h('span', { text: 'Sent a form' }), h('b', { text: subs })),
+        h('div', {}, h('span', { text: 'Visitors who sent one' }), h('b', { text: v.value ? `${Math.round((subs / v.value) * 1000) / 10}%` : '–' }))),
+      h('div', { class: 'biz-chart' }, h('div', { class: 'biz-h' }, h('div', {}, h('h4', { text: 'Pages that bring in work' }), h('span', { class: 'fine', text: `Submissions by page, last ${p.days} days` }))),
+        o.pages?.length ? bizBars(o.pages.map((x) => ({ label: x.page, n: x.n })), 'enquiry') : h('p', { class: 'fine', text: 'No submissions in this period.' }))))
+}
+
+function systemCard(p) {
+  const u = p.usage || {}
+  const item = (label, v, sub, tone) => h('div', { class: `sys-item${tone ? ` ${tone}` : ''}` }, h('b', { text: v }), h('span', { text: label }), sub ? h('span', { class: 'fine', text: sub }) : null)
+  return h('section', { class: 'panel' },
+    h('div', { class: 'panel-h' }, h('h3', { text: 'How the portal is used' }), can('activity.view') ? h('a', { class: 'fine', href: '#/activity', text: 'Activity log' }) : null),
+    h('div', { class: 'pad sys-grid' },
+      item('People active', `${u.activeUsers ?? 0} of ${u.users ?? 0}`, 'Did something in the portal'),
+      item('Actions recorded', (u.actions ?? 0).toLocaleString('en-US'), 'Replies, moves, edits and more'),
+      item('Sign-ins', u.signIns ?? 0, u.failedSignIns ? `${u.failedSignIns} failed attempts` : 'No failed attempts', u.failedSignIns > 5 ? 'warn' : ''),
+      item('Emails sent', (u.emailsSent ?? 0).toLocaleString('en-US'), u.emailsFailed ? `${u.emailsFailed} could not be sent` : 'All delivered to the mail service', u.emailsFailed ? 'warn' : '')))
+}
+
+// ---------- Overview → the company's pulse: headline numbers with their trend ----------
+
+/** A small trend line with a soft area under it; hover or focus a point to read it. */
+function sparkline(values, labels, unitLabel, fmt = (n) => n.toLocaleString('en-US')) {
+  const W = 132, H = 40, P = 3
+  const max = Math.max(1, ...values)
+  const step = values.length > 1 ? (W - P * 2) / (values.length - 1) : 0
+  const pt = (v, i) => [P + i * step, H - P - (v / max) * (H - P * 2)]
+  const pts = values.map(pt)
+  const line = pts.map(([x, y], i) => `${i ? 'L' : 'M'}${x.toFixed(1)},${y.toFixed(1)}`).join('')
+  const area = `${line}L${pts[pts.length - 1][0].toFixed(1)},${H - P}L${P},${H - P}Z`
+  const dot = svgEl('circle', { class: 'sp-dot', r: 3, cx: pts[pts.length - 1][0], cy: pts[pts.length - 1][1] })
+  const tip = h('div', { class: 'tip sp-tip', hidden: true })
+  const hits = values.map((v, i) => svgEl('rect', { class: 'ch-hit', x: P + i * step - step / 2, y: 0, width: Math.max(step, 6), height: H }))
+  const root = svgEl('svg', { class: 'sp-svg', viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: 'none', 'aria-hidden': 'true' },
+    svgEl('path', { class: 'sp-area', d: area }), svgEl('path', { class: 'sp-line', d: line }), dot, hits)
+  const wrap = h('div', { class: 'sp-wrap' }, root, tip)
+  hits.forEach((r, i) => {
+    r.addEventListener('mouseenter', () => {
+      dot.setAttribute('cx', pts[i][0]); dot.setAttribute('cy', pts[i][1])
+      fill(tip, h('b', { text: fmt(values[i]) }), ` ${unitLabel(labels[i])}`)
+      tip.hidden = false
+      tip.style.left = `${(pts[i][0] / W) * 100}%`
+    })
+    r.addEventListener('mouseleave', () => { tip.hidden = true; const l = pts[pts.length - 1]; dot.setAttribute('cx', l[0]); dot.setAttribute('cy', l[1]) })
+  })
+  return wrap
+}
+
+function pulseRow(p, o) {
+  const m = p.metrics
+  const week = p.unit === 'week'
+  const when = (d) => (week ? `in the week of ${shortDate(d)}` : `on ${shortDate(d)}`)
+  const kes = (n) => `${p.currency} ${Math.round(n).toLocaleString('en-US')}`
+  const hrs = o.response?.medianHours
+  const tile = (key, label, href, sub, fmt) => {
+    const x = m[key]
+    if (!x) return null
+    const dl = delta(x.value, x.previous)
+    return h('a', { class: 'pulse', href, 'aria-label': `${label}: ${fmt ? fmt(x.value) : x.value}, ${x.previous} the period before` },
+      h('span', { class: 'k', text: label }),
+      h('span', { class: 'v' }, fmt ? fmt(x.value) : x.value.toLocaleString('en-US'), dl ? h('span', { class: `chg ${dl.cls}`, text: dl.text }) : null),
+      sparkline(x.series, p.start, when, fmt),
+      h('span', { class: 's', text: sub || `${fmt ? fmt(x.previous) : x.previous} the ${p.days} days before` }))
+  }
+  const tiles = [
+    tile('visitors', 'Website visitors', '#/analytics/website'),
+    tile('enquiries', 'Enquiries', '#/analytics/enquiries', hrs != null ? `Typical first reply: ${hrs < 1 ? `${Math.round(hrs * 60)} min` : `${Math.round(hrs)} h`}` : null),
+    tile('applications', 'Job applications', '#/recruit-reports'),
+    tile('interviews', 'Interviews', '#/interviews'),
+    tile('hires', 'People placed', '#/recruit-reports', o.recruitment?.medianDaysToHire != null ? `Typical time to hire: ${o.recruitment.medianDaysToHire} days` : null),
+    tile('clients', 'Clients won', '#/analytics/enquiries', o.winRate != null ? `Win rate: ${o.winRate}% of decided enquiries` : null),
+    tile('vacancies', 'Vacancies published', '#/jobs'),
+    m.revenue ? tile('revenue', 'Payments received', '#/billing', p.unpaid?.n ? `${kes(p.unpaid.total)} unpaid${p.unpaid.overdue ? ` · ${p.unpaid.overdue} overdue` : ''}` : 'No unpaid invoices', kes) : null,
+  ].filter(Boolean)
+  return h('section', { class: 'pulse-sec', 'aria-label': 'The company at a glance' },
+    h('div', { class: 'sec-h' }, h('h3', { text: 'The company at a glance' }), h('span', { class: 'fine', text: `Last ${p.days} days, against the ${p.days} days before · each line is one ${p.unit}` })),
+    h('div', { class: 'pulses' }, ...tiles))
 }
 
 // ---------- Overview → How we're doing: the company's results so far ----------
@@ -7310,15 +7588,17 @@ const bizChange = (now, before) => (before ? Math.round(((now - before) / before
  * Month-by-month chart for one or two counts: lines (trend) or grouped bars (results).
  * series: [{ key, label, cls (colour class: enquiry | cv) }]. Hover or focus shows the month's numbers.
  */
-function monthChart(rows, series, kind = 'line') {
-  const W = 420, H = 210, L = 30, R = kind === 'line' ? 86 : 8, T = 12, B = 24
+function monthChart(rows, series, kind = 'line', opt = {}) {
+  const xs = (r) => (opt.short ? opt.short(r) : monthName(r.month)), xl_ = (r) => (opt.long ? opt.long(r) : monthName(r.month, true))
+  const W = opt.width || 420, H = 210, L = 30, R = kind === 'line' ? (opt.width ? 140 : 86) : 8, T = 12, B = 24
   const pw = W - L - R, ph = H - T - B
   const top = niceTop(Math.max(...rows.flatMap((r) => series.map((s) => r[s.key]))))
   const y = (v) => T + ph - (v / top) * ph
   const step = pw / rows.length
   const cx = (i) => L + step * i + step / 2
   const grid = [0, 1, 2, 3, 4].map((k) => { const v = (top / 4) * k; return svgEl('g', {}, svgEl('line', { x1: L, x2: W - R, y1: y(v), y2: y(v), class: k ? 'ch-grid' : 'ch-base' }), svgEl('text', { x: L - 6, y: y(v) + 4, class: 'ch-ax', 'text-anchor': 'end' }, String(v))) })
-  const xl = rows.map((r, i) => svgEl('text', { x: cx(i), y: H - 6, class: 'ch-ax', 'text-anchor': 'middle' }, monthName(r.month)))
+  const every = Math.ceil(rows.length / Math.floor(pw / 42))
+  const xl = rows.map((r, i) => (i % every ? null : svgEl('text', { x: cx(i), y: H - 6, class: 'ch-ax', 'text-anchor': 'middle' }, xs(r))))
   let marks = []
   if (kind === 'line') {
     marks = series.map((s) => {
@@ -7342,14 +7622,14 @@ function monthChart(rows, series, kind = 'line') {
   }
   const cross = svgEl('line', { class: 'ch-cross', y1: T, y2: T + ph, x1: 0, x2: 0, visibility: 'hidden' })
   const tip = h('div', { class: 'tip ch-tip', hidden: true })
-  const hits = rows.map((r, i) => svgEl('rect', { x: L + step * i, y: T, width: step, height: ph + B, class: 'ch-hit', tabindex: 0, 'aria-label': `${monthName(r.month, true)}: ${series.map((s) => `${s.label} ${r[s.key]}`).join(', ')}` }))
-  const root = svgEl('svg', { viewBox: `0 0 ${W} ${H}`, class: 'ch-svg', role: 'img', 'aria-label': `${series.map((s) => s.label).join(' and ')} per month` }, grid, xl, marks, cross, hits)
+  const hits = rows.map((r, i) => svgEl('rect', { x: L + step * i, y: T, width: step, height: ph + B, class: 'ch-hit', tabindex: 0, 'aria-label': `${xl_(r)}: ${series.map((s) => `${s.label} ${r[s.key]}`).join(', ')}` }))
+  const root = svgEl('svg', { viewBox: `0 0 ${W} ${H}`, class: 'ch-svg', role: 'img', 'aria-label': `${series.map((s) => s.label).join(' and ')} per ${opt.unit || 'month'}` }, grid, xl, marks, cross, hits)
   const wrap = h('div', { class: 'ch-wrap' }, root, tip)
   const show = (i) => {
     const r = rows[i]
     cross.setAttribute('x1', cx(i)); cross.setAttribute('x2', cx(i)); cross.setAttribute('visibility', kind === 'line' ? 'visible' : 'hidden')
     hits.forEach((x, j) => x.classList.toggle('on', j === i))
-    fill(tip, h('b', { text: monthName(r.month, true) }), ...series.map((s) => h('div', {}, h('i', { class: `sw-${s.cls}` }), `${s.label}  ${r[s.key]}`)))
+    fill(tip, h('b', { text: xl_(r) }), ...series.map((s) => h('div', {}, h('i', { class: `sw-${s.cls}` }), `${s.label}  ${r[s.key]}`)))
     tip.hidden = false
     const box = root.getBoundingClientRect(), k = box.width / W
     tip.style.left = `${Math.min(Math.max(cx(i) * k, 70), box.width - 70)}px`
@@ -8482,7 +8762,9 @@ async function renderRecruitReports() {
   try { d = await call(`/api/recruit/reports?${qs}`) } catch (e) { if (e.message !== 'signed out') fill(box, emptyCard(e.message)); return }
   if (state.page !== 'recruit-reports') return
   const m = d.metrics
+  const j = d.job
   const set = (k, v) => { f[k] = v; renderRecruitReports() }
+  const pickJob = (id) => { f.job = id ? String(id) : ''; if (id) { f.department = ''; f.recruiter = '' } renderRecruitReports(); window.scrollTo({ top: 0, behavior: 'smooth' }) }
   const tile = (label, v, sub) => h('div', { class: 'kpi' }, h('span', { class: 'k', text: label }), h('span', { class: 'v', text: v == null ? '–' : String(v) }), sub ? h('span', { class: 's', text: sub }) : null)
   const pc = (v) => (v == null ? '–' : `${v}%`)
   const table = (title, rows, first) => h('section', { class: 'panel' }, h('div', { class: 'panel-h' }, h('h3', { text: title })),
@@ -8490,37 +8772,102 @@ async function renderRecruitReports() {
       h('thead', {}, h('tr', {}, h('th', { text: first }), ...['Applications', 'Shortlisted', 'Interviewed', 'Offers', 'Hired', 'Interview rate', 'Days to hire'].map((t) => h('th', { class: 'c', text: t })))),
       h('tbody', {}, ...rows.map((r) => h('tr', {}, h('td', { text: r.key }), ...[r.applications, r.shortlisted, r.interviewed, r.offers, r.hired, pc(r.interviewRate), r.timeToHire ?? '–'].map((x) => h('td', { class: 'c', text: String(x) })))))))
       : h('p', { class: 'pad fine', text: 'No applications in this period.' }))
-  const maxMonth = Math.max(1, ...d.byMonth.map((x) => x.n))
   const preset = (days, label) => h('button', { type: 'button', 'aria-pressed': String(f.from === isoDate(-days) && f.to === isoDate(0)), onclick: () => { f.from = isoDate(-days); f.to = isoDate(0); renderRecruitReports() } }, label)
+
+  // Applications over time: a week or a month per point, with how many of them reached an interview.
+  const t = d.trend || { unit: 'month', rows: [] }
+  const week = t.unit === 'week'
+  const trendSeries = [{ key: 'applications', label: 'Applications', cls: 'cv' }, { key: 'interviewed', label: 'Reached interview', cls: 'enquiry' }]
+  const trendOpt = { unit: t.unit, width: 560, short: (r) => (week ? shortDate(r.start) : monthName(r.start)), long: (r) => `${week ? `Week of ${shortDate(r.start)}` : monthName(r.start, true)}${r === t.rows[t.rows.length - 1] ? ' (so far)' : ''}` }
+  const trendPanel = h('section', { class: 'panel' },
+    h('div', { class: 'panel-h' }, h('div', {}, h('h3', { text: 'Applications over time' }), h('span', { class: 'fine', text: `One point per ${t.unit}${j ? `, for ${j.title}` : ''}` })),
+      h('div', { class: 'legend' }, ...trendSeries.map((s) => h('span', {}, h('i', { class: `sw-${s.cls}` }), s.label)))),
+    h('div', { class: 'pad' }, t.rows.some((r) => r.applications)
+      ? (state.rrTable ? h('table', { class: 'data-table' }, h('thead', {}, h('tr', {}, h('th', { text: week ? 'Week of' : 'Month' }), ...trendSeries.map((s) => h('th', { class: 'num', text: s.label })))),
+        h('tbody', {}, ...t.rows.map((r) => h('tr', {}, h('td', { text: trendOpt.long(r) }), ...trendSeries.map((s) => h('td', { class: 'num', text: r[s.key] }))))))
+        : monthChart(t.rows, trendSeries, 'line', trendOpt))
+      : h('p', { class: 'fine', text: 'No applications in this period.' }),
+    t.rows.some((r) => r.applications) ? h('button', { class: 'table-toggle', type: 'button', onclick: () => { state.rrTable = !state.rrTable; renderRecruitReports() }, text: state.rrTable ? 'Show as a chart' : 'Show as a table' }) : null))
+
+  // The funnel: how many applications in the period reached each stage.
+  const path = (d.stages || []).filter((s) => !['lost', 'closed'].includes(s.status))
+  const applied = m.applications
+  const funnelPanel = h('section', { class: 'panel' },
+    h('div', { class: 'panel-h' }, h('div', {}, h('h3', { text: 'Hiring funnel' }), h('span', { class: 'fine', text: 'Applications in the period that reached each stage' }))),
+    h('div', { class: 'pad' }, applied ? bizBars(path.map((s, i) => { const n = i ? s.reached : applied; return { label: s.label, n, note: i ? `${Math.round((n / applied) * 100)}%` : null } }))
+      : h('p', { class: 'fine', text: 'No applications in this period.' })))
+
+  // One vacancy chosen: what it is, and how far along it is.
+  const jobHead = j ? h('section', { class: 'panel job-focus' },
+    h('div', { class: 'jf-main' },
+      h('span', { class: 'fine', text: 'Analytics for one vacancy' }),
+      h('h3', {}, j.title, ' ', h('span', { class: `st job-${j.status}`, text: j.outcome || JOB_STATUS[j.status] || j.status })),
+      h('span', { class: 'fine', text: [j.ref, j.department, j.location, j.officer ? `Recruiter: ${j.officer}` : null, j.published_at ? `Published ${shortDate(String(j.published_at).slice(0, 10))}` : 'Not published yet', j.closing_date ? `Closes ${shortDate(j.closing_date)}` : null].filter(Boolean).join(' · ') })),
+    h('div', { class: 'jf-stats' },
+      h('div', {}, h('b', { text: `${m.filled}/${j.openings || 1}` }), h('span', { text: 'Positions filled' })),
+      h('div', {}, h('b', { text: j.daysOpen ?? '–' }), h('span', { text: 'Days open' })),
+      h('div', {}, h('b', { text: j.allApplications }), h('span', { text: 'Applications, all time' })),
+      h('div', {}, h('b', { text: j.inProgress }), h('span', { text: 'Still in progress' }))),
+    h('div', { class: 'jf-acts' },
+      h('a', { class: 'btn btn-quiet btn-small', href: `#/jobs/${j.id}` }, 'Open the vacancy'),
+      j.allApplications ? h('a', { class: 'btn btn-quiet btn-small', href: `#/screening?job=${j.id}` }, 'Screening') : null,
+      h('button', { class: 'btn btn-quiet btn-small', type: 'button', onclick: () => pickJob('') }, 'All vacancies'))) : null
+
   fill(box, h('div', { class: 'page' }, can('analytics.view') ? analyticsStrip('recruitment') : null,
-    pageHead('Recruitment analytics', 'How effective recruitment is: from applications to people hired, by source, department, vacancy and recruitment officer.',
-      h('a', { class: 'btn btn-quiet', href: `/api/recruit/reports?${qs}&format=csv` }, icon('download'), 'Export by vacancy')),
+    pageHead('Recruitment analytics', 'How effective recruitment is: from applications to people hired. Choose a vacancy to see the figures for that job alone.',
+      h('a', { class: 'btn btn-quiet', href: `/api/recruit/reports?${qs}&format=csv` }, icon('download'), j ? 'Export' : 'Export by vacancy')),
     h('div', { class: 'toolbar filters-row' },
+      h('label', { class: 'field inline job-pick' }, 'Vacancy', h('select', { onchange: (e) => pickJob(e.target.value) }, ...options([['', 'All vacancies'], ...d.filters.jobs.map((x) => [String(x.id), x.ref ? `${x.title} (${x.ref})` : x.title])], f.job))),
       h('div', { class: 'seg-ctl mini', role: 'group', 'aria-label': 'Period' }, preset(30, '30 days'), preset(90, '90 days'), preset(365, '12 months')),
       h('label', { class: 'field inline' }, 'From', h('input', { type: 'date', value: f.from, onchange: (e) => set('from', e.target.value) })),
       h('label', { class: 'field inline' }, 'To', h('input', { type: 'date', value: f.to, onchange: (e) => set('to', e.target.value) })),
-      h('label', { class: 'field inline' }, 'Department', h('select', { onchange: (e) => set('department', e.target.value) }, ...options([['', 'All'], ...d.filters.departments.map((x) => [x, x])], f.department))),
-      h('label', { class: 'field inline' }, 'Vacancy', h('select', { onchange: (e) => set('job', e.target.value) }, ...options([['', 'All'], ...d.filters.jobs.map((j) => [String(j.id), j.title])], f.job))),
-      h('label', { class: 'field inline' }, 'Officer', h('select', { onchange: (e) => set('recruiter', e.target.value) }, ...options([['', 'All'], ...d.filters.officers.map((x) => [x, x])], f.recruiter)))),
+      j ? null : h('label', { class: 'field inline' }, 'Department', h('select', { onchange: (e) => set('department', e.target.value) }, ...options([['', 'All'], ...d.filters.departments.map((x) => [x, x])], f.department))),
+      j ? null : h('label', { class: 'field inline' }, 'Officer', h('select', { onchange: (e) => set('recruiter', e.target.value) }, ...options([['', 'All'], ...d.filters.officers.map((x) => [x, x])], f.recruiter)))),
+    jobHead,
     h('div', { class: 'kpis' },
-      tile('Total vacancies', m.vacancies, 'Created in the period'), tile('Active vacancies', m.active, 'Published now'), tile('Total applications', m.applications),
-      tile('Shortlisted', m.shortlisted), tile('Interview conversion', pc(m.interviewRate), `${m.interviewed} reached interview`), tile('Offers issued', m.offers, `${pc(m.offerAcceptance)} accepted`),
-      tile('Positions filled', m.filled), tile('Time to hire', m.timeToHire == null ? null : `${m.timeToHire} days`, 'Median, application to acceptance'), tile('Vacancy success rate', pc(m.successRate), 'Closed vacancies filled')),
-    h('div', { class: 'grid-2' },
-      table('Source of applicants', d.bySource, 'Source'),
-      h('section', { class: 'panel' }, h('div', { class: 'panel-h' }, h('h3', { text: 'Applications by month' })),
-        d.byMonth.length ? h('ul', { class: 'funnel-list pad' }, ...d.byMonth.map((x) => h('li', {}, h('span', { class: 'lbl', text: new Date(`${x.month}-15T12:00:00`).toLocaleDateString('en-GB', { month: 'short', year: 'numeric' }) }), h('b', { text: x.n }),
-          h('span', { class: 'track', 'aria-hidden': 'true' }, h('span', { class: 'fill sw-cv', style: `width:${Math.max(3, (x.n / maxMonth) * 100)}%` }))))) : h('p', { class: 'pad fine', text: 'No applications in this period.' }))),
+      j ? null : tile('Total vacancies', m.vacancies, 'Created in the period'), j ? null : tile('Active vacancies', m.active, 'Published now'),
+      tile('Applications', m.applications, j ? 'In the period' : null),
+      tile('Shortlisted', m.shortlisted, applied ? `${Math.round((m.shortlisted / applied) * 100)}% of applications` : null),
+      tile('Interview conversion', pc(m.interviewRate), `${m.interviewed} reached interview`), tile('Offers issued', m.offers, `${pc(m.offerAcceptance)} accepted`),
+      tile('Hired', m.filled), tile('Time to hire', m.timeToHire == null ? null : `${m.timeToHire} days`, 'Median, application to acceptance'),
+      j ? null : tile('Vacancy success rate', pc(m.successRate), 'Closed vacancies filled')),
+    h('div', { class: 'grid-2 rr-charts' }, trendPanel, funnelPanel),
     stageTimesPanel(d.stages || []),
-    h('div', { class: 'grid-2' }, table('By department', d.byDepartment, 'Department'), table('By recruitment officer', d.byOfficer, 'Officer')),
-    h('section', { class: 'panel' }, h('div', { class: 'panel-h' }, h('h3', { text: 'By vacancy' })),
+    j ? table('Source of applicants', d.bySource, 'Source') : h('div', { class: 'grid-2' }, table('Source of applicants', d.bySource, 'Source'), table('By department', d.byDepartment, 'Department')),
+    j ? null : table('By recruitment officer', d.byOfficer, 'Officer'),
+    j ? null : h('section', { class: 'panel' }, h('div', { class: 'panel-h' }, h('h3', { text: 'By vacancy' }), h('span', { class: 'fine', text: 'Choose a row to see that vacancy’s analytics' })),
       d.byVacancy.length ? h('div', { class: 'table-wrap flat' }, h('table', { class: 'utable' },
-        h('thead', {}, h('tr', {}, ...['Vacancy', 'Department', 'Officer', 'Status', 'Days open', 'Applications', 'Shortlisted', 'Interviewed', 'Offers', 'Hired'].map((t, i) => h('th', { class: i > 3 ? 'c' : null, text: t })))),
-        h('tbody', {}, ...d.byVacancy.map((j) => h('tr', { onclick: () => { location.hash = `#/jobs/${j.id}` } },
-          h('td', {}, h('a', { href: `#/jobs/${j.id}`, text: j.title }), h('small', { class: 'fine block', text: j.ref || '' })),
-          h('td', { text: j.department || '–' }), h('td', { text: j.officer || '–' }),
-          h('td', {}, h('span', { class: `st job-${j.status}`, text: j.outcome || JOB_STATUS[j.status] })),
-          ...[j.daysOpen ?? '–', j.applications, j.shortlisted, j.interviewed, j.offers, `${j.hired}/${j.openings}`].map((x) => h('td', { class: 'c', text: String(x) }))))))) : h('p', { class: 'pad fine', text: 'No vacancies match.' }))))
+        h('thead', {}, h('tr', {}, ...['Vacancy', 'Department', 'Officer', 'Status', 'Days open', 'Applications', 'Shortlisted', 'Interviewed', 'Offers', 'Hired'].map((x, i) => h('th', { class: i > 3 ? 'c' : null, text: x })))),
+        h('tbody', {}, ...d.byVacancy.map((v) => h('tr', { class: 'clickable', tabindex: 0, onclick: () => pickJob(v.id), onkeydown: (e) => { if (e.key === 'Enter') pickJob(v.id) } },
+          h('td', {}, h('b', { text: v.title }), h('small', { class: 'fine block', text: v.ref || '' })),
+          h('td', { text: v.department || '–' }), h('td', { text: v.officer || '–' }),
+          h('td', {}, h('span', { class: `st job-${v.status}`, text: v.outcome || JOB_STATUS[v.status] })),
+          ...[v.daysOpen ?? '–', v.applications, v.shortlisted, v.interviewed, v.offers, `${v.hired}/${v.openings}`].map((x) => h('td', { class: 'c', text: String(x) }))))))) : h('p', { class: 'pad fine', text: 'No vacancies match.' }))))
+}
+
+// ---------- deleting one finished application ----------
+const DELETE_REASONS = ['The keeping period has ended', 'The candidate asked us to delete it', 'Duplicate application', 'Sent by mistake or spam', 'Other']
+function deleteApplicationModal(e) {
+  let reason = DELETE_REASONS[0], note = '', typed = ''
+  const err = h('div', { class: 'error', role: 'alert' })
+  const go = h('button', { class: 'btn btn-danger', type: 'submit', disabled: true, text: 'Delete for good' })
+  const f = h('form', { class: 'stack' },
+    h('p', { text: `This deletes ${e.ref}${e.job ? ` (${e.job.title})` : ''} with its CV, files, emails, scores, interviews and offer. If ${e.name} has no other applications or enquiries, their candidate profile goes too. It can’t be undone.` }),
+    h('p', { class: 'fine', text: 'The activity log keeps the reference, who deleted it and why, without the person’s name.' }),
+    fieldBox('Why is it being deleted?', h('select', { onchange: (x) => { reason = x.target.value } }, ...options(DELETE_REASONS.map((r) => [r, r]), reason))),
+    fieldBox('Note (optional)', h('input', { maxlength: 200, oninput: (x) => { note = x.target.value } })),
+    fieldBox(`Type ${e.ref} to confirm`, h('input', { autocomplete: 'off', oninput: (x) => { typed = x.target.value.trim().toUpperCase(); go.disabled = typed !== e.ref } })),
+    err,
+    h('div', { class: 'btn-row' }, go, h('button', { class: 'btn btn-quiet', type: 'button', onclick: () => close(), text: 'Cancel' })))
+  f.addEventListener('submit', async (x) => {
+    x.preventDefault(); fill(err)
+    try {
+      const r = await call(`/api/recruit/applications/${e.ref}`, { method: 'DELETE', body: JSON.stringify({ confirm: typed, reason: note ? `${reason}: ${note}` : reason }) })
+      close(); toast(r.profileDeleted ? `${e.ref} and the candidate’s profile were deleted` : `${e.ref} was deleted`)
+      location.hash = inboxHash()
+    } catch (y) { fill(err, y.message) }
+  })
+  const close = openModal('Delete this application?', f)
 }
 
 // ---------- the application (inbox): screening, documents, references and selection ----------
@@ -8553,7 +8900,8 @@ function applicationCards(e, refresh) {
           edit ? h('button', { class: 'btn btn-quiet btn-small', type: 'button', onclick: () => openInterviewModal({ ref: e.ref, name: e.name, job: e.job, onDone: refresh }) }, '+ Schedule interview') : null,
           (can('recruit.offers') || can('jobs.manage')) && !e.offer ? h('button', { class: 'btn btn-quiet btn-small', type: 'button', onclick: () => openSelectModal({ ref: e.ref, name: e.name, job: e.job }) }, 'Select as preferred candidate') : null,
           e.offer ? h('a', { class: 'btn btn-quiet btn-small', href: `#/offers/${e.offer.id}` }, `Offer: ${OFFER_STATUS[e.offer.status]}`) : null,
-          h('a', { class: 'btn btn-quiet btn-small', href: `#/candidates/${e.contact_id}` }, 'Candidate profile'))),
+          h('a', { class: 'btn btn-quiet btn-small', href: `#/candidates/${e.contact_id}` }, 'Candidate profile'),
+          can('recruit.delete') && ['lost', 'closed'].includes(e.status) ? h('button', { class: 'btn btn-quiet btn-small danger-text', type: 'button', onclick: () => deleteApplicationModal(e) }, 'Delete application') : null)),
       docs ? h('section', { class: 'card' },
         h('div', { class: 'card-h' }, h('h3', { text: 'Documents' }), h('span', { class: 'fine', text: `${docRows.filter((x) => x.status === 'verified').length}/${docRows.length} verified` })),
         h('div', { class: 'card-b stack-sm' },
@@ -9235,7 +9583,27 @@ async function showDataRequests() {
     d.requests.length ? h('ul', { class: 'plain-list' }, ...d.requests.map((r) => h('li', {}, h('a', { href: `#/candidates/${r.id}`, text: r.name }), h('span', { class: 'fine', text: ` · asked ${dayName(r.erase_requested_at)}` })))) : h('p', { class: 'fine', text: 'No open requests.' }),
     h('h4', { text: 'Deleted automatically in the next 30 days' }),
     h('p', { class: 'fine', text: `Candidates without an open application: ${d.candidateMonths ? `${d.candidateMonths} months after their last application` : 'kept until deleted by hand'}; talent pool: ${d.poolMonths ? `${d.poolMonths} months, after a reminder email` : 'kept until deleted by hand'} (Settings → Privacy & data → Candidates & privacy).` }),
-    d.due.length ? h('ul', { class: 'plain-list' }, ...d.due.slice(0, 50).map((r) => h('li', {}, h('a', { href: `#/candidates/${r.id}`, text: r.name }), h('span', { class: 'fine', text: ` · ${dayName(r.due)}${r.pool ? ' · talent pool, reminder sent' : ''}` })))) : h('p', { class: 'fine', text: 'None.' })), true)
+    d.due.length ? h('ul', { class: 'plain-list' }, ...d.due.slice(0, 50).map((r) => h('li', {}, h('a', { href: `#/candidates/${r.id}`, text: r.name }), h('span', { class: 'fine', text: ` · ${dayName(r.due)}${r.pool ? ' · talent pool, reminder sent' : ''}` })))) : h('p', { class: 'fine', text: 'None.' }),
+    h('h4', { text: 'Applications deleted automatically in the next 30 days' }),
+    h('p', { class: 'fine', text: deleteRulesText(d.deleteRules) }),
+    d.appsDue?.length ? h('ul', { class: 'plain-list' }, ...d.appsDue.map((a) => h('li', {}, h('a', { href: `#/${a.ref}`, text: `${a.ref} · ${a.name}` }), h('span', { class: 'fine', text: ` · ${a.job || 'General CV'} · ${a.status === 'lost' ? 'not successful' : 'withdrawn'} · ${dayName(a.due)}` })))) : h('p', { class: 'fine', text: 'None.' })), true)
+}
+
+function deleteRulesEditor(r, touch) {
+  const d = r.deleteRules || (r.deleteRules = { manual: true, unsuccessfulMonths: 0, withdrawnMonths: 0, waitForClose: true })
+  const months = (k) => h('select', { onchange: (e) => { d[k] = Number(e.target.value); touch() } }, ...options([[0, 'Keep until deleted by hand'], [3, 'Delete after 3 months'], [6, 'After 6 months'], [12, 'After 12 months'], [24, 'After 24 months']], d[k] ?? 0))
+  return h('div', { class: 'stack' },
+    h('div', { class: 'grid-form' },
+      fieldBox('Not successful applications', months('unsuccessfulMonths'), 'Counted from when the application was marked not successful.'),
+      fieldBox('Withdrawn applications', months('withdrawnMonths'), 'Counted from when the candidate withdrew.')),
+    switchRow('Keep applications until the vacancy closes', 'Nothing is deleted while its vacancy is still open, so the whole selection stays on record. The months then count from the day it closed, if that was later.', d.waitForClose !== false, (on) => { d.waitForClose = on; touch() }),
+    switchRow('Allow deleting by hand', 'People with the “Delete applications” permission can delete a finished application (not successful or withdrawn), typing its reference and giving a reason.', d.manual !== false, (on) => { d.manual = on; touch() }))
+}
+
+/** The application deletion rules in one sentence. */
+function deleteRulesText(r = {}) {
+  const m = (n) => (n ? `after ${n} months` : 'kept until deleted by hand')
+  return `Not successful: ${m(r.unsuccessfulMonths)}; withdrawn: ${m(r.withdrawnMonths)}${r.waitForClose !== false ? ', counted from when the vacancy closed if that was later' : ''}. Open and hired applications are never deleted automatically (Settings → Privacy & data).`
 }
 
 /** Interviews for many candidates at once: the shared scheduler (scheduling.js), also used by the employer portal. */
