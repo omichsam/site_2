@@ -7,9 +7,9 @@ import {
 import { sendMail } from './mail'
 import { resolveMail } from './mailconn'
 import { logActivity } from './activity'
-import { ALL, can, denied, loadAccess, overrides, PERMISSIONS, roleOf, roles, within } from './permissions'
+import { ALL, can, denied, isPersonal, isSuper, loadAccess, overrides, PERMISSIONS, roleOf, roles, within } from './permissions'
 import { settings } from './settings'
-import { startTicket, twoStepStatus } from './twostep'
+import { skipTwoStep, startTicket, twoStepStatus } from './twostep'
 import { inviteEmail, passwordChangedEmail, passwordLink, resetEmail } from './templates'
 import { type Env, clean, clientIp, fail, isEmail, json, nowIso, overLimit } from './util'
 
@@ -74,7 +74,8 @@ export const publicUser = (u: User) => ({
   id: u.id, email: u.email, name: u.name, role: u.role, roleName: u.roleName ?? u.role, active: !!u.active,
   invited: !u.password_hash, created_at: u.created_at, last_login_at: u.last_login_at, password_changed_at: u.password_changed_at,
   job_title: u.job_title ?? '', phone: u.phone ?? '', expires_on: u.expires_on ?? null,
-  permissions: u.perms ? ALL.filter((p) => u.role === 'admin' || u.perms!.has(p)) : [],
+  permissions: u.perms ? ALL.filter((p) => can(u, p)) : [],
+  super_admin: isSuper(u),
   prefs: prefsOf(u),
   two_step: !!u.totp_at,
 })
@@ -106,7 +107,7 @@ export async function publicAccountRoute(req: Request, env: Env, path: string): 
     const user = await currentUser(env, req)
     const sec = await rules(env)
     return json({
-      ok: true, user: user ? publicUser(await loadAccess(env, user)) : null, twoStep: user ? twoStepStatus(user, sec) : null, setupNeeded: !user && (await userCount(env)) === 0,
+      ok: true, user: user ? publicUser(await loadAccess(env, user)) : null, twoStep: user ? twoStepStatus(user, sec, skipTwoStep(env, req)) : null, setupNeeded: !user && (await userCount(env)) === 0,
       provider: (await resolveMail(env)).provider, passwordRules: { min: sec.passwordMin, mix: sec.passwordMix },
     })
   }
@@ -123,7 +124,8 @@ export async function publicAccountRoute(req: Request, env: Env, path: string): 
     if (!isEmail(email)) return fail('Enter a valid email address.')
     const problem = await newPasswordProblem(pw(b.password), email, await rules(env))
     if (problem) return fail(problem)
-    const res = await env.DB.prepare(`INSERT INTO users (email, name, role) VALUES (?, ?, 'admin')`).bind(email, name).run()
+    // The person who sets up the portal is its first super admin.
+    const res = await env.DB.prepare(`INSERT INTO users (email, name, role, super_admin) VALUES (?, ?, 'admin', 1)`).bind(email, name).run()
     await setPassword(env, Number(res.meta.last_row_id), pw(b.password))
     const user = await loadAccess(env, (await userById(env, Number(res.meta.last_row_id)))!)
     return json({ ok: true, user: publicUser(user) }, 201, { 'set-cookie': await createSession(env, user, req) })
@@ -178,7 +180,7 @@ export async function publicAccountRoute(req: Request, env: Env, path: string): 
       }
     }
     // Two-step sign-in on: the password was right, now the code (POST /api/login/two-step, twostep.ts).
-    if (user.totp_at) return json({ ok: true, twoStep: true, ticket: await startTicket(env, user) })
+    if (user.totp_at && !skipTwoStep(env, req)) return json({ ok: true, twoStep: true, ticket: await startTicket(env, user) })
     await env.DB.prepare('DELETE FROM rate_limits WHERE key = ?').bind(`login-account:${email}`).run()
     await logActivity(env, user.name, 'signed in', 'user', user.id, `${user.name} signed in`)
     return json({ ok: true, user: publicUser(await loadAccess(env, user)) }, 200, { 'set-cookie': await createSession(env, user, req) })
@@ -373,6 +375,8 @@ export async function accountRoute(req: Request, env: Env, path: string, me: Use
   const self = user.id === me.id
   // Only admins change admins.
   if (user.role === 'admin' && me.role !== 'admin' && req.method !== 'GET') return fail('Only an admin can change another admin’s account.', 403)
+  // Only super admins change super admins (a reset link, for one, would hand over their account).
+  if (isSuper(user) && !isSuper(me) && req.method !== 'GET') return fail('Only a super admin can change a super admin’s account.', 403)
 
   if (!m[2] && req.method === 'GET') {
     const sessions = (await sessionsOf(env, user.id)).results.map((s) => showSession(s, ''))
@@ -410,11 +414,22 @@ export async function accountRoute(req: Request, env: Env, path: string, me: Use
     const expires = b.expires_on === undefined ? user.expires_on ?? '' : str(b.expires_on, 10)
     const before = overrides(user)
     const ov = b.permissions === undefined ? before : cleanOverrides(b.permissions)
+    const superBefore = isSuper(user)
+    const superAfter = b.superAdmin === undefined ? superBefore && roleKey === 'admin' : b.superAdmin === true
     if (!role) return fail('Unknown role')
     if (!name) return fail('Enter their name.')
     if (expires && !dateOk(expires)) return fail('Choose a valid end date.')
     if (self && (role.key !== user.role || !active || expires !== (user.expires_on ?? '') || JSON.stringify(ov) !== JSON.stringify(before))) {
       return fail('You can’t change your own role, access or account dates. Ask another admin.')
+    }
+    if (self && superAfter !== superBefore) return fail('You can’t change your own super admin status. Ask another super admin.')
+    // Website developer (and any other personal permission) and super admin: only a super admin gives or takes them.
+    const personalChanged = Object.keys({ ...before, ...ov }).some((k) => isPersonal(k) && before[k] !== ov[k])
+    if ((personalChanged || superAfter !== superBefore) && !isSuper(me)) return fail('Only a super admin can give or take away Website developer, or make someone a super admin.', 403)
+    if (superAfter && role.key !== 'admin') return fail('A super admin must have the Admin role.')
+    if (superBefore && (!superAfter || !active)) {
+      const supers = (await env.DB.prepare(`SELECT COUNT(*) AS n FROM users WHERE role = 'admin' AND super_admin = 1 AND active = 1`).first<{ n: number }>())?.n ?? 0
+      if (supers <= 1) return fail('The portal needs at least one super admin. Make someone else a super admin first.')
     }
     if (me.role !== 'admin') {
       if (role.key === 'admin' && user.role !== 'admin') return fail('Only an admin can make someone an admin.', 403)
@@ -426,8 +441,8 @@ export async function accountRoute(req: Request, env: Env, path: string, me: Use
       const admins = (await env.DB.prepare(`SELECT COUNT(*) AS n FROM users WHERE role = 'admin' AND active = 1`).first<{ n: number }>())?.n ?? 0
       if (admins <= 1) return fail('The portal needs at least one admin.')
     }
-    await env.DB.prepare('UPDATE users SET name = ?, role = ?, active = ?, job_title = ?, phone = ?, notes = ?, expires_on = ?, permissions = ? WHERE id = ?')
-      .bind(name, role.key, active ? 1 : 0, job || null, phone || null, notes || null, expires || null, Object.keys(ov).length ? JSON.stringify(ov) : null, user.id).run()
+    await env.DB.prepare('UPDATE users SET name = ?, role = ?, active = ?, job_title = ?, phone = ?, notes = ?, expires_on = ?, permissions = ?, super_admin = ? WHERE id = ?')
+      .bind(name, role.key, active ? 1 : 0, job || null, phone || null, notes || null, expires || null, Object.keys(ov).length ? JSON.stringify(ov) : null, superAfter ? 1 : 0, user.id).run()
     if (!active) await endAllSessions(env, user.id)
     const all = await roles(env)
     const ovText = (o: Record<string, boolean>) => Object.entries(o).map(([k, v]) => `${v ? '+' : '-'}${k}`).sort().join(' ')
@@ -437,6 +452,7 @@ export async function accountRoute(req: Request, env: Env, path: string, me: Use
       active !== !!user.active && (active ? 'reactivated' : 'deactivated'),
       expires !== (user.expires_on ?? '') && (expires ? `access until ${expires}` : 'no end date'),
       ovText(ov) !== ovText(before) && `access exceptions: ${ovText(ov) || 'none'}`,
+      superAfter !== superBefore && (superAfter ? 'made a super admin' : 'no longer a super admin'),
       (job !== (user.job_title ?? '') || phone !== (user.phone ?? '') || notes !== (user.notes ?? '')) && 'profile details',
     ].filter(Boolean)
     const changes = [
@@ -445,11 +461,12 @@ export async function accountRoute(req: Request, env: Env, path: string, me: Use
       { field: 'Account', from: user.active ? 'Active' : 'Switched off', to: active ? 'Active' : 'Switched off' },
       { field: 'Access until', from: user.expires_on, to: expires || null },
       { field: 'Access exceptions', from: ovText(before) || null, to: ovText(ov) || null },
+      { field: 'Super admin', from: superBefore ? 'Yes' : 'No', to: superAfter ? 'Yes' : 'No' },
       { field: 'Job title', from: user.job_title, to: job || null },
       { field: 'Phone', from: user.phone, to: phone || null },
     ]
     // A change of role or access is a security event too.
-    const sensitive = role.key !== user.role || active !== !!user.active || ovText(ov) !== ovText(before)
+    const sensitive = role.key !== user.role || active !== !!user.active || ovText(ov) !== ovText(before) || superAfter !== superBefore
     if (what.length) await logActivity(env, me.name, 'updated', 'user', user.id, `${user.name}: ${what.join(', ')}`, { changes, category: sensitive ? 'security' : 'users' })
     return json({ ok: true })
   }

@@ -29,6 +29,8 @@ export interface User {
   job_title?: string | null
   phone?: string | null
   notes?: string | null
+  /** An admin who may give personal permissions (Website developer) and change other super admins. */
+  super_admin?: number | null
   /** JSON: per-person exceptions to the role. */
   permissions?: string | null
   /** JSON: this person's preferences. */

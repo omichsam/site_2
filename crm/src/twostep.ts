@@ -8,7 +8,7 @@
 import { logActivity } from './activity'
 import { accountOpen, createSession, sha256, type User, verifyPassword } from './auth'
 import { decrypt, encrypt } from './mailconn'
-import { can, denied } from './permissions'
+import { can, denied, isSuper } from './permissions'
 import { settings, type Security } from './settings'
 import { type Env, clientIp, fail, json, nowIso, overLimit, randomHex } from './util'
 
@@ -66,9 +66,17 @@ async function newRecoveryCodes() {
 export const twoStepRequired = (u: Pick<User, 'role'>, sec: Pick<Security, 'twoStep'>) => sec.twoStep === 'everyone' || (sec.twoStep === 'admins' && u.role === 'admin')
 /** Must set it up before doing anything else. */
 export const mustSetUp = (u: User, sec: Pick<Security, 'twoStep'>) => !u.totp_at && twoStepRequired(u, sec)
+
+/**
+ * Local development: sign in without the two-step code. Both are needed: LOCAL_SKIP_TWO_STEP=1 in
+ * .dev.vars (never deployed) and the portal opened at http://localhost (127.0.0.1 still asks, for the
+ * two-step tests), so the live portal
+ * always asks for the code.
+ */
+export const skipTwoStep = (env: Env, req: Request) => env.LOCAL_SKIP_TWO_STEP === '1' && new URL(req.url).hostname === 'localhost'
 /** What the dashboard needs to know, added to the signed-in user. */
-export const twoStepStatus = (u: User, sec: Pick<Security, 'twoStep'>) => ({
-  on: !!u.totp_at, since: u.totp_at ?? null, required: twoStepRequired(u, sec), setUpNow: mustSetUp(u, sec),
+export const twoStepStatus = (u: User, sec: Pick<Security, 'twoStep'>, skip = false) => ({
+  on: !!u.totp_at, since: u.totp_at ?? null, required: twoStepRequired(u, sec), setUpNow: !skip && mustSetUp(u, sec),
   recoveryLeft: u.totp_at ? (JSON.parse(u.recovery_codes || '[]') as string[]).length : 0,
 })
 
@@ -141,7 +149,7 @@ export const SET_UP_PATHS = ['/api/session', '/api/me', '/api/me/two-step', '/ap
  */
 export async function twoStepRoute(req: Request, env: Env, path: string, me: User): Promise<Response | null> {
   const sec = (await settings(env)).security
-  if (path === '/api/me/two-step' && req.method === 'GET') return json({ ok: true, twoStep: twoStepStatus(me, sec) })
+  if (path === '/api/me/two-step' && req.method === 'GET') return json({ ok: true, twoStep: twoStepStatus(me, sec, skipTwoStep(env, req)) })
 
   if (path === '/api/me/two-step/start' && req.method === 'POST') {
     if (me.totp_at) return fail('Two-step sign-in is already on. Turn it off first to move it to another app.')
@@ -191,6 +199,7 @@ export async function twoStepRoute(req: Request, env: Env, path: string, me: Use
     const u = await env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(Number(m[1])).first<User>()
     if (!u) return fail('Not found', 404)
     if (u.role === 'admin' && me.role !== 'admin') return denied('admins’ sign-in')
+    if (isSuper(u) && !isSuper(me)) return denied('a super admin’s sign-in')
     await env.DB.batch([
       env.DB.prepare('UPDATE users SET totp_secret = NULL, totp_pending = NULL, totp_at = NULL, totp_last = NULL, recovery_codes = NULL WHERE id = ?').bind(u.id),
       // Signed out everywhere: if a lost phone was the reason, nobody keeps a session from it.

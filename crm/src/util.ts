@@ -14,6 +14,8 @@ export interface Env {
   /** Encrypts email keys and passwords saved on Settings → Email. */
   SETTINGS_KEY?: string
   ADMIN_PASSWORD?: string
+  /** Local development only (.dev.vars): "1" signs in without the two-step code on localhost. Never set it on the live portal. */
+  LOCAL_SKIP_TWO_STEP?: string
   RESEND_API_KEY?: string
   BREVO_API_KEY?: string
   TURNSTILE_SECRET?: string

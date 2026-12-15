@@ -110,7 +110,8 @@ function icon(name) {
 const fill = (el, ...children) => el.replaceChildren(...children.flat().filter((c) => c != null && c !== false))
 const me = () => state.user?.name || ''
 /** Can the signed-in person do this? (The server checks too.) */
-const can = (p) => state.user?.role === 'admin' || !!state.user?.permissions?.includes(p)
+const can = (p) => !!state.user?.permissions?.includes(p)
+const isSuperAdmin = () => !!state.user?.super_admin
 const pwMin = () => state.pwRules?.min || 10
 const general = () => state.settings?.settings?.general || {}
 const portalName = () => general().portalName || 'Avenyra Portal'
@@ -1286,7 +1287,9 @@ function peopleTabs(current) {
 
 async function loadRoles() {
   const r = await call('/api/roles')
-  state.roles = r.roles; state.catalogue = r.catalogue
+  state.roles = r.roles
+  state.catalogue = r.catalogue.filter((p) => !p.personal)
+  state.personalPerms = r.catalogue.filter((p) => p.personal)
   return r
 }
 
@@ -1360,7 +1363,7 @@ async function renderUsers() {
       h('tbody', {}, ...shown.map((u) => h('tr', { class: u.active ? '' : 'off', onclick: () => { location.hash = `#/users/${u.id}` } },
         h('td', {}, h('a', { class: 'person', href: `#/users/${u.id}` }, h('span', { class: 'avatar sm', text: initials(u.name) }),
           h('span', { class: 'nm' }, h('b', {}, u.name, u.id === state.user.id ? h('span', { class: 'muted', text: ' (you)' }) : null), h('span', { class: 'fine', text: [u.job_title, u.email].filter(Boolean).join(' · ') })))),
-        h('td', {}, h('span', { text: roleName[u.role] || u.role }), u.exceptions ? h('span', { class: 'fine', text: ` +${u.exceptions} exception${u.exceptions === 1 ? '' : 's'}` }) : null),
+        h('td', {}, h('span', { text: roleName[u.role] || u.role }), u.super_admin ? h('span', { class: 'tag tag-super', text: 'Super admin' }) : null, u.exceptions ? h('span', { class: 'fine', text: ` +${u.exceptions} exception${u.exceptions === 1 ? '' : 's'}` }) : null),
         h('td', {}, statusDot(u), u.expires_on ? h('span', { class: 'fine block', text: u.expires_on < today ? `Ended ${u.expires_on}` : `Until ${u.expires_on}` }) : null),
         h('td', { text: u.last_seen ? agoLong(u.last_seen) : u.last_login_at ? agoLong(u.last_login_at) : u.invited ? `Invited ${agoLong(u.created_at)}` : 'Never' }),
         h('td', { text: u.sessions ? String(u.sessions) : '–' }),
@@ -1378,7 +1381,8 @@ async function renderUser(id) {
   if (state.page !== 'user') return
   const u = d.user
   const self = u.id === state.user.id
-  const lockedAdmin = u.role === 'admin' && state.user.role !== 'admin'
+  // Only admins change admins, and only super admins change super admins.
+  const lockedAdmin = (u.role === 'admin' && state.user.role !== 'admin') || (u.super_admin && !isSuperAdmin())
   const redraw = () => renderUser(id)
   const save = (body, message) => act(() => call(`/api/users/${u.id}`, { method: 'PATCH', body: JSON.stringify(body) }), message, redraw)
 
@@ -1405,17 +1409,21 @@ async function renderUser(id) {
     ...state.roles.filter((r) => r.key === u.role || assignable(r)).map((r) => h('option', { value: r.key, selected: r.key === u.role ? true : null, text: r.name })))
   const roleDesc = h('span', { class: 'fine' })
   const accessBox = h('div', { class: 'perm-cols' })
-  const saveAccess = h('button', { class: 'btn btn-primary btn-small', type: 'button', hidden: true, onclick: () => save({ role, permissions: ov }, 'Access saved') }, 'Save role and access')
+  let superAdmin = !!u.super_admin
+  const saveAccess = h('button', { class: 'btn btn-primary btn-small', type: 'button', hidden: true, onclick: () => save({ role, permissions: ov, ...(superAdmin !== !!u.super_admin ? { superAdmin } : {}) }, 'Access saved') }, 'Save role and access')
+  const personalBox = h('div', { class: 'perm-group personal-perms' })
   const drawAccess = () => {
     const r = state.roles.find((x) => x.key === role)
     roleDesc.textContent = r?.description || ''
     const rolePerms = new Set(r?.permissions || [])
     const isAdmin = role === 'admin'
-    const changed = role !== u.role || JSON.stringify(ov) !== JSON.stringify(d.overrides)
+    if (!isAdmin) superAdmin = false
+    const changed = role !== u.role || JSON.stringify(ov) !== JSON.stringify(d.overrides) || superAdmin !== !!u.super_admin
     saveAccess.hidden = !changed
     const groups = groupBy(state.catalogue, 'group')
+    drawPersonal(isAdmin)
     fill(accessBox,
-      isAdmin ? h('p', { class: 'status-line ok' }, 'Admins can do everything. Exceptions don’t apply.') : null,
+      isAdmin ? h('p', { class: 'status-line ok' }, 'Admins can do everything below. Exceptions don’t apply.') : null,
       ...Object.entries(groups).map(([group, list]) => h('div', { class: 'perm-group' },
         h('h4', { text: group }),
         ...list.map((p) => {
@@ -1431,6 +1439,24 @@ async function renderUser(id) {
               drawAccess()
             } }, ...options([['', `From role (${fromRole ? 'yes' : 'no'})`], ['allow', 'Always allow'], ['deny', 'Never allow']], o === undefined ? '' : o ? 'allow' : 'deny')))
         }))))
+  }
+  /** Super admin, and the permissions a super admin gives one person at a time (Website developer). */
+  function drawPersonal(isAdmin) {
+    const mayGive = isSuperAdmin() && !cannotChange
+    fill(personalBox,
+      h('h4', {}, icon('shield'), 'Given by a super admin'),
+      h('p', { class: 'fine', text: mayGive ? 'These never come with a role, not even Admin. Give them to one person at a time.' : 'These never come with a role, not even Admin. Only a super admin can give or take them away.' }),
+      isAdmin ? h('div', { class: 'perm-row' },
+        h('div', { class: 'pl' }, h('b', { text: 'Super admin' }), h('span', { class: 'fine', text: 'Everything an admin can do, plus giving out Website developer and changing other super admins. The portal always keeps at least one.' })),
+        h('span', { class: `mark ${superAdmin ? 'yes' : 'no'}`, text: superAdmin ? '✓' : '–' }),
+        h('label', { class: 'toggle' }, h('input', { type: 'checkbox', role: 'switch', 'aria-label': `${u.name} is a super admin`, checked: superAdmin ? true : null, disabled: mayGive ? null : true, onchange: (e) => { superAdmin = e.target.checked; drawAccess() } }))) : null,
+      ...(state.personalPerms || []).map((p) => {
+        const on = superAdmin || ov[p.key] === true
+        return h('div', { class: `perm-row${ov[p.key] !== undefined ? ' changed' : ''}` },
+          h('div', { class: 'pl' }, h('b', { text: p.label }), h('span', { class: 'fine', text: superAdmin ? `${p.description} Super admins always have it.` : p.description })),
+          h('span', { class: `mark ${on ? 'yes' : 'no'}`, text: on ? '✓' : '–' }),
+          h('label', { class: 'toggle' }, h('input', { type: 'checkbox', role: 'switch', 'aria-label': `${p.label} for ${u.name}`, checked: on ? true : null, disabled: mayGive && !superAdmin ? null : true, onchange: (e) => { if (e.target.checked) ov[p.key] = true; else delete ov[p.key]; drawAccess() } })))
+      }))
   }
   drawAccess()
 
@@ -1476,15 +1502,15 @@ async function renderUser(id) {
   fill(box, h('div', { class: 'settings-page' },
     h('a', { class: 'back-link', href: '#/users' }, icon('back'), 'Users'),
     h('div', { class: 'acct-head' }, h('span', { class: 'avatar lg', text: initials(u.name) }),
-      h('div', {}, h('h2', {}, u.name, self ? h('span', { class: 'muted', text: ' (you)' }) : null), h('p', { class: 'muted' }, [u.job_title, u.email, u.roleName].filter(Boolean).join(' · '), ' ', statusDot(u)))),
-    lockedAdmin ? h('p', { class: 'status-line warn' }, 'Only an admin can change another admin’s account.') : null,
+      h('div', {}, h('h2', {}, u.name, self ? h('span', { class: 'muted', text: ' (you)' }) : null, u.super_admin ? h('span', { class: 'tag tag-super', text: 'Super admin' }) : null), h('p', { class: 'muted' }, [u.job_title, u.email, u.roleName].filter(Boolean).join(' · '), ' ', statusDot(u)))),
+    lockedAdmin ? h('p', { class: 'status-line warn' }, u.super_admin && state.user.role === 'admin' ? 'Only a super admin can change a super admin’s account.' : 'Only an admin can change another admin’s account.') : null,
     self ? h('p', { class: 'status-line warn' }, 'This is you. Another admin has to change your own role, access or account.') : null,
     subTabs('user', [
       ['profile', 'Profile', () => sect('Profile', 'Contact details the team can see.', profile)],
       ['access', 'Role and access', () => h('div', { class: 'stack access-tab' },
         h('div', { class: 'row-between wrap' }, h('label', { class: 'field role-pick' }, 'Role', roleSel, roleDesc), saveAccess),
         h('p', { class: 'fine', text: 'Fine-tune this one person: “From role” follows the role; the other choices override it for them only.' }),
-        accessBox), Object.keys(d.overrides).length ? `${Object.keys(d.overrides).length} exception${Object.keys(d.overrides).length === 1 ? '' : 's'}` : ''],
+        personalBox, accessBox), Object.keys(d.overrides).length ? `${Object.keys(d.overrides).length} exception${Object.keys(d.overrides).length === 1 ? '' : 's'}` : ''],
       ['account', 'Account', () => sect('Account', 'Sign-in, end date and links.', account)],
       ['devices', 'Devices', () => sect('Devices', 'Where they are signed in now.', devices), d.sessions.length],
       can('activity.view') ? ['activity', 'Activity', () => sect('Recent activity', 'What they did lately.', activityBox)] : null,

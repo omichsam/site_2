@@ -1,6 +1,8 @@
 // Roles and permissions: what each person can see and do in the portal.
 //  - Every user has one role. A role is a named set of permissions.
-//  - The Admin role always has every permission and can't be changed.
+//  - The Admin role always has every permission and can't be changed, except the personal ones below.
+//  - Personal permissions (Website developer) never come with a role: a super admin gives them
+//    to one person at a time. Super admins (an admin with users.super_admin) have them.
 //  - On top of the role, an admin can allow or deny single permissions for one person.
 //  - Without "inbox.all", someone sees only submissions assigned to them or to no one.
 import type { User } from './auth'
@@ -47,6 +49,11 @@ export const PERMISSIONS = [
 export type Permission = (typeof PERMISSIONS)[number][0]
 export const ALL: Permission[] = PERMISSIONS.map((p) => p[0])
 const KNOWN = new Set<string>(ALL)
+/** Given person by person, by a super admin; never part of a role, not even Admin. */
+export const PERSONAL: readonly Permission[] = ['website.developer']
+export const isPersonal = (p: string) => (PERSONAL as readonly string[]).includes(p)
+/** An admin who may also give personal permissions and change other super admins. */
+export const isSuper = (u: Pick<User, 'role' | 'super_admin'>) => u.role === 'admin' && !!u.super_admin
 
 export interface Role { key: string; name: string; description: string; permissions: Permission[]; builtin: number; locked: boolean }
 
@@ -56,6 +63,9 @@ const CACHE_MS = 15_000
 let cache: { at: number; roles: Map<string, Role> } | null = null
 const parse = (s: string | null | undefined): unknown => { try { return s ? JSON.parse(s) : null } catch { return null } }
 const onlyKnown = (arr: unknown) => [...new Set((Array.isArray(arr) ? arr : []).filter((p): p is Permission => KNOWN.has(String(p))))]
+/** What a role can carry: everything but the personal permissions. */
+const forRole = (arr: unknown) => onlyKnown(arr).filter((p) => !isPersonal(p))
+const ROLE_ALL = ALL.filter((p) => !isPersonal(p))
 
 export async function roles(env: Env): Promise<Map<string, Role>> {
   if (cache && Date.now() - cache.at < CACHE_MS) return cache.roles
@@ -65,10 +75,10 @@ export async function roles(env: Env): Promise<Map<string, Role>> {
   const map = new Map<string, Role>()
   for (const r of rows.results) {
     const locked = r.key === 'admin'
-    map.set(r.key, { ...r, description: r.description ?? '', permissions: locked ? [...ALL] : onlyKnown(parse(r.permissions)), locked })
+    map.set(r.key, { ...r, description: r.description ?? '', permissions: locked ? [...ROLE_ALL] : forRole(parse(r.permissions)), locked })
   }
   // Before the roles migration: admin = everything, staff = the old staff access.
-  if (!map.has('admin')) map.set('admin', { key: 'admin', name: 'Admin', description: '', permissions: [...ALL], builtin: 1, locked: true })
+  if (!map.has('admin')) map.set('admin', { key: 'admin', name: 'Admin', description: '', permissions: [...ROLE_ALL], builtin: 1, locked: true })
   cache = { at: Date.now(), roles: map }
   return map
 }
@@ -87,13 +97,18 @@ export async function loadAccess(env: Env, u: User) {
   const all = await roles(env)
   const role = all.get(u.role)
   const set = new Set<string>(role?.permissions ?? [])
-  if (u.role !== 'admin') for (const [k, v] of Object.entries(overrides(u))) { if (v) set.add(k); else set.delete(k) }
+  // Admins have everything but the personal permissions; for them only those exceptions count.
+  for (const [k, v] of Object.entries(overrides(u))) {
+    if (u.role === 'admin' && !isPersonal(k)) continue
+    if (v) set.add(k); else set.delete(k)
+  }
+  if (isSuper(u)) for (const p of PERSONAL) set.add(p)
   u.perms = set
   u.roleName = role?.name ?? u.role
   return u
 }
 
-export const can = (u: User, p: Permission) => u.role === 'admin' || !!u.perms?.has(p)
+export const can = (u: User, p: Permission) => (u.role === 'admin' && !isPersonal(p)) || !!u.perms?.has(p)
 export const denied = (what = 'do that') => fail(`You don’t have access to ${what}. Ask an admin.`, 403)
 
 /** Which forms this person may see. */
@@ -113,8 +128,8 @@ export function inboxScope(u: User): { sql: string; binds: unknown[] } {
 export const canSee = (u: User, e: { form: string; owner: string | null }) =>
   formsFor(u).includes(e.form as 'enquiry' | 'cv') && (can(u, 'inbox.all') || !e.owner || e.owner === u.name)
 
-/** Someone who isn't an admin can only hand out access they have themselves. */
-export const within = (u: User, perms: Iterable<string>) => u.role === 'admin' || [...perms].every((p) => u.perms?.has(p))
+/** Someone who isn't an admin can only hand out access they have themselves; personal permissions only a super admin hands out. */
+export const within = (u: User, perms: Iterable<string>) => [...perms].every((p) => (isPersonal(p) ? isSuper(u) : u.role === 'admin' || u.perms?.has(p)))
 
 // ---------- roles page ----------
 
@@ -123,7 +138,7 @@ const body = async (req: Request) => ((await req.json().catch(() => ({}))) as Re
 function cleanRole(b: Record<string, unknown>) {
   const name = clean(b.name, 40)
   const description = clean(b.description, 200)
-  const permissions = onlyKnown(b.permissions)
+  const permissions = forRole(b.permissions)
   return { name, description, permissions }
 }
 
@@ -137,7 +152,7 @@ export async function rolesRoute(req: Request, env: Env, path: string, me: User)
     return json({
       ok: true,
       roles: [...(await roles(env)).values()].map((r) => ({ ...r, members: n[r.key] ?? 0 })),
-      catalogue: PERMISSIONS.map(([key, group, label, description]) => ({ key, group, label, description })),
+      catalogue: PERMISSIONS.map(([key, group, label, description]) => ({ key, group, label, description, personal: isPersonal(key) })),
     })
   }
   if (!can(me, 'roles.manage')) return denied('roles')

@@ -31,7 +31,7 @@ import { billingReminders, billingRoute, cardWebhook, mpesaCallback } from './pa
 import { clientsStaffRoute, demoStaffRoute, jobAlerts, portalRoute, prunePortal } from './portals'
 import { applicantRoute, atsRoute, candidateRetention, jobsFeed, readCv } from './ats'
 import { BOXES, boxWhere, conversationExtras, deleteMailData, mailRoute, searchWhere, sendDue, sweepSoon, trackOpen } from './mailbox'
-import { mustSetUp, SET_UP_PATHS, twoStepLoginRoute, twoStepRoute } from './twostep'
+import { mustSetUp, SET_UP_PATHS, skipTwoStep, twoStepLoginRoute, twoStepRoute } from './twostep'
 
 const REF = '(?:AVG|CV)-[A-Z0-9]+'
 
@@ -371,7 +371,7 @@ async function api(req: Request, env: Env, url: URL, ctx: ExecutionContext): Pro
   // System → Check before changes, for the team portal (admins included). The rule itself can always be changed back.
   if (path !== '/api/system/confirm') { const need = await confirmNeeded(env, 'team', req, path); if (need) return need }
   // Two-step sign-in required (Settings → Security) and not set up yet: setting it up is all they can do.
-  if (!SET_UP_PATHS.includes(path) && mustSetUp(me, (await settings(env)).security)) return json({ ok: false, error: 'Set up two-step sign-in first.', setUpTwoStep: true }, 403)
+  if (!SET_UP_PATHS.includes(path) && !skipTwoStep(env, req) && mustSetUp(me, (await settings(env)).security)) return json({ ok: false, error: 'Set up two-step sign-in first.', setUpTwoStep: true }, 403)
   const twoStep = await twoStepRoute(req, env, path, me)
   if (twoStep) return twoStep
   if (path === '/api/system' || path.startsWith('/api/system/')) return systemRoute(req, env, path, me)
