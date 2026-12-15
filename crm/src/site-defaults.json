@@ -1416,6 +1416,143 @@
    "Career Development",
    "Leadership"
   ],
+  "savings": {
+   "show": true,
+   "text": {
+    "eyebrow": "Employer savings calculator",
+    "title": "What could your team cost in Kenya?",
+    "text": "Compare hiring in North America or Europe with building the same team in Kenya through Avenyra Global, with the quality checks that keep the work at the standard you expect.",
+    "disclaimer": "An indicative estimate for planning, not a quote. Salaries and costs vary with experience, seniority and location. We confirm real figures for your roles in a tailored proposal.",
+    "cta": "Get a tailored proposal",
+    "ctaLink": "/contact?enquiry=consultation&solution=remote-staffing-managed-workforce",
+    "qualityTitle": "Lower cost, same standard of work",
+    "quality": [
+     {
+      "title": "Vetted before you meet them",
+      "text": "Skills tests, interviews and reference checks by our recruiters. You only see a shortlist."
+     },
+     {
+      "title": "Managed locally",
+      "text": "An Avenyra HR lead in Nairobi handles onboarding, attendance, leave and day-to-day people matters."
+     },
+     {
+      "title": "Measured performance",
+      "text": "Agreed goals, regular check-ins and early action when anything slips."
+     },
+     {
+      "title": "Compliant employment",
+      "text": "Contracts, payroll and statutory deductions handled under Kenyan law."
+     }
+    ]
+   },
+   "team": {
+    "start": 5,
+    "sliderMax": 50
+   },
+   "kenya": {
+    "onCostPercent": 8,
+    "overheadUsd": 2400,
+    "serviceFeePercent": 15
+   },
+   "markets": [
+    {
+     "label": "United States",
+     "region": "North America",
+     "currency": "USD",
+     "perUsd": 1,
+     "salaryVsUsPercent": 100,
+     "onCostPercent": 25,
+     "overheadUsd": 12000
+    },
+    {
+     "label": "Canada",
+     "region": "North America",
+     "currency": "CAD",
+     "perUsd": 1.37,
+     "salaryVsUsPercent": 75,
+     "onCostPercent": 15,
+     "overheadUsd": 9000
+    },
+    {
+     "label": "United Kingdom",
+     "region": "Europe",
+     "currency": "GBP",
+     "perUsd": 0.79,
+     "salaryVsUsPercent": 70,
+     "onCostPercent": 18,
+     "overheadUsd": 9000
+    },
+    {
+     "label": "Germany",
+     "region": "Europe",
+     "currency": "EUR",
+     "perUsd": 0.92,
+     "salaryVsUsPercent": 75,
+     "onCostPercent": 21,
+     "overheadUsd": 9500
+    },
+    {
+     "label": "France",
+     "region": "Europe",
+     "currency": "EUR",
+     "perUsd": 0.92,
+     "salaryVsUsPercent": 62,
+     "onCostPercent": 42,
+     "overheadUsd": 9000
+    },
+    {
+     "label": "Netherlands",
+     "region": "Europe",
+     "currency": "EUR",
+     "perUsd": 0.92,
+     "salaryVsUsPercent": 75,
+     "onCostPercent": 25,
+     "overheadUsd": 9500
+    }
+   ],
+   "roles": [
+    {
+     "label": "Customer support agent",
+     "usSalaryUsd": 45000,
+     "kenyaMonthlyUsd": 650
+    },
+    {
+     "label": "Virtual or executive assistant",
+     "usSalaryUsd": 52000,
+     "kenyaMonthlyUsd": 800
+    },
+    {
+     "label": "Accountant or bookkeeper",
+     "usSalaryUsd": 72000,
+     "kenyaMonthlyUsd": 1200
+    },
+    {
+     "label": "Sales development representative",
+     "usSalaryUsd": 65000,
+     "kenyaMonthlyUsd": 1100
+    },
+    {
+     "label": "Digital marketing specialist",
+     "usSalaryUsd": 70000,
+     "kenyaMonthlyUsd": 1100
+    },
+    {
+     "label": "HR or recruitment coordinator",
+     "usSalaryUsd": 62000,
+     "kenyaMonthlyUsd": 1000
+    },
+    {
+     "label": "Data analyst",
+     "usSalaryUsd": 90000,
+     "kenyaMonthlyUsd": 1600
+    },
+    {
+     "label": "Software developer",
+     "usSalaryUsd": 130000,
+     "kenyaMonthlyUsd": 2500
+    }
+   ]
+  },
   "pages": [],
   "sections": []
  },

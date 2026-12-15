@@ -14,6 +14,7 @@ import type { User } from './auth'
 import { can, denied } from './permissions'
 import { decrypt, encrypt } from './mailconn'
 import { IMAGE_KEY, simpleEditProblem, wordLimits } from './content-rules'
+import { savingsProblem } from './savings-rules'
 import { type Env, clean, fail, json, list, nowIso, randomHex } from './util'
 
 const DEFAULTS = siteDefaults.docs as Record<string, unknown>
@@ -100,6 +101,12 @@ export interface WebsiteSettings {
 }
 
 const parse = (s: string | null) => { if (s === null) return null; try { return JSON.parse(s) } catch { return null } }
+
+/** Word limits sent with a document. The savings calculator's figures and lists aren't wording: only its "text" part has limits. */
+function docLimits(key: string, value: unknown, custom: Record<string, number>) {
+  const all = wordLimits(value, DEFAULTS[key], custom)
+  return key === 'savings' ? Object.fromEntries(Object.entries(all).filter(([p]) => p.startsWith('text.'))) : all
+}
 const kindOf = (v: unknown) => (Array.isArray(v) ? 'array' : v === null ? 'null' : typeof v)
 
 // ---------- settings for publishing ----------
@@ -206,7 +213,7 @@ export async function cmsRoute(req: Request, env: Env, path: string, url: URL, m
         ok: true, key, default: DEFAULTS[key], draft, published,
         value: draft ?? published ?? DEFAULTS[key],
         // The most words each text field may hold (content-rules.ts); enforced for content editors.
-        limits: wordLimits(draft ?? published ?? DEFAULTS[key], DEFAULTS[key], custom), customLimits: custom, developer: can(me, 'website.developer'),
+        limits: docLimits(key, draft ?? published ?? DEFAULTS[key], custom), customLimits: custom, developer: can(me, 'website.developer'),
         meta: row ? { draft_updated_at: row.draft_updated_at, draft_updated_by: row.draft_updated_by, published_at: row.published_at, published_by: row.published_by } : {},
       })
     }
@@ -225,7 +232,7 @@ export async function cmsRoute(req: Request, env: Env, path: string, url: URL, m
       await env.DB.prepare(`INSERT INTO settings (key, value) VALUES ('wordLimits', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`).bind(JSON.stringify(all)).run()
       await logActivity(env, who, 'updated', 'content', key, limit === null ? `Word limit of ${labelFor(key)} › ${p} back to automatic` : `Word limit of ${labelFor(key)} › ${p} set to ${limit}`)
       const value = parse(row?.draft ?? null) ?? parse(row?.published ?? null) ?? DEFAULTS[key]
-      return json({ ok: true, limits: wordLimits(value, DEFAULTS[key], mine), customLimits: mine })
+      return json({ ok: true, limits: docLimits(key, value, mine), customLimits: mine })
     }
     if (!action && req.method === 'PUT') {
       const body = (await req.json().catch(() => ({}))) as { value?: unknown }
@@ -235,7 +242,11 @@ export async function cmsRoute(req: Request, env: Env, path: string, url: URL, m
       if (!can(me, 'website.developer')) {
         if (key === 'settings') return denied('the site settings (they need “Website developer”)')
         const base = parse(row?.draft ?? null) ?? parse(row?.published ?? null) ?? DEFAULTS[key]
-        const why = simpleEditProblem(base, body.value, wordLimits(base, DEFAULTS[key], await customLimits(env, key)))
+        const limits = docLimits(key, base, await customLimits(env, key))
+        // Savings calculator: the figures, countries and roles are for every editor (checked in checkDoc); the wording follows the usual rules.
+        const why = key === 'savings'
+          ? simpleEditProblem((base as { text?: unknown }).text, (body.value as { text?: unknown }).text, limits, ['text'], 'text')
+          : simpleEditProblem(base, body.value, limits)
         if (why) return fail(why)
       }
       const text = JSON.stringify(body.value)
@@ -446,7 +457,7 @@ async function customLimits(env: Env, key: string): Promise<Record<string, numbe
 const LABELS: Record<string, string> = {
   settings: 'Site settings', company: 'Company', pillars: 'Service pillars', entryPoints: 'Starting points',
   services: 'Services', industries: 'Industries', articles: 'Insights articles', insightCategories: 'Insight categories',
-  pages: 'Custom pages', sections: 'Extra sections',
+  pages: 'Custom pages', sections: 'Extra sections', savings: 'Savings calculator',
 }
 export const labelFor = (key: string) => LABELS[key] ?? (key.startsWith('copy.') ? `${key.slice(5)} page text` : key)
 
@@ -457,6 +468,7 @@ function checkDoc(key: string, value: unknown): string | null {
   if (kindOf(value) !== want) return `This part of the site must be ${want === 'array' ? 'a list' : 'a set of fields'}.`
   const size = JSON.stringify(value).length
   if (size > MAX_DOC) return `This is too long to save (${Math.round(size / 1000)} KB; the limit is ${MAX_DOC / 1000} KB). Split it, or move long text into separate articles or pages.`
+  if (key === 'savings') return savingsProblem(value)
   if (key === 'pages') {
     const slugs = new Set<string>()
     for (const p of value as { slug?: unknown; title?: unknown }[]) {
