@@ -60,6 +60,7 @@ export function wordLimits(value: Json, builtIn: Json = value, custom: Record<st
     return wordLimit(key, typeof original === 'string' || Array.isArray(original) ? textOf(original) : text)
   }
   const walk = (v: Json, path: Path, key: string) => {
+    if (key === 'archived') return // Website → Archive's mark: not wording
     if (key === 'paragraphs' && Array.isArray(v)) { out[path.join('.')] = limitFor(path, key, textOf(v)); return }
     if (typeof v === 'string') { if (!isLocked(key, v) && !IMAGE_KEY.test(key)) out[path.join('.')] = limitFor(path, key, v); return }
     if (Array.isArray(v)) v.forEach((x, i) => walk(x, [...path, i], key))
@@ -74,6 +75,8 @@ const where = (path: Path) => path.map((p) => (typeof p === 'number' ? `item ${p
 /** Why a content editor's change can't be saved, or null. base: the document as it is now; limits: from wordLimits(base, …). */
 export function simpleEditProblem(base: Json, next: Json, limits: Record<string, number> = wordLimits(base), path: Path = [], key = ''): string | null {
   const here = where(path)
+  // Website → Archive's mark on an item: only website developers archive and restore.
+  if (key === 'archived') return JSON.stringify(base) === JSON.stringify(next) ? null : `${here}: only a website developer can archive or restore it.`
   if (key === 'paragraphs' && Array.isArray(base)) {
     if (!Array.isArray(next) || next.some((x) => typeof x !== 'string')) return `${here}: the text must stay text.`
     return textProblem(textOf(base), textOf(next), limits[path.join('.')], here)

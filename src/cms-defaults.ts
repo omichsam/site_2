@@ -9,6 +9,10 @@ import { defaultPillars, defaultEntryPoints } from './content/pillars'
 import { defaultIndustries } from './content/industries'
 import { defaultArticles, defaultInsightCategories } from './content/insights'
 import { defaultSavings } from './content/savings'
+import { archivable, defaultArchive } from './content/archive'
+
+/** What can be archived in Website → Archive (pages and sections of them). */
+export { archivable }
 
 export const siteDefaults: Record<string, unknown> = {
   settings: defaultSettings,
@@ -21,6 +25,7 @@ export const siteDefaults: Record<string, unknown> = {
   articles: defaultArticles,
   insightCategories: defaultInsightCategories,
   savings: defaultSavings,
+  archive: defaultArchive,
   pages: [],
   sections: [],
 }

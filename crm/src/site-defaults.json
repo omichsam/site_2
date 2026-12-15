@@ -1553,6 +1553,10 @@
     }
    ]
   },
+  "archive": {
+   "pages": [],
+   "sections": []
+  },
   "pages": [],
   "sections": []
  },
@@ -1981,5 +1985,195 @@
     935
    ]
   }
- ]
+ ],
+ "archivable": {
+  "pages": [
+   {
+    "path": "/about",
+    "label": "About Us"
+   },
+   {
+    "path": "/services",
+    "label": "Our Services",
+    "note": "and every service and pillar page"
+   },
+   {
+    "path": "/industries",
+    "label": "Industries"
+   },
+   {
+    "path": "/careers",
+    "label": "Careers"
+   },
+   {
+    "path": "/jobs",
+    "label": "Jobs"
+   },
+   {
+    "path": "/talent-pool",
+    "label": "Talent Pool"
+   },
+   {
+    "path": "/insights",
+    "label": "Insights",
+    "note": "and every article"
+   },
+   {
+    "path": "/contact",
+    "label": "Contact Us"
+   },
+   {
+    "path": "/privacy",
+    "label": "Privacy policy"
+   },
+   {
+    "path": "/terms",
+    "label": "Terms of use"
+   },
+   {
+    "path": "/releases",
+    "label": "What’s New"
+   }
+  ],
+  "sections": [
+   {
+    "page": "home",
+    "path": "/",
+    "part": "strip",
+    "label": "Strip under the opening"
+   },
+   {
+    "page": "home",
+    "path": "/",
+    "part": "about",
+    "label": "Better workplaces"
+   },
+   {
+    "page": "home",
+    "path": "/",
+    "part": "services",
+    "label": "Services"
+   },
+   {
+    "page": "home",
+    "path": "/",
+    "part": "savings",
+    "label": "Savings calculator"
+   },
+   {
+    "page": "home",
+    "path": "/",
+    "part": "why",
+    "label": "Why Avenyra"
+   },
+   {
+    "page": "home",
+    "path": "/",
+    "part": "industries",
+    "label": "Industries"
+   },
+   {
+    "page": "home",
+    "path": "/",
+    "part": "process",
+    "label": "How we work"
+   },
+   {
+    "page": "home",
+    "path": "/",
+    "part": "whyKenya",
+    "label": "Why Kenya"
+   },
+   {
+    "page": "home",
+    "path": "/",
+    "part": "careers",
+    "label": "Careers"
+   },
+   {
+    "page": "home",
+    "path": "/",
+    "part": "portals",
+    "label": "Sign in (portals)"
+   },
+   {
+    "page": "home",
+    "path": "/",
+    "part": "insights",
+    "label": "Insights"
+   },
+   {
+    "page": "about",
+    "path": "/about",
+    "part": "who",
+    "label": "Who we are"
+   },
+   {
+    "page": "about",
+    "path": "/about",
+    "part": "vision",
+    "label": "Vision and mission"
+   },
+   {
+    "page": "about",
+    "path": "/about",
+    "part": "values",
+    "label": "Values"
+   },
+   {
+    "page": "about",
+    "path": "/about",
+    "part": "commitment",
+    "label": "Commitment"
+   },
+   {
+    "page": "services",
+    "path": "/services",
+    "part": "startingPoints",
+    "label": "Starting points"
+   },
+   {
+    "page": "services",
+    "path": "/services",
+    "part": "pillars",
+    "label": "Service pillars"
+   },
+   {
+    "page": "services",
+    "path": "/services",
+    "part": "process",
+    "label": "How we work"
+   },
+   {
+    "page": "industries",
+    "path": "/industries",
+    "part": "jump",
+    "label": "Jump to an industry"
+   },
+   {
+    "page": "careers",
+    "path": "/careers",
+    "part": "jobs",
+    "label": "Jobs"
+   },
+   {
+    "page": "careers",
+    "path": "/careers",
+    "part": "cv",
+    "label": "Register your CV"
+   },
+   {
+    "page": "careers",
+    "path": "/careers",
+    "part": "process",
+    "label": "How it works"
+   },
+   {
+    "page": "careers",
+    "path": "/careers",
+    "part": "fields",
+    "label": "Career fields"
+   }
+  ]
+ }
 }

@@ -19,25 +19,27 @@ const LegalPage = lazyPage(() => import('./pages/LegalPage'), 'src/pages/LegalPa
 const ReleasesPage = lazyPage(() => import('./pages/ReleasesPage'), 'src/pages/ReleasesPage.tsx')
 const CustomPage = lazyPage(() => import('./pages/CustomPage'), 'src/pages/CustomPage.tsx')
 import { copy } from './content/copy'
-import { settings } from './content/settings'
+import { pageEnabled } from './content/settings'
 
-const on = settings.pages
+/** Pages switched off in Site settings, or archived (Website → Archive), are left out. */
+const on = (path: string) => pageEnabled(path)
 
 type Entry = readonly [path: string, page: { preload: () => Promise<void>; file: string }]
 const page = (path: string, p: Entry[1]): Entry => [path, p]
-/** The site's pages, in the order they are matched. Sections switched off in Site settings are left out. */
+/** The site's pages, in the order they are matched. */
 const PAGES: Entry[] = [
   page('/', HomePage),
-  page('/about', AboutPage),
-  page('/services', ServicesPage),
-  page('/services/:slug', ServiceDetailPage),
-  ...(on.industries ? [page('/industries', IndustriesPage)] : []),
-  ...(on.careers ? [page('/careers', CareersPage), page('/jobs', JobsPage), page('/talent-pool', TalentPoolPage)] : []),
-  ...(on.insights ? [page('/insights', InsightsPage), page('/insights/:slug', InsightDetailPage)] : []),
-  page('/contact', ContactPage),
-  page('/privacy', LegalPage),
-  page('/terms', LegalPage),
-  ...(on.releases ? [page('/releases', ReleasesPage)] : []),
+  ...(on('/about') ? [page('/about', AboutPage)] : []),
+  ...(on('/services') ? [page('/services', ServicesPage), page('/services/:slug', ServiceDetailPage)] : []),
+  ...(on('/industries') ? [page('/industries', IndustriesPage)] : []),
+  ...(on('/careers') ? [page('/careers', CareersPage)] : []),
+  ...(on('/jobs') ? [page('/jobs', JobsPage)] : []),
+  ...(on('/talent-pool') ? [page('/talent-pool', TalentPoolPage)] : []),
+  ...(on('/insights') ? [page('/insights', InsightsPage), page('/insights/:slug', InsightDetailPage)] : []),
+  ...(on('/contact') ? [page('/contact', ContactPage)] : []),
+  ...(on('/privacy') ? [page('/privacy', LegalPage)] : []),
+  ...(on('/terms') ? [page('/terms', LegalPage)] : []),
+  ...(on('/releases') ? [page('/releases', ReleasesPage)] : []),
   page('/:slug', CustomPage),
 ]
 
@@ -74,19 +76,19 @@ export default function App() {
     <Suspense>
       <Routes>
         <Route path="/" element={<HomePage />} />
-        <Route path="/about" element={<AboutPage />} />
-        <Route path="/services" element={<ServicesPage />} />
-        <Route path="/services/:slug" element={<ServiceDetailPage />} />
-        {on.industries && <Route path="/industries" element={<IndustriesPage />} />}
-        {on.careers && <Route path="/careers" element={<CareersPage />} />}
-        {on.careers && <Route path="/jobs" element={<JobsPage />} />}
-        {on.careers && <Route path="/talent-pool" element={<TalentPoolPage />} />}
-        {on.insights && <Route path="/insights" element={<InsightsPage />} />}
-        {on.insights && <Route path="/insights/:slug" element={<InsightDetailPage />} />}
-        <Route path="/contact" element={<ContactPage />} />
-        <Route path="/privacy" element={<LegalPage doc="privacy" />} />
-        <Route path="/terms" element={<LegalPage doc="terms" />} />
-        {on.releases && <Route path="/releases" element={<ReleasesPage />} />}
+        {on('/about') && <Route path="/about" element={<AboutPage />} />}
+        {on('/services') && <Route path="/services" element={<ServicesPage />} />}
+        {on('/services') && <Route path="/services/:slug" element={<ServiceDetailPage />} />}
+        {on('/industries') && <Route path="/industries" element={<IndustriesPage />} />}
+        {on('/careers') && <Route path="/careers" element={<CareersPage />} />}
+        {on('/jobs') && <Route path="/jobs" element={<JobsPage />} />}
+        {on('/talent-pool') && <Route path="/talent-pool" element={<TalentPoolPage />} />}
+        {on('/insights') && <Route path="/insights" element={<InsightsPage />} />}
+        {on('/insights') && <Route path="/insights/:slug" element={<InsightDetailPage />} />}
+        {on('/contact') && <Route path="/contact" element={<ContactPage />} />}
+        {on('/privacy') && <Route path="/privacy" element={<LegalPage doc="privacy" />} />}
+        {on('/terms') && <Route path="/terms" element={<LegalPage doc="terms" />} />}
+        {on('/releases') && <Route path="/releases" element={<ReleasesPage />} />}
         <Route path="/:slug" element={<CustomPage />} />
         <Route path="*" element={<NotFound />} />
       </Routes>

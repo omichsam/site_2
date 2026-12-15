@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom'
 import styles from '../styles/site.module.css'
 import Layout from '../components/Layout'
+import Archivable from '../components/Archivable'
 import Reveal from '../components/Reveal'
 import PageHero from '../components/PageHero'
 import { ArrowRightIcon, CheckIcon, CompassIcon, PinIcon, TeamIcon } from '../components/icons'
@@ -27,97 +28,105 @@ export default function AboutPage() {
       <Extra at="start" />
 
       {/* Who we are */}
-      <section className={styles.section}>
-        <div className={`${styles.wrap} ${styles.workforceSplit}`}>
-          <Reveal className={styles.workforceText}>
-            <div className={styles.eyebrow}>{c.who.eyebrow}</div>
-            <h2>{c.who.title}</h2>
-            <p className={styles.workforceLede}>{c.who.text}</p>
-            <p className={styles.workforceLede}>{company.description}</p>
-          </Reveal>
-          <Reveal className={styles.collage}>
-            {c.who.photos.slice(0, 3).map((p, i) => (
-              <Photo key={i} src={p.src} className={[styles.collageA, styles.collageB, styles.collageC][i]} alt={p.alt} sizes="(max-width: 980px) 50vw, 320px" />
-            ))}
-            <span className={styles.collageBadge}><TeamIcon /> {company.tagline}</span>
-          </Reveal>
-        </div>
-      </section>
+      <Archivable page="about" part="who">
+        <section className={styles.section}>
+          <div className={`${styles.wrap} ${styles.workforceSplit}`}>
+            <Reveal className={styles.workforceText}>
+              <div className={styles.eyebrow}>{c.who.eyebrow}</div>
+              <h2>{c.who.title}</h2>
+              <p className={styles.workforceLede}>{c.who.text}</p>
+              <p className={styles.workforceLede}>{company.description}</p>
+            </Reveal>
+            <Reveal className={styles.collage}>
+              {c.who.photos.slice(0, 3).map((p, i) => (
+                <Photo key={i} src={p.src} className={[styles.collageA, styles.collageB, styles.collageC][i]} alt={p.alt} sizes="(max-width: 980px) 50vw, 320px" />
+              ))}
+              <span className={styles.collageBadge}><TeamIcon /> {company.tagline}</span>
+            </Reveal>
+          </div>
+        </section>
+      </Archivable>
 
       {/* Vision and mission */}
-      <section className={`${styles.section} ${styles.sectionAlt}`}>
-        <div className={`${styles.wrap} ${styles.twoCards}`}>
-          <Reveal className={`${styles.infoCard} ${styles.infoCardPhoto}`}>
-            <Photo src={c.vision.image} alt="" sizes="(max-width: 980px) 100vw, 560px" />
-            <span className={styles.solutionEyebrowDark}>{c.vision.eyebrow}</span>
-            <h2>{c.vision.title}</h2>
-            <p>{c.vision.text}</p>
-          </Reveal>
-          <Reveal className={`${styles.infoCard} ${styles.infoCardDark} ${styles.infoCardPhoto}`} delay={120}>
-            <Photo src={c.mission.image} alt="" sizes="(max-width: 980px) 100vw, 560px" />
-            <span className={styles.solutionEyebrow}>{c.mission.eyebrow}</span>
-            <h2>{c.mission.title}</h2>
-            <p>{c.mission.text}</p>
-          </Reveal>
-        </div>
-      </section>
+      <Archivable page="about" part="vision">
+        <section className={`${styles.section} ${styles.sectionAlt}`}>
+          <div className={`${styles.wrap} ${styles.twoCards}`}>
+            <Reveal className={`${styles.infoCard} ${styles.infoCardPhoto}`}>
+              <Photo src={c.vision.image} alt="" sizes="(max-width: 980px) 100vw, 560px" />
+              <span className={styles.solutionEyebrowDark}>{c.vision.eyebrow}</span>
+              <h2>{c.vision.title}</h2>
+              <p>{c.vision.text}</p>
+            </Reveal>
+            <Reveal className={`${styles.infoCard} ${styles.infoCardDark} ${styles.infoCardPhoto}`} delay={120}>
+              <Photo src={c.mission.image} alt="" sizes="(max-width: 980px) 100vw, 560px" />
+              <span className={styles.solutionEyebrow}>{c.mission.eyebrow}</span>
+              <h2>{c.mission.title}</h2>
+              <p>{c.mission.text}</p>
+            </Reveal>
+          </div>
+        </section>
+      </Archivable>
 
       {/* Values */}
-      <section className={styles.section}>
-        <div className={styles.wrap}>
-          <Reveal className={`${styles.secHead} ${styles.secHeadRow}`}>
-            <div>
-              <div className={styles.eyebrow}>{c.values.eyebrow}</div>
-              <h2>{c.values.title}</h2>
+      <Archivable page="about" part="values">
+        <section className={styles.section}>
+          <div className={styles.wrap}>
+            <Reveal className={`${styles.secHead} ${styles.secHeadRow}`}>
+              <div>
+                <div className={styles.eyebrow}>{c.values.eyebrow}</div>
+                <h2>{c.values.title}</h2>
+              </div>
+              <p>{c.values.text}</p>
+            </Reveal>
+            <div className={styles.valueGrid}>
+              {values.map((value, i) => (
+                <Reveal key={value.title} delay={(i % 3) * 100} className={styles.valueCard}>
+                  <span className={styles.whyItemNum}>{String(i + 1).padStart(2, '0')}</span>
+                  <h3>{value.title}</h3>
+                  <p>{value.text}</p>
+                </Reveal>
+              ))}
             </div>
-            <p>{c.values.text}</p>
-          </Reveal>
-          <div className={styles.valueGrid}>
-            {values.map((value, i) => (
-              <Reveal key={value.title} delay={(i % 3) * 100} className={styles.valueCard}>
-                <span className={styles.whyItemNum}>{String(i + 1).padStart(2, '0')}</span>
-                <h3>{value.title}</h3>
-                <p>{value.text}</p>
-              </Reveal>
-            ))}
           </div>
-        </div>
-      </section>
+        </section>
+      </Archivable>
 
       {/* Commitment */}
-      <section className={`${styles.section} ${styles.sectionAlt}`}>
-        <div className={`${styles.wrap} ${styles.workforceSplit}`}>
-          <Reveal className={styles.workforceMedia}>
-            <div className={styles.workforcePhoto}>
-              <Photo src={c.commitment.photo.src} alt={c.commitment.photo.alt} />
-            </div>
-            <div className={styles.workforceBadge}>
-              <span className={styles.workforceBadgeIcon}><CheckIcon /></span>
-              <span>
-                <b>{c.commitment.badgeTitle}</b>
-                <small>{c.commitment.badgeDetail}</small>
-              </span>
-            </div>
-          </Reveal>
-          <Reveal className={styles.workforceText}>
-            <div className={styles.eyebrow}>{c.commitment.eyebrow}</div>
-            <h2>{c.commitment.title}</h2>
-            <p className={styles.workforceLede}>{c.commitment.text}</p>
-            <ul className={styles.workforceList}>
-              {principles.map((item, i) => (
-                <li key={item.title}>
-                  <span className={styles.workforceListIcon}>{[<TeamIcon key="a" />, <CompassIcon key="b" />, <CheckIcon key="c" />][i % 3]}</span>
-                  <span>
-                    <b>{item.title}</b>
-                    <span>{item.text}</span>
-                  </span>
-                </li>
-              ))}
-            </ul>
-            <Link to="/contact" className={styles.workforceLink}>{c.commitment.link} <ArrowRightIcon /></Link>
-          </Reveal>
-        </div>
-      </section>
+      <Archivable page="about" part="commitment">
+        <section className={`${styles.section} ${styles.sectionAlt}`}>
+          <div className={`${styles.wrap} ${styles.workforceSplit}`}>
+            <Reveal className={styles.workforceMedia}>
+              <div className={styles.workforcePhoto}>
+                <Photo src={c.commitment.photo.src} alt={c.commitment.photo.alt} />
+              </div>
+              <div className={styles.workforceBadge}>
+                <span className={styles.workforceBadgeIcon}><CheckIcon /></span>
+                <span>
+                  <b>{c.commitment.badgeTitle}</b>
+                  <small>{c.commitment.badgeDetail}</small>
+                </span>
+              </div>
+            </Reveal>
+            <Reveal className={styles.workforceText}>
+              <div className={styles.eyebrow}>{c.commitment.eyebrow}</div>
+              <h2>{c.commitment.title}</h2>
+              <p className={styles.workforceLede}>{c.commitment.text}</p>
+              <ul className={styles.workforceList}>
+                {principles.map((item, i) => (
+                  <li key={item.title}>
+                    <span className={styles.workforceListIcon}>{[<TeamIcon key="a" />, <CompassIcon key="b" />, <CheckIcon key="c" />][i % 3]}</span>
+                    <span>
+                      <b>{item.title}</b>
+                      <span>{item.text}</span>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+              <Link to="/contact" className={styles.workforceLink}>{c.commitment.link} <ArrowRightIcon /></Link>
+            </Reveal>
+          </div>
+        </section>
+      </Archivable>
 
     </Layout>
   )

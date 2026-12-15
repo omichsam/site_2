@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom'
 import styles from '../styles/site.module.css'
 import Layout from '../components/Layout'
+import Archivable from '../components/Archivable'
 import Reveal from '../components/Reveal'
 import PageHero from '../components/PageHero'
 import { ArrowRightIcon, CheckIcon, PinIcon } from '../components/icons'
@@ -30,16 +31,18 @@ export default function IndustriesPage() {
       <Extra at="start" />
 
       {/* Jump grid */}
-      <section className={styles.section} style={{ paddingTop: 56, paddingBottom: 40 }}>
-        <div className={`${styles.wrap} ${styles.sectorJump}`}>
-          {industries.map((industry) => (
-            <a key={industry.slug} href={`#${industry.slug}`} className={styles.sectorJumpItem}>
-              <Photo src={industry.image} alt="" sizes="(max-width: 560px) 45vw, 140px" />
-              <span>{industry.title}</span>
-            </a>
-          ))}
-        </div>
-      </section>
+      <Archivable page="industries" part="jump">
+        <section className={styles.section} style={{ paddingTop: 56, paddingBottom: 40 }}>
+          <div className={`${styles.wrap} ${styles.sectorJump}`}>
+            {industries.map((industry) => (
+              <a key={industry.slug} href={`#${industry.slug}`} className={styles.sectorJumpItem}>
+                <Photo src={industry.image} alt="" sizes="(max-width: 560px) 45vw, 140px" />
+                <span>{industry.title}</span>
+              </a>
+            ))}
+          </div>
+        </section>
+      </Archivable>
 
       {industries.map((industry, i) => (
         <section key={industry.slug} id={industry.slug} className={`${styles.section} ${i % 2 === 0 ? styles.sectionAlt : ''}`}>

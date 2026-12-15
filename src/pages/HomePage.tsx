@@ -13,7 +13,8 @@ import Photo from '../components/Photo'
 import IndustrySlides from '../components/IndustrySlides'
 import Extra from '../components/Extra'
 import { copy } from '../content/copy'
-import { settings } from '../content/settings'
+import { pageEnabled } from '../content/settings'
+import Archivable from '../components/Archivable'
 import { CRM_API } from '../lib/portal'
 import SavingsCalculator from '../components/SavingsCalculator'
 import MobileCollapse from '../components/MobileCollapse'
@@ -63,195 +64,118 @@ export default function HomePage() {
       <Extra at="start" />
 
       {/* ================= STRIP ================= */}
-      <div className={styles.strip}>
-        <div className={styles.wrap}>
-          <span className={styles.stripLabel}>{company.tagline}</span>
-          <div className={styles.stripItems}>
-            {c.strip.map((item) => (
-              <span key={item}>{item}</span>
-            ))}
+      <Archivable page="home" part="strip">
+        <div className={styles.strip}>
+          <div className={styles.wrap}>
+            <span className={styles.stripLabel}>{company.tagline}</span>
+            <div className={styles.stripItems}>
+              {c.strip.map((item) => (
+                <span key={item}>{item}</span>
+              ))}
+            </div>
           </div>
         </div>
-      </div>
+      </Archivable>
 
       {/* ================= BETTER WORKPLACES ================= */}
-      <section className={`${styles.section} ${styles.workforceSection}`}>
-        <div className={`${styles.wrap} ${styles.workforceSplit}`}>
-          <Reveal className={styles.workforceMedia}>
-            <div className={styles.workforcePhoto}>
-              <Photo src={c.about.photo.src} alt={c.about.photo.alt} style={{ objectPosition: 'center 30%' }} />
-            </div>
-            <div className={styles.workforceInset}>
-              <Photo src={c.about.inset.src} alt={c.about.inset.alt} sizes="200px" />
-            </div>
-            <div className={styles.workforceBadge}>
-              <span className={styles.workforceBadgeIcon}><TeamIcon /></span>
-              <span>
-                <b>{c.about.badgeTitle}</b>
-                <small>{c.about.badgeDetail}</small>
-              </span>
-            </div>
-          </Reveal>
+      <Archivable page="home" part="about">
+        <section className={`${styles.section} ${styles.workforceSection}`}>
+          <div className={`${styles.wrap} ${styles.workforceSplit}`}>
+            <Reveal className={styles.workforceMedia}>
+              <div className={styles.workforcePhoto}>
+                <Photo src={c.about.photo.src} alt={c.about.photo.alt} style={{ objectPosition: 'center 30%' }} />
+              </div>
+              <div className={styles.workforceInset}>
+                <Photo src={c.about.inset.src} alt={c.about.inset.alt} sizes="200px" />
+              </div>
+              <div className={styles.workforceBadge}>
+                <span className={styles.workforceBadgeIcon}><TeamIcon /></span>
+                <span>
+                  <b>{c.about.badgeTitle}</b>
+                  <small>{c.about.badgeDetail}</small>
+                </span>
+              </div>
+            </Reveal>
 
-          <Reveal className={styles.workforceText}>
-            <div className={styles.eyebrow}>{c.about.eyebrow}</div>
-            <h2>{c.about.title}</h2>
-            <p className={styles.workforceLede}>{c.about.text}</p>
-            {/* Phones: the principles fold under one tappable line. */}
-            <MobileCollapse label={`Our principles (${principles.length})`}>
-              <ul className={styles.workforceList}>
-                {principles.map((item, i) => (
-                  <li key={item.title}>
-                    <span className={styles.workforceListIcon}>{PRINCIPLE_ICONS[i % 3]}</span>
-                    <span>
-                      <b>{item.title}</b>
-                      <span>{item.text}</span>
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            </MobileCollapse>
-            <Link to="/about" className={`${styles.workforceLink} ${styles.moreLink}`}>
-              {c.about.link} <ArrowRightIcon />
-            </Link>
-          </Reveal>
-        </div>
-      </section>
+            <Reveal className={styles.workforceText}>
+              <div className={styles.eyebrow}>{c.about.eyebrow}</div>
+              <h2>{c.about.title}</h2>
+              <p className={styles.workforceLede}>{c.about.text}</p>
+              {/* Phones: the principles fold under one tappable line. */}
+              <MobileCollapse label={`Our principles (${principles.length})`}>
+                <ul className={styles.workforceList}>
+                  {principles.map((item, i) => (
+                    <li key={item.title}>
+                      <span className={styles.workforceListIcon}>{PRINCIPLE_ICONS[i % 3]}</span>
+                      <span>
+                        <b>{item.title}</b>
+                        <span>{item.text}</span>
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </MobileCollapse>
+              {pageEnabled('/about') && (
+                <Link to="/about" className={`${styles.workforceLink} ${styles.moreLink}`}>
+                  {c.about.link} <ArrowRightIcon />
+                </Link>
+              )}
+            </Reveal>
+          </div>
+        </section>
+      </Archivable>
 
       {/* ================= SERVICES (tabs + crossfading photo) ================= */}
-      <section id="services" className={`${styles.section} ${styles.sectionAlt}`}>
-        <div className={styles.wrap}>
-          <Reveal className={`${styles.secHead} ${styles.secHeadRow}`}>
-            <div>
-              <div className={styles.eyebrow}>{c.services.eyebrow}</div>
-              <h2>{c.services.title}</h2>
-            </div>
-            <p>{c.services.text}</p>
-          </Reveal>
-          <Reveal>
-            <ServicesTabs />
-          </Reveal>
-        </div>
-      </section>
+      <Archivable page="home" part="services">
+        <section id="services" className={`${styles.section} ${styles.sectionAlt}`}>
+          <div className={styles.wrap}>
+            <Reveal className={`${styles.secHead} ${styles.secHeadRow}`}>
+              <div>
+                <div className={styles.eyebrow}>{c.services.eyebrow}</div>
+                <h2>{c.services.title}</h2>
+              </div>
+              <p>{c.services.text}</p>
+            </Reveal>
+            <Reveal>
+              <ServicesTabs />
+            </Reveal>
+          </div>
+        </section>
+      </Archivable>
 
       {/* The cost comparison sits with the services, before the longer story. */}
-      <SavingsCalculator />
+      <Archivable page="home" part="savings"><SavingsCalculator /></Archivable>
 
       {/* ================= WHY AVENYRA (mosaic + list) ================= */}
-      <section className={styles.section}>
-        <div className={`${styles.wrap} ${styles.why}`}>
-          <Reveal className={styles.mosaic}>
-            <div className={`${styles.mosaicTile} ${styles.mosaicMain}`}>
-              <Photo src={c.why.photo.src} className={styles.mosaicImg} alt={c.why.photo.alt} style={{ objectPosition: 'center 25%' }} />
-              <div className={styles.whyVisualTag}><PinIcon size={14} /> {c.why.photoTag}</div>
-              <h3>{c.why.photoTitle}</h3>
-            </div>
-            <div className={styles.mosaicTile}>
-              <Photo src={c.why.photo2.src} className={styles.mosaicImg} sizes="(max-width: 720px) 50vw, 240px" alt={c.why.photo2.alt} />
-            </div>
-            <div className={`${styles.mosaicTile} ${styles.mosaicNote}`}>
-              <TeamIcon size={20} />
-              <b>{c.why.noteTitle}</b>
-              <span>{c.why.noteText}</span>
-            </div>
-          </Reveal>
-
-          <div>
-            <Reveal className={styles.secHead} style={{ marginBottom: 8 }}>
-              <div className={styles.eyebrow}>{c.why.eyebrow}</div>
-              <h2>{c.why.title}</h2>
-            </Reveal>
-            <MobileCollapse label={`How we work with you (${differentiators.length})`}>
-              <div className={styles.whyList}>
-                {differentiators.map((item, i) => (
-                  <Reveal key={item.title} delay={i * 100} className={styles.whyItem}>
-                    <div className={styles.whyItemNum}>{String(i + 1).padStart(2, '0')}</div>
-                    <div>
-                      <h3>{item.title}</h3>
-                      <p>{item.text}</p>
-                    </div>
-                  </Reveal>
-                ))}
+      <Archivable page="home" part="why">
+        <section className={styles.section}>
+          <div className={`${styles.wrap} ${styles.why}`}>
+            <Reveal className={styles.mosaic}>
+              <div className={`${styles.mosaicTile} ${styles.mosaicMain}`}>
+                <Photo src={c.why.photo.src} className={styles.mosaicImg} alt={c.why.photo.alt} style={{ objectPosition: 'center 25%' }} />
+                <div className={styles.whyVisualTag}><PinIcon size={14} /> {c.why.photoTag}</div>
+                <h3>{c.why.photoTitle}</h3>
               </div>
-            </MobileCollapse>
-          </div>
-        </div>
-      </section>
-
-      {/* ================= INDUSTRIES (photo tiles) ================= */}
-      {settings.pages.industries && industries.length > 0 && <section className={`${styles.section} ${styles.sectionAlt}`}>
-        <div className={styles.wrap}>
-          <Reveal className={`${styles.secHead} ${styles.secHeadRow}`}>
-            <div>
-              <div className={styles.eyebrow}>{c.industries.eyebrow}</div>
-              <h2>{c.industries.title}</h2>
-            </div>
-            <p>{c.industries.text}</p>
-          </Reveal>
-          <IndustrySlides>
-            {industries.map((industry, i) => (
-              <Reveal key={industry.slug} delay={(i % 4) * 90}>
-                <Link to={`/industries#${industry.slug}`} className={styles.industryTile}>
-                  <Photo src={industry.image} alt={industry.imageAlt} sizes="(max-width: 720px) 100vw, 560px" />
-                  <span className={styles.industryTileBody}>
-                    <span className={styles.industryTileNum}>{String(i + 1).padStart(2, '0')}</span>
-                    <b>{industry.title}</b>
-                    <small>{industry.introduction}</small>
-                  </span>
-                </Link>
-              </Reveal>
-            ))}
-          </IndustrySlides>
-        </div>
-      </section>}
-
-      {/* ================= HOW WE WORK ================= */}
-      <section className={styles.processBand}>
-        <div className={styles.wrap}>
-          <Reveal className={styles.processHead}>
-            <div>
-              <div className={`${styles.eyebrow} ${styles.eyebrowLight}`}>{c.process.eyebrow}</div>
-              <h2>{c.process.title}</h2>
-            </div>
-            <p>{c.process.text}</p>
-          </Reveal>
-          <Reveal className={styles.timeline}>
-            <div className={styles.timelineTrack} aria-hidden="true" />
-            <ol className={styles.timelineSteps}>
-              {process.map((step, i) => (
-                <li key={step.step} className={styles.timelineStep}>
-                  <span className={styles.timelineNode} aria-hidden="true">{step.step}</span>
-                  <h3>
-                    <span className={styles.visuallyHidden}>Stage {i + 1}: </span>
-                    {step.title}
-                  </h3>
-                  <p>{step.text}</p>
-                </li>
-              ))}
-            </ol>
-          </Reveal>
-        </div>
-      </section>
-
-      {/* ================= WHY KENYA ================= */}
-      {c.whyKenya.show && c.whyKenya.items.length > 0 && (
-        <section id="why-kenya" className={`${styles.section} ${styles.sectionAlt}`}>
-          <div className={styles.wrap}>
-            <Reveal className={styles.secHead}>
-              <div className={styles.eyebrow}>{c.whyKenya.eyebrow}</div>
-              <h2>{c.whyKenya.title}</h2>
+              <div className={styles.mosaicTile}>
+                <Photo src={c.why.photo2.src} className={styles.mosaicImg} sizes="(max-width: 720px) 50vw, 240px" alt={c.why.photo2.alt} />
+              </div>
+              <div className={`${styles.mosaicTile} ${styles.mosaicNote}`}>
+                <TeamIcon size={20} />
+                <b>{c.why.noteTitle}</b>
+                <span>{c.why.noteText}</span>
+              </div>
             </Reveal>
-            <div className={styles.detailSplit}>
-              {c.whyKenya.photo.src && (
-                <Reveal className={`${styles.detailPhoto} ${styles.phoneHide}`}>
-                  <Photo src={c.whyKenya.photo.src} alt={c.whyKenya.photo.alt} />
-                </Reveal>
-              )}
-              <MobileCollapse label={`See the ${c.whyKenya.items.length} reasons`}>
-                <div className={styles.detailCards}>
-                  {c.whyKenya.items.map((item, i) => (
-                    <Reveal key={i} delay={i * 80} className={styles.detailCard}>
-                      <span className={styles.whyItemNum}>{String(i + 1).padStart(2, '0')}</span>
+
+            <div>
+              <Reveal className={styles.secHead} style={{ marginBottom: 8 }}>
+                <div className={styles.eyebrow}>{c.why.eyebrow}</div>
+                <h2>{c.why.title}</h2>
+              </Reveal>
+              <MobileCollapse label={`How we work with you (${differentiators.length})`}>
+                <div className={styles.whyList}>
+                  {differentiators.map((item, i) => (
+                    <Reveal key={item.title} delay={i * 100} className={styles.whyItem}>
+                      <div className={styles.whyItemNum}>{String(i + 1).padStart(2, '0')}</div>
                       <div>
                         <h3>{item.title}</h3>
                         <p>{item.text}</p>
@@ -263,99 +187,198 @@ export default function HomePage() {
             </div>
           </div>
         </section>
-      )}
+      </Archivable>
+
+      {/* ================= INDUSTRIES (photo tiles) ================= */}
+      <Archivable page="home" part="industries">
+        {pageEnabled('/industries') && industries.length > 0 && <section className={`${styles.section} ${styles.sectionAlt}`}>
+          <div className={styles.wrap}>
+            <Reveal className={`${styles.secHead} ${styles.secHeadRow}`}>
+              <div>
+                <div className={styles.eyebrow}>{c.industries.eyebrow}</div>
+                <h2>{c.industries.title}</h2>
+              </div>
+              <p>{c.industries.text}</p>
+            </Reveal>
+            <IndustrySlides>
+              {industries.map((industry, i) => (
+                <Reveal key={industry.slug} delay={(i % 4) * 90}>
+                  <Link to={`/industries#${industry.slug}`} className={styles.industryTile}>
+                    <Photo src={industry.image} alt={industry.imageAlt} sizes="(max-width: 720px) 100vw, 560px" />
+                    <span className={styles.industryTileBody}>
+                      <span className={styles.industryTileNum}>{String(i + 1).padStart(2, '0')}</span>
+                      <b>{industry.title}</b>
+                      <small>{industry.introduction}</small>
+                    </span>
+                  </Link>
+                </Reveal>
+              ))}
+            </IndustrySlides>
+          </div>
+        </section>}
+      </Archivable>
+
+      {/* ================= HOW WE WORK ================= */}
+      <Archivable page="home" part="process">
+        <section className={styles.processBand}>
+          <div className={styles.wrap}>
+            <Reveal className={styles.processHead}>
+              <div>
+                <div className={`${styles.eyebrow} ${styles.eyebrowLight}`}>{c.process.eyebrow}</div>
+                <h2>{c.process.title}</h2>
+              </div>
+              <p>{c.process.text}</p>
+            </Reveal>
+            <Reveal className={styles.timeline}>
+              <div className={styles.timelineTrack} aria-hidden="true" />
+              <ol className={styles.timelineSteps}>
+                {process.map((step, i) => (
+                  <li key={step.step} className={styles.timelineStep}>
+                    <span className={styles.timelineNode} aria-hidden="true">{step.step}</span>
+                    <h3>
+                      <span className={styles.visuallyHidden}>Stage {i + 1}: </span>
+                      {step.title}
+                    </h3>
+                    <p>{step.text}</p>
+                  </li>
+                ))}
+              </ol>
+            </Reveal>
+          </div>
+        </section>
+      </Archivable>
+
+      {/* ================= WHY KENYA ================= */}
+      <Archivable page="home" part="whyKenya">
+        {c.whyKenya.show && c.whyKenya.items.length > 0 && (
+          <section id="why-kenya" className={`${styles.section} ${styles.sectionAlt}`}>
+            <div className={styles.wrap}>
+              <Reveal className={styles.secHead}>
+                <div className={styles.eyebrow}>{c.whyKenya.eyebrow}</div>
+                <h2>{c.whyKenya.title}</h2>
+              </Reveal>
+              <div className={styles.detailSplit}>
+                {c.whyKenya.photo.src && (
+                  <Reveal className={`${styles.detailPhoto} ${styles.phoneHide}`}>
+                    <Photo src={c.whyKenya.photo.src} alt={c.whyKenya.photo.alt} />
+                  </Reveal>
+                )}
+                <MobileCollapse label={`See the ${c.whyKenya.items.length} reasons`}>
+                  <div className={styles.detailCards}>
+                    {c.whyKenya.items.map((item, i) => (
+                      <Reveal key={i} delay={i * 80} className={styles.detailCard}>
+                        <span className={styles.whyItemNum}>{String(i + 1).padStart(2, '0')}</span>
+                        <div>
+                          <h3>{item.title}</h3>
+                          <p>{item.text}</p>
+                        </div>
+                      </Reveal>
+                    ))}
+                  </div>
+                </MobileCollapse>
+              </div>
+            </div>
+          </section>
+        )}
+      </Archivable>
 
       {/* ================= CAREERS (photo collage) ================= */}
-      {settings.pages.careers && <section className={styles.section}>
-        <div className={`${styles.wrap} ${styles.careersSplit}`}>
-          <Reveal className={styles.workforceText}>
-            <div className={styles.eyebrow}>{c.careers.eyebrow}</div>
-            <h2>{c.careers.title}</h2>
-            <p className={styles.workforceLede}>{c.careers.text}</p>
-            <div className={`${styles.heroCtas} ${styles.heroCtasRow}`}>
-              <Link to="/careers" className={`${styles.btn} ${styles.btnPrimary}`}>
-                <span className={styles.labelLong}>{c.careers.ctaPrimary}</span>
-                <span className={styles.labelShort}>{c.careers.ctaPrimaryShort}</span>
-              </Link>
-              <Link to="/careers#submit-cv" className={`${styles.btn} ${styles.btnGhost}`}>
-                <span className={styles.labelLong}>{c.careers.ctaSecondary}</span>
-                <span className={styles.labelShort}>{c.careers.ctaSecondaryShort}</span>
-                <ArrowRightIcon />
-              </Link>
-            </div>
-          </Reveal>
-          <Reveal className={`${styles.collage} ${styles.phoneHide}`}>
-            {c.careers.photos.slice(0, 3).map((p, i) => (
-              <Photo key={i} src={p.src} className={[styles.collageA, styles.collageB, styles.collageC][i]} sizes="(max-width: 980px) 50vw, 320px" alt={p.alt} />
-            ))}
-            <span className={styles.collageBadge}><CheckIcon /> {c.careers.badge}</span>
-          </Reveal>
-        </div>
-      </section>}
+      <Archivable page="home" part="careers">
+        {pageEnabled('/careers') && <section className={styles.section}>
+          <div className={`${styles.wrap} ${styles.careersSplit}`}>
+            <Reveal className={styles.workforceText}>
+              <div className={styles.eyebrow}>{c.careers.eyebrow}</div>
+              <h2>{c.careers.title}</h2>
+              <p className={styles.workforceLede}>{c.careers.text}</p>
+              <div className={`${styles.heroCtas} ${styles.heroCtasRow}`}>
+                <Link to="/careers" className={`${styles.btn} ${styles.btnPrimary}`}>
+                  <span className={styles.labelLong}>{c.careers.ctaPrimary}</span>
+                  <span className={styles.labelShort}>{c.careers.ctaPrimaryShort}</span>
+                </Link>
+                <Link to="/careers#submit-cv" className={`${styles.btn} ${styles.btnGhost}`}>
+                  <span className={styles.labelLong}>{c.careers.ctaSecondary}</span>
+                  <span className={styles.labelShort}>{c.careers.ctaSecondaryShort}</span>
+                  <ArrowRightIcon />
+                </Link>
+              </div>
+            </Reveal>
+            <Reveal className={`${styles.collage} ${styles.phoneHide}`}>
+              {c.careers.photos.slice(0, 3).map((p, i) => (
+                <Photo key={i} src={p.src} className={[styles.collageA, styles.collageB, styles.collageC][i]} sizes="(max-width: 980px) 50vw, 320px" alt={p.alt} />
+              ))}
+              <span className={styles.collageBadge}><CheckIcon /> {c.careers.badge}</span>
+            </Reveal>
+          </div>
+        </section>}
+      </Archivable>
 
       {/* ================= PORTALS (sign in: applicants, employers, staff) ================= */}
-      {CRM_API && <section id="portals" className={`${styles.section} ${styles.sectionAlt}`}>
-        <div className={styles.wrap}>
-          <Reveal className={`${styles.secHead} ${styles.secHeadRow}`}>
-            <div>
-              <div className={styles.eyebrow}>{c.portals.eyebrow}</div>
-              <h2>{c.portals.title}</h2>
+      <Archivable page="home" part="portals">
+        {CRM_API && <section id="portals" className={`${styles.section} ${styles.sectionAlt}`}>
+          <div className={styles.wrap}>
+            <Reveal className={`${styles.secHead} ${styles.secHeadRow}`}>
+              <div>
+                <div className={styles.eyebrow}>{c.portals.eyebrow}</div>
+                <h2>{c.portals.title}</h2>
+              </div>
+              <p>{c.portals.text}</p>
+            </Reveal>
+            {/* Three compact cards: icon and title, one line, one button. */}
+            <div className={styles.portalGrid}>
+              {([
+                [c.portals.applicant, `${CRM_API}/account`, <CompassIcon key="a" size={18} />, 'featured'],
+                [c.portals.client, `${CRM_API}/client`, <TeamIcon key="c" size={18} />, 'dark'],
+                [c.portals.recruiter, `${CRM_API}/`, <CheckIcon key="s" size={16} />, 'ghost'],
+              ] as const).map(([p, href, iconEl, tone], i) => (
+                <Reveal key={href} delay={i * 90} className={`${styles.portalCard} ${tone === 'featured' ? styles.portalCardFeatured : ''}`}>
+                  <div className={styles.portalTop}>
+                    <span className={styles.portalIcon} aria-hidden="true">{iconEl}</span>
+                    <h3>{p.title}</h3>
+                  </div>
+                  <p>{p.text}</p>
+                  <a href={href} className={`${styles.btn} ${tone === 'featured' ? styles.btnPrimary : tone === 'dark' ? styles.portalBtnDark : styles.btnGhost} ${styles.portalBtn}`} rel="noopener">
+                    {p.cta} <ArrowRightIcon />
+                  </a>
+                  <small className={styles.portalNote}>{p.note}</small>
+                </Reveal>
+              ))}
             </div>
-            <p>{c.portals.text}</p>
-          </Reveal>
-          {/* Three compact cards: icon and title, one line, one button. */}
-          <div className={styles.portalGrid}>
-            {([
-              [c.portals.applicant, `${CRM_API}/account`, <CompassIcon key="a" size={18} />, 'featured'],
-              [c.portals.client, `${CRM_API}/client`, <TeamIcon key="c" size={18} />, 'dark'],
-              [c.portals.recruiter, `${CRM_API}/`, <CheckIcon key="s" size={16} />, 'ghost'],
-            ] as const).map(([p, href, iconEl, tone], i) => (
-              <Reveal key={href} delay={i * 90} className={`${styles.portalCard} ${tone === 'featured' ? styles.portalCardFeatured : ''}`}>
-                <div className={styles.portalTop}>
-                  <span className={styles.portalIcon} aria-hidden="true">{iconEl}</span>
-                  <h3>{p.title}</h3>
-                </div>
-                <p>{p.text}</p>
-                <a href={href} className={`${styles.btn} ${tone === 'featured' ? styles.btnPrimary : tone === 'dark' ? styles.portalBtnDark : styles.btnGhost} ${styles.portalBtn}`} rel="noopener">
-                  {p.cta} <ArrowRightIcon />
-                </a>
-                <small className={styles.portalNote}>{p.note}</small>
-              </Reveal>
-            ))}
           </div>
-        </div>
-      </section>}
+        </section>}
+      </Archivable>
 
       {/* ================= INSIGHTS ================= */}
-      {settings.pages.insights && articles.length > 0 && <section className={styles.section}>
-        <div className={styles.wrap}>
-          <Reveal className={`${styles.secHead} ${styles.secHeadRow}`}>
-            <div>
-              <div className={styles.eyebrow}>{c.insights.eyebrow}</div>
-              <h2>{c.insights.title}</h2>
+      <Archivable page="home" part="insights">
+        {pageEnabled('/insights') && articles.length > 0 && <section className={styles.section}>
+          <div className={styles.wrap}>
+            <Reveal className={`${styles.secHead} ${styles.secHeadRow}`}>
+              <div>
+                <div className={styles.eyebrow}>{c.insights.eyebrow}</div>
+                <h2>{c.insights.title}</h2>
+              </div>
+              <Link to="/insights" className={styles.workforceLink}>{c.insights.link} <ArrowRightIcon /></Link>
+            </Reveal>
+            <div className={styles.articleGrid}>
+              {articles.slice(0, c.insights.count).map((article, i) => (
+                <Reveal key={article.slug} delay={i * 110} className={`${styles.audienceCard} ${i > 0 ? styles.articleCompact : ''}`}>
+                  <Link to={`/insights/${article.slug}`} className={styles.audienceLink}>
+                    <div className={styles.audienceMedia}>
+                      <Photo src={article.image} alt={article.imageAlt} sizes="(max-width: 720px) 100vw, 380px" />
+                      <span className={styles.audienceTag}>{article.category}</span>
+                    </div>
+                    <div className={styles.audienceBody}>
+                      <small className={styles.articleDate}>{longDate(article.date)}</small>
+                      <h3>{article.title}</h3>
+                      <p>{article.description}</p>
+                      <span className={styles.audienceCta}>{copy.insights.readMore} <ArrowRightIcon size={14} /></span>
+                    </div>
+                  </Link>
+                </Reveal>
+              ))}
             </div>
-            <Link to="/insights" className={styles.workforceLink}>{c.insights.link} <ArrowRightIcon /></Link>
-          </Reveal>
-          <div className={styles.articleGrid}>
-            {articles.slice(0, c.insights.count).map((article, i) => (
-              <Reveal key={article.slug} delay={i * 110} className={`${styles.audienceCard} ${i > 0 ? styles.articleCompact : ''}`}>
-                <Link to={`/insights/${article.slug}`} className={styles.audienceLink}>
-                  <div className={styles.audienceMedia}>
-                    <Photo src={article.image} alt={article.imageAlt} sizes="(max-width: 720px) 100vw, 380px" />
-                    <span className={styles.audienceTag}>{article.category}</span>
-                  </div>
-                  <div className={styles.audienceBody}>
-                    <small className={styles.articleDate}>{longDate(article.date)}</small>
-                    <h3>{article.title}</h3>
-                    <p>{article.description}</p>
-                    <span className={styles.audienceCta}>{copy.insights.readMore} <ArrowRightIcon size={14} /></span>
-                  </div>
-                </Link>
-              </Reveal>
-            ))}
           </div>
-        </div>
-      </section>}
+        </section>}
+      </Archivable>
     </Layout>
   )
 }
