@@ -2,6 +2,7 @@
 // Company; contact details, menus and form options live in settings.ts.
 import { fromCms } from './cms'
 import { customPages } from './blocks'
+import { linkLive } from './live'
 import { pageEnabled, settings, telHref, visible, type NavItem } from './settings'
 
 const defaults = {
@@ -120,7 +121,8 @@ export const contactDetails = [
   { label: 'Email', value: CONTACT.email, href: `mailto:${CONTACT.email}` },
 ]
 
-const menu = visible(settings.navigation.items).filter((item) => pageEnabled(item.href))
+// Menus leave out what isn't on the website: pages switched off or archived, archived items (live.ts).
+const menu = visible(settings.navigation.items).filter((item) => linkLive(item.href))
 const extraPages = customPages.filter((p) => p.showInNav).map((p) => ({ label: p.title, href: `/${p.slug}`, visible: true }))
 const contactAt = menu.findIndex((item) => item.href === '/contact')
 
@@ -129,7 +131,7 @@ export const nav = contactAt >= 0 ? [...menu.slice(0, contactAt), ...extraPages,
 
 /** Footer "Company" links, plus custom pages chosen for the footer. */
 export const footerLinks = [
-  ...visible(settings.footer.companyLinks).filter((item) => pageEnabled(item.href)),
+  ...visible(settings.footer.companyLinks).filter((item) => linkLive(item.href)),
   ...customPages.filter((p) => p.showInFooter).map((p) => ({ label: p.title, href: `/${p.slug}`, visible: true })),
 ]
 

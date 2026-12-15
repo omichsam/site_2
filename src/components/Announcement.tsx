@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
+import Link from './SiteLink'
 import b from '../styles/blocks.module.css'
 import { settings } from '../content/settings'
 
@@ -16,7 +16,7 @@ export default function Announcement() {
   }, [key])
   if (!a.enabled || !a.text || closed) return null
   const link = a.linkLabel && a.linkUrl
-    ? (a.linkUrl.startsWith('/') ? <Link to={a.linkUrl}>{a.linkLabel}</Link> : <a href={a.linkUrl} target="_blank" rel="noopener noreferrer">{a.linkLabel}</a>)
+    ? (/^(\/|#|https?:)/i.test(a.linkUrl) ? <Link to={a.linkUrl}>{a.linkLabel}</Link> : <a href={a.linkUrl}>{a.linkLabel}</a>)
     : null
   return (
     <div className={`${b.announce} ${TONE[a.tone] ?? b.announceBrand}`} role="region" aria-label="Announcement">

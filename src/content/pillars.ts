@@ -4,7 +4,7 @@
 // Technology, which has no supporting service pages, has photos of its own.
 import { fromCms, listFromCms } from './cms'
 import { settings } from './settings'
-import { getService, type Service, type ServiceIcon } from './services'
+import { defaultServices, getService, type Service, type ServiceIcon } from './services'
 
 export interface Pillar {
   slug: string
@@ -27,9 +27,12 @@ export interface Pillar {
 
 const services = (slugs: string[]) => slugs.map((s) => getService(s)).filter((s): s is Service => !!s)
 
-/** Main photo from the first service, inset from the second (or the first service's second photo). */
+/** Main photo from the first service, inset from the second (or the first service's second photo).
+ *  These are only the built-in pillars' starting photos: with a service archived or hidden, its
+ *  built-in photos are used, so the site still builds. */
 function photosFrom(slugs: string[]) {
-  const [a, b] = services(slugs)
+  const live = services(slugs)
+  const [a, b] = live.length ? live : slugs.map((s) => defaultServices.find((d) => d.slug === s)).filter((s): s is Service => !!s)
   return b
     ? { image: a.image, imageAlt: a.imageAlt, image2: b.image, image2Alt: b.imageAlt }
     : { image: a.image, imageAlt: a.imageAlt, image2: a.image2, image2Alt: a.image2Alt }

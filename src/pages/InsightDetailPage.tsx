@@ -1,4 +1,5 @@
-import { Link, Navigate, useParams } from 'react-router-dom'
+import { Navigate, useParams } from 'react-router-dom'
+import Link from '../components/SiteLink'
 import styles from '../styles/site.module.css'
 import Layout from '../components/Layout'
 import { ArrowRightIcon } from '../components/icons'
@@ -26,7 +27,7 @@ export default function InsightDetailPage() {
           <div className={styles.wrap}>
             <nav aria-label="Breadcrumb" className={`${styles.crumbs} ${styles.crumbsLight}`}>
               <Link to="/">Home</Link>
-              <span><span aria-hidden="true">/</span><Link to="/insights">{c.eyebrow}</Link></span>
+              <span><span aria-hidden="true">/</span><Link keep to="/insights">{c.eyebrow}</Link></span>
             </nav>
             <span className={styles.solutionEyebrow}>{article.category} · {longDate(article.date)}</span>
             <h1>{article.title}</h1>
@@ -54,7 +55,7 @@ export default function InsightDetailPage() {
           </div>
           <div className={styles.miniCards}>
             {more.map((item) => (
-              <Link key={item.slug} to={`/insights/${item.slug}`} className={styles.miniCard}>
+              <Link keep key={item.slug} to={`/insights/${item.slug}`} className={styles.miniCard}>
                 <Photo src={item.image} alt="" sizes="80px" />
                 <span>
                   <b>{item.title}</b>

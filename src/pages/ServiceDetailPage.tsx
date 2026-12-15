@@ -1,4 +1,5 @@
-import { Link, Navigate, useParams } from 'react-router-dom'
+import { Navigate, useParams } from 'react-router-dom'
+import Link from '../components/SiteLink'
 import styles from '../styles/site.module.css'
 import Layout from '../components/Layout'
 import Reveal from '../components/Reveal'
@@ -38,7 +39,7 @@ function MoreCards({ eyebrow, title, items }: { eyebrow: string; title: string; 
         </Reveal>
         <div className={styles.miniCards}>
           {items.map((item) => (
-            <Link key={item.slug} to={`/services/${item.slug}`} className={styles.miniCard}>
+            <Link keep key={item.slug} to={`/services/${item.slug}`} className={styles.miniCard}>
               <Photo src={item.image} alt="" sizes="80px" />
               <span>
                 <b>{item.title}</b>
@@ -111,7 +112,7 @@ function PillarView({ pillar }: { pillar: Pillar }) {
               <ul className={styles.checkList}>
                 {related.map((service) => (
                   <li key={service.slug}>
-                    <CheckIcon size={16} /> <Link to={`/services/${service.slug}`}>{service.title}</Link>
+                    <CheckIcon size={16} /> <Link keep to={`/services/${service.slug}`}>{service.title}</Link>
                   </li>
                 ))}
               </ul>
@@ -218,7 +219,7 @@ function ServiceView({ slug }: { slug: string }) {
               <div className={styles.eyebrow}>{c.sectorsTitle}</div>
               <div className={styles.sectorThumbs}>
                 {sectors.map((sector) => (
-                  <Link key={sector.slug} to={`/industries#${sector.slug}`} className={styles.sectorThumb}>
+                  <Link keep key={sector.slug} to={`/industries#${sector.slug}`} className={styles.sectorThumb}>
                     <Photo src={sector.image} alt="" sizes="260px" />
                     <span>{sector.title}</span>
                   </Link>

@@ -1,4 +1,5 @@
-import { Link } from 'react-router-dom'
+import Link from './SiteLink'
+import { linkLive } from '../content/live'
 import styles from '../styles/site.module.css'
 import { BrandLogo, ArrowRightIcon, PinIcon, PhoneIcon, EnvelopeIcon } from './icons'
 import { pillars } from '../content/pillars'
@@ -56,11 +57,11 @@ export default function Footer() {
             <h2 className={styles.footColTitle}>Services</h2>
             <MobileCollapse label="Services" tone="dark">
               <ul>
-                {pillars.map((pillar) => (
+                {pillars.filter((pillar) => linkLive(`/services/${pillar.slug}`)).map((pillar) => (
                   <li key={pillar.slug}><Link to={`/services/${pillar.slug}`}>{pillar.title}</Link></li>
                 ))}
-                <li><Link to="/services/recruitment-talent-acquisition">Recruitment</Link></li>
-                <li><Link to="/services">All services</Link></li>
+                {linkLive('/services/recruitment-talent-acquisition') && <li><Link to="/services/recruitment-talent-acquisition">Recruitment</Link></li>}
+                {linkLive('/services') && <li><Link to="/services">All services</Link></li>}
               </ul>
             </MobileCollapse>
           </nav>
@@ -69,7 +70,7 @@ export default function Footer() {
             <h2 className={styles.footColTitle}>Company</h2>
             <MobileCollapse label="Company" tone="dark">
               <ul>
-                {footerLinks.map((link) => (
+                {footerLinks.filter((link) => linkLive(link.href)).map((link) => (
                   <li key={link.href}><Link to={link.href}>{link.label}</Link></li>
                 ))}
               </ul>

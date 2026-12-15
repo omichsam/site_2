@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Link, useLocation, useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
+import Link from '../components/SiteLink'
 import styles from '../styles/site.module.css'
 import Layout from '../components/Layout'
 import Reveal from '../components/Reveal'
@@ -179,7 +180,7 @@ function JobView({ job }: { job: LiveJob }) {
     <section className={`${styles.section} ${styles.jobView}`}>
       <div className={styles.wrap}>
         <nav className={styles.jobViewBack} aria-label="Breadcrumb">
-          <Link to="/">Home</Link><span aria-hidden="true">/</span><Link to="/jobs">Jobs</Link><span aria-hidden="true">/</span><span aria-current="page">{job.title}</span>
+          <Link to="/">Home</Link><span aria-hidden="true">/</span><Link keep to="/jobs">Jobs</Link><span aria-hidden="true">/</span><span aria-current="page">{job.title}</span>
         </nav>
         <div className={styles.jobViewGrid}>
           <article className={styles.jobViewMain}>

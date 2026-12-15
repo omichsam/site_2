@@ -1,4 +1,4 @@
-import { Link } from 'react-router-dom'
+import Link from '../components/SiteLink'
 import styles from '../styles/site.module.css'
 import Layout from '../components/Layout'
 import Reveal from '../components/Reveal'
@@ -115,11 +115,9 @@ export default function HomePage() {
                   ))}
                 </ul>
               </MobileCollapse>
-              {pageEnabled('/about') && (
-                <Link to="/about" className={`${styles.workforceLink} ${styles.moreLink}`}>
-                  {c.about.link} <ArrowRightIcon />
-                </Link>
-              )}
+              <Link to="/about" className={`${styles.workforceLink} ${styles.moreLink}`}>
+                {c.about.link} <ArrowRightIcon />
+              </Link>
             </Reveal>
           </div>
         </section>
@@ -203,7 +201,7 @@ export default function HomePage() {
             <IndustrySlides>
               {industries.map((industry, i) => (
                 <Reveal key={industry.slug} delay={(i % 4) * 90}>
-                  <Link to={`/industries#${industry.slug}`} className={styles.industryTile}>
+                  <Link keep to={`/industries#${industry.slug}`} className={styles.industryTile}>
                     <Photo src={industry.image} alt={industry.imageAlt} sizes="(max-width: 720px) 100vw, 560px" />
                     <span className={styles.industryTileBody}>
                       <span className={styles.industryTileNum}>{String(i + 1).padStart(2, '0')}</span>
@@ -361,7 +359,7 @@ export default function HomePage() {
             <div className={styles.articleGrid}>
               {articles.slice(0, c.insights.count).map((article, i) => (
                 <Reveal key={article.slug} delay={i * 110} className={`${styles.audienceCard} ${i > 0 ? styles.articleCompact : ''}`}>
-                  <Link to={`/insights/${article.slug}`} className={styles.audienceLink}>
+                  <Link keep to={`/insights/${article.slug}`} className={styles.audienceLink}>
                     <div className={styles.audienceMedia}>
                       <Photo src={article.image} alt={article.imageAlt} sizes="(max-width: 720px) 100vw, 380px" />
                       <span className={styles.audienceTag}>{article.category}</span>

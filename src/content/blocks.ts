@@ -80,3 +80,23 @@ export function sectionsFor(pathname: string, position: 'start' | 'end'): Block[
   const path = clean(pathname)
   return sections.filter((s) => clean(s.page) === path && (s.position ?? 'end') === position).flatMap((s) => s.blocks)
 }
+
+const anchorsOf = (blocks: unknown): string[] =>
+  (Array.isArray(blocks) ? blocks : []).filter(isObj).map((b) => (typeof b.anchor === 'string' ? b.anchor : '')).filter(Boolean)
+
+/** Jump targets (block anchors) on a page as the site shows it: its extra sections, or the custom page's blocks. */
+export function anchorsOn(pathname: string): Set<string> {
+  const path = clean(pathname)
+  const own = customPages.find((p) => `/${p.slug}` === path)
+  return new Set([...sections.filter((s) => clean(s.page) === path).flatMap((s) => anchorsOf(s.blocks)), ...(own ? anchorsOf(own.blocks) : [])])
+}
+
+/** Every block anchor written in the portal for a page, shown or not (archived, hidden). */
+export function anchorsWritten(pathname: string): Set<string> {
+  const path = clean(pathname)
+  const raw = (v: unknown) => (Array.isArray(v) ? v.filter(isObj) : [])
+  return new Set([
+    ...raw(cms.docs?.sections).filter((s) => typeof s.page === 'string' && clean(s.page) === path).flatMap((s) => anchorsOf(s.blocks)),
+    ...raw(cms.docs?.pages).filter((p) => `/${p.slug}` === path).flatMap((p) => anchorsOf(p.blocks)),
+  ])
+}

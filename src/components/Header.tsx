@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { Link, NavLink, useLocation } from 'react-router-dom'
+import { NavLink, useLocation } from 'react-router-dom'
+import Link from './SiteLink'
 import styles from '../styles/site.module.css'
 import { ArrowRightIcon, BrandLogo, EnvelopeIcon, PhoneIcon, UserIcon } from './icons'
 import { CONTACT, menuTree, type MenuItem } from '../content/company'

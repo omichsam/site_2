@@ -1,9 +1,10 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { Link } from 'react-router-dom'
+import Link from '../components/SiteLink'
 import styles from '../styles/site.module.css'
 import Layout from '../components/Layout'
 import Archivable from '../components/Archivable'
 import { sectionShown } from '../content/archive'
+import { linkLive } from '../content/live'
 import Reveal from '../components/Reveal'
 import PageHero from '../components/PageHero'
 import EnquiryForm from '../components/EnquiryForm'
@@ -29,6 +30,10 @@ const FIELD_ICONS: Record<string, ReactNode> = {
   'Hospitality': <><path d="M5 9h11v5a5 5 0 0 1-5 5h-1a5 5 0 0 1-5-5V9Z" /><path d="M16 10.5h1.5a2.5 2.5 0 0 1 0 5H16M8 4.5v2M11 3.5v3M14 4.5v2" /></>,
 }
 const GENERAL_ICON = <><circle cx="12" cy="12" r="8.5" /><path d="M8.5 12h7M12 8.5v7" /></>
+
+/** Whether the CV form is on the page (it can be archived: Website → Archive). */
+const cvShown = sectionShown('careers', 'cv')
+const jobsLive = linkLive('/jobs')
 
 /** The tabs for the sections on the page (archived ones are left out: Website → Archive). */
 const onThisPage = (count: number) => [
@@ -76,14 +81,13 @@ export default function CareersPage() {
         hidePhotoOnPhone
       >
         <div className={`${styles.heroCtas} ${styles.heroCtasRow}`}>
-          <a href={jobs.length ? '#opportunities' : '#submit-cv'} className={`${styles.btn} ${styles.btnPrimary}`}>
-            <span className={styles.labelLong}>{jobs.length ? c.ctaJobs : c.ctaCv}</span>
-            <span className={styles.labelShort}>{jobs.length ? c.ctaJobsShort : c.ctaCvShort}</span>
-          </a>
-          <a href={jobs.length ? '#submit-cv' : '#opportunities'} className={`${styles.btn} ${styles.btnGhost}`}>
-            <span className={styles.labelLong}>{jobs.length ? c.ctaCv : c.ctaJobs}</span>
-            <span className={styles.labelShort}>{jobs.length ? c.ctaCvShort : c.ctaJobsShort}</span>
-          </a>
+          {/* Jumps to the jobs and the CV form, first whichever has something; each only while its section is on the page. */}
+          {(jobs.length ? ['jobs', 'cv'] : ['cv', 'jobs']).filter((part) => sectionShown('careers', part)).map((part, i) => (
+            <a key={part} href={part === 'jobs' ? '#opportunities' : '#submit-cv'} className={`${styles.btn} ${i === 0 ? styles.btnPrimary : styles.btnGhost}`}>
+              <span className={styles.labelLong}>{part === 'jobs' ? c.ctaJobs : c.ctaCv}</span>
+              <span className={styles.labelShort}>{part === 'jobs' ? c.ctaJobsShort : c.ctaCvShort}</span>
+            </a>
+          ))}
         </div>
       </PageHero>
 
@@ -120,7 +124,10 @@ export default function CareersPage() {
                       </div>
                       <JobDetails job={job} />
                     </div>
-                    {CRM_API ? (
+                    {/* Apply in the CV form below; with that form archived, on the Jobs page; with both gone, by email. */}
+                    {CRM_API && !cvShown && jobsLive ? (
+                      <Link to={`/jobs?role=${job.slug}`} className={`${styles.btn} ${styles.btnPrimary}`}>{c.jobs.apply} <ArrowRightIcon /></Link>
+                    ) : CRM_API && cvShown ? (
                       <a href="#submit-cv" onClick={(e) => { e.preventDefault(); apply(job.slug) }} className={`${styles.btn} ${styles.btnPrimary}`}>{c.jobs.apply} <ArrowRightIcon /></a>
                     ) : (
                       <a href={applyLink(job.title)} className={`${styles.btn} ${styles.btnPrimary}`}>{c.jobs.apply} <ArrowRightIcon /></a>
@@ -139,7 +146,7 @@ export default function CareersPage() {
                   <h3>{c.jobs.emptyTitle}</h3>
                   <p>{c.jobs.emptyText}</p>
                   <div className={styles.jobEmptyActions}>
-                    <a href="#submit-cv" className={`${styles.btn} ${styles.btnPrimary}`}>{c.jobs.emptyButton}</a>
+                    {cvShown && <a href="#submit-cv" className={`${styles.btn} ${styles.btnPrimary}`}>{c.jobs.emptyButton}</a>}
                     {c.jobs.emptyLink && c.jobs.emptyLinkHref && (
                       <Link to={c.jobs.emptyLinkHref} className={styles.workforceLink}>
                         {c.jobs.emptyLink} <ArrowRightIcon />

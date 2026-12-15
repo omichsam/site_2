@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { Link } from 'react-router-dom'
+import Link from './SiteLink'
 import styles from '../styles/site.module.css'
 import Photo from './Photo'
 
@@ -39,7 +39,7 @@ export default function PageHero({
               {crumbs.map((crumb) => (
                 <span key={crumb.label}>
                   <span aria-hidden="true">/</span>
-                  {crumb.to ? <Link to={crumb.to}>{crumb.label}</Link> : <span aria-current="page">{crumb.label}</span>}
+                  {crumb.to ? <Link keep to={crumb.to}>{crumb.label}</Link> : <span aria-current="page">{crumb.label}</span>}
                 </span>
               ))}
             </nav>

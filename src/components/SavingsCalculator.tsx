@@ -1,5 +1,5 @@
 import { useId, useMemo, useState, type CSSProperties } from 'react'
-import { Link } from 'react-router-dom'
+import Link from './SiteLink'
 import site from '../styles/site.module.css'
 import s from '../styles/savings.module.css'
 import Reveal from './Reveal'

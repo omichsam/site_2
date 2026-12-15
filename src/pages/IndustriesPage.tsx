@@ -1,4 +1,4 @@
-import { Link } from 'react-router-dom'
+import Link from '../components/SiteLink'
 import styles from '../styles/site.module.css'
 import Layout from '../components/Layout'
 import Archivable from '../components/Archivable'
@@ -35,10 +35,10 @@ export default function IndustriesPage() {
         <section className={styles.section} style={{ paddingTop: 56, paddingBottom: 40 }}>
           <div className={`${styles.wrap} ${styles.sectorJump}`}>
             {industries.map((industry) => (
-              <a key={industry.slug} href={`#${industry.slug}`} className={styles.sectorJumpItem}>
+              <Link keep key={industry.slug} to={`#${industry.slug}`} className={styles.sectorJumpItem}>
                 <Photo src={industry.image} alt="" sizes="(max-width: 560px) 45vw, 140px" />
                 <span>{industry.title}</span>
-              </a>
+              </Link>
             ))}
           </div>
         </section>
@@ -64,9 +64,13 @@ export default function IndustriesPage() {
                 </ul>
                 <h3 className={styles.miniHead}>{c.servicesTitle}</h3>
                 <div className={styles.industryChips}>
-                  {industry.services.map((title) => (
-                    <Link key={title} to={`/services/${serviceSlug(title) ?? ''}`} className={styles.industryChip}>{title}</Link>
-                  ))}
+                  {industry.services.map((title) => {
+                    // A service archived or hidden since this list was written is named but not linked.
+                    const slug = serviceSlug(title)
+                    return slug
+                      ? <Link keep key={title} to={`/services/${slug}`} className={styles.industryChip}>{title}</Link>
+                      : <span key={title} className={styles.industryChip}>{title}</span>
+                  })}
                 </div>
                 <p className={styles.supportNote}>{industry.support}</p>
                 <Link to="/contact?enquiry=consultation" className={styles.workforceLink}>
