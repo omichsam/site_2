@@ -26,9 +26,10 @@ export interface DocState { row: { draft: string | null; published: string | nul
 export interface ArchiveDeps {
   catalogue: Catalogue
   load: (key: string) => Promise<DocState>
-  /** Every document's current version, with its name, to find links to a page. */
-  all: () => Promise<{ key: string; label: string; current: unknown }[]>
-  /** Saves a draft the way the document editor does (with a revision), after checkDoc. */
+  /** Every document's draft and published versions (as JSON text), with its name, to find links to a page. */
+  all: () => Promise<{ key: string; label: string; texts: string[] }[]>
+  /** Saves a draft the way the document editor does (with a revision), after checkDoc, unless the
+   *  document changed since it was loaded (then it answers STALE). */
   save: (key: string, row: DocState['row'], value: unknown) => Promise<string | null>
 }
 
@@ -37,6 +38,16 @@ const itemTitle = (doc: string, item: Obj) =>
     : String(item.title || item.name || item.slug || 'Untitled')
 const itemPath = (doc: string, item: Obj) =>
   doc === 'articles' ? `/insights/${item.slug}` : doc === 'services' || doc === 'pillars' ? `/services/${item.slug}` : doc === 'pages' ? `/${item.slug}` : doc === 'industries' ? `/industries#${item.slug}` : String(item.page ?? '')
+
+/** A short fingerprint of a text (FNV-1a), to tell extra sections apart: they have no address. */
+const fingerprint = (t: string) => { let h = 0x811c9dc5; for (let i = 0; i < t.length; i++) { h ^= t.charCodeAt(i); h = Math.imul(h, 0x01000193) } return (h >>> 0).toString(36) }
+/** What identifies an item: its address, or for an extra section its page and content (without the mark). */
+const itemKey = (doc: string, item: unknown) => {
+  if (!isObj(item)) return ''
+  if (doc !== 'sections') return typeof item.slug === 'string' ? item.slug : ''
+  const { archived: _a, ...rest } = item
+  return `${String(item.page ?? '')}~${fingerprint(JSON.stringify(rest))}`
+}
 
 /** GET and POST /api/cms/archive. */
 export async function archiveRoute(req: Request, env: Env, me: User, deps: ArchiveDeps): Promise<Response> {
@@ -48,10 +59,15 @@ export async function archiveRoute(req: Request, env: Env, me: User, deps: Archi
     const live = (isObj(arch.live) ? arch.live : {}) as { pages?: Obj[]; sections?: Obj[] }
     const pageIn = (list: Obj[] | undefined, path: string) => (list ?? []).find((p) => p.path === path)
     const secIn = (list: Obj[] | undefined, page: string, part: string) => (list ?? []).find((s) => s.page === page && s.part === part)
-    // Parts of the content that link to each page (a button's link, or [text](/about) in wording), so
-    // whoever archives it knows what to change. Links built into the website's pages aren't listed.
+    // Parts of the content that link to a page (a button's link, or [text](/about) in wording), in a draft
+    // or on the live site, so whoever archives it knows what to change. Links built into the website's
+    // own pages aren't listed.
     const docs = await deps.all()
-    const linkedFrom = (path: string) => docs.filter((d) => d.key !== 'archive' && new RegExp(`["(]${path.replace(/[/-]/g, '\\$&')}(?:[/?#")])`).test(JSON.stringify(d.current))).map((d) => d.label)
+    const linkedFrom = (path: string) => {
+      if (!path.startsWith('/') || path.includes('#')) return []
+      const re = new RegExp(`["(]${path.replace(/[/.-]/g, '\\$&')}(?:[/?#")])`)
+      return docs.filter((d) => d.key !== 'archive' && d.texts.some((t) => re.test(t))).map((d) => d.label)
+    }
     const items = []
     for (const doc of Object.keys(ITEM_DOCS)) {
       const st = await deps.load(doc)
@@ -59,12 +75,15 @@ export async function archiveRoute(req: Request, env: Env, me: User, deps: Archi
       const liveList = Array.isArray(st.live) ? st.live : []
       for (const [index, item] of list.entries()) {
         if (!isObj(item)) continue
-        // What is live for this item: the published one with the same address (or place, for extra sections).
-        const twin = (doc === 'sections' ? liveList[index] : liveList.find((x) => isObj(x) && x.slug === item.slug)) as Obj | undefined
+        const key = itemKey(doc, item)
+        // What is live for this item: the published one with the same address (extra sections: the same
+        // content, else the one in the same place on the same page).
+        const twin = (liveList.find((x) => itemKey(doc, x) === key)
+          ?? (doc === 'sections' && isObj(liveList[index]) && (liveList[index] as Obj).page === item.page ? liveList[index] : undefined)) as Obj | undefined
+        const path = itemPath(doc, item)
         items.push({
-          doc, kind: ITEM_DOCS[doc], index, slug: typeof item.slug === 'string' ? item.slug : '', page: typeof item.page === 'string' ? item.page : '',
-          title: itemTitle(doc, item), path: itemPath(doc, item), hidden: item.hidden === true,
-          archived: !!item.archived, live: isObj(twin) ? !!twin.archived : false, ...(stamp(item.archived) ?? {}),
+          doc, kind: ITEM_DOCS[doc], index, key, title: itemTitle(doc, item), path, hidden: item.hidden === true,
+          archived: !!item.archived, live: isObj(twin) ? !!twin.archived : false, linkedFrom: doc === 'sections' ? [] : linkedFrom(path), ...(stamp(item.archived) ?? {}),
         })
       }
     }
@@ -79,9 +98,12 @@ export async function archiveRoute(req: Request, env: Env, me: User, deps: Archi
   if (req.method !== 'POST') return fail('Not found', 404)
   if (!developer) return denied('archive or restore parts of the website (it needs “Website developer”)')
   const b = (await req.json().catch(() => ({}))) as Obj
-  const archive = b.archive === true
+  if (typeof b.archive !== 'boolean') return fail('Say whether to archive or restore.')
+  const archive = b.archive
   const mark = { at: nowIso(), by: me.name }
   const verb = archive ? 'archived' : 'restored'
+  const already = () => json({ ok: true, keys: [], unchanged: true })
+  const stale = () => fail('This part of the website was changed by someone else just now. Reload and try again.', 409)
 
   if (b.what === 'page' || b.what === 'section') {
     const st = await deps.load('archive')
@@ -92,17 +114,21 @@ export async function archiveRoute(req: Request, env: Env, me: User, deps: Archi
     if (b.what === 'page') {
       const p = ARCHIVABLE.pages.find((x) => x.path === b.path)
       if (!p) return fail('That page can’t be archived.')
+      // Asking again for what is already so changes nothing (and keeps who archived it, and when).
+      if (value.pages.some((x) => x.path === p.path) === archive) return already()
       value.pages = value.pages.filter((x) => x.path !== p.path)
       if (archive) value.pages.push({ path: p.path, ...mark })
       what = `the ${p.label} page (${p.path})`
     } else {
       const s = ARCHIVABLE.sections.find((x) => x.page === b.page && x.part === b.part)
       if (!s) return fail('That section can’t be archived.')
+      if (value.sections.some((x) => x.page === s.page && x.part === s.part) === archive) return already()
       value.sections = value.sections.filter((x) => !(x.page === s.page && x.part === s.part))
       if (archive) value.sections.push({ page: s.page, part: s.part, ...mark })
       what = `the ${s.label} section of ${s.path}`
     }
     const problem = await deps.save('archive', st.row, value)
+    if (problem === STALE) return stale()
     if (problem) return fail(problem)
     await logActivity(env, me.name, verb, 'content', 'archive', `${me.name} ${verb} ${what} (a draft until published)`)
     return json({ ok: true, keys: ['archive'] })
@@ -113,16 +139,41 @@ export async function archiveRoute(req: Request, env: Env, me: User, deps: Archi
     if (!ITEM_DOCS[doc]) return fail('That list can’t be archived from.')
     const st = await deps.load(doc)
     const list = structuredClone(Array.isArray(st.current) ? st.current : []) as unknown[]
-    const index = Number(b.index)
+    // The item shown on the Archive page: found by its address (or content), wherever it now is in the list.
+    const want = typeof b.key === 'string' ? b.key : ''
+    const index = want ? list.findIndex((x) => itemKey(doc, x) === want) : -1
     const item = list[index]
-    // The item must still be the one shown: same address, or same page for extra sections.
-    if (!isObj(item) || (doc === 'sections' ? item.page !== b.page : item.slug !== b.slug)) return fail('This list has changed since the page was opened. Reload and try again.', 409)
+    if (!isObj(item)) return fail('This list has changed since the page was opened. Reload and try again.', 409)
+    if (!!item.archived === archive) return already()
     if (archive) item.archived = mark
     else delete item.archived
     const problem = await deps.save(doc, st.row, list)
+    if (problem === STALE) return stale()
     if (problem) return fail(problem)
     await logActivity(env, me.name, verb, 'content', doc, `${me.name} ${verb} the ${ITEM_DOCS[doc].toLowerCase()} “${itemTitle(doc, item)}” (a draft until published)`)
     return json({ ok: true, keys: [doc] })
   }
   return fail('Choose what to archive.')
+}
+
+/** deps.save's answer when the document changed after it was loaded. */
+export const STALE = 'stale'
+
+/** Website → Archive's marks with who and when taken out, for the public content the website downloads. */
+export function withoutArchiveDetails(key: string, value: unknown): unknown {
+  if (key === 'archive' && isObj(value)) {
+    return {
+      pages: Array.isArray(value.pages) ? value.pages.map((p) => (isObj(p) ? { path: p.path } : p)) : [],
+      sections: Array.isArray(value.sections) ? value.sections.map((x) => (isObj(x) ? { page: x.page, part: x.part } : x)) : [],
+    }
+  }
+  if (ITEM_DOCS[key] && Array.isArray(value)) return value.map((x) => (isObj(x) && x.archived ? { ...x, archived: true } : x))
+  return value
+}
+
+/** The item documents' archived items, by what identifies them, to see whether a discard or reset would change them. */
+export function archivedKeys(key: string, value: unknown) {
+  if (key === 'archive') return isObj(value) ? JSON.stringify([value.pages, value.sections].map((l) => (Array.isArray(l) ? l.map((x) => (isObj(x) ? `${x.path ?? ''}${x.page ?? ''}.${x.part ?? ''}` : '')).sort() : []))) : ''
+  if (!ITEM_DOCS[key] || !Array.isArray(value)) return ''
+  return value.filter((x) => isObj(x) && x.archived).map((x) => itemKey(key, x)).sort().join('|')
 }

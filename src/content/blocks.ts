@@ -55,7 +55,7 @@ export interface ExtraSection {
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
 
 // Paths the site already uses; a custom page can't take one of them.
-const RESERVED = new Set(['', 'about', 'services', 'industries', 'careers', 'insights', 'contact', 'privacy', 'terms', 'releases', 'media', 'images', 'og', 'assets'])
+const RESERVED = new Set(['', 'about', 'services', 'industries', 'careers', 'jobs', 'talent-pool', 'insights', 'contact', 'privacy', 'terms', 'releases', 'media', 'images', 'og', 'assets'])
 
 export const slugOk = (slug: string) => /^[a-z0-9][a-z0-9-]*$/.test(slug) && !RESERVED.has(slug)
 

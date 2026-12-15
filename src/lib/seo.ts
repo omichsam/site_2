@@ -12,6 +12,7 @@ import { copy } from '../content/copy'
 import { customPages, getCustomPage } from '../content/blocks'
 import { hasOgImage } from '../content/cms'
 import { pageEnabled, settings, socialLinks } from '../content/settings'
+import { sectionShown } from '../content/archive'
 import { photoName } from '../components/Photo'
 
 /** The public address the site is served from, without a trailing slash. Set VITE_SITE_URL for a custom domain. */
@@ -98,9 +99,10 @@ const ORGANIZATION = {
     itemListElement: pillars.map((p) => ({
       '@type': 'OfferCatalog',
       name: p.title,
-      url: canonicalUrl(`/services/${p.slug}`),
+      // Service pages archived (Website → Archive): the offers stay, without links to them.
+      ...(pageEnabled('/services') ? { url: canonicalUrl(`/services/${p.slug}`) } : {}),
       itemListElement: [
-        ...services.filter((x) => pillarOf(x.slug)?.slug === p.slug).map((x) => ({ '@type': 'Offer', itemOffered: { '@type': 'Service', name: x.title, description: x.summary, url: canonicalUrl(`/services/${x.slug}`), areaServed: KENYA } })),
+        ...services.filter((x) => pillarOf(x.slug)?.slug === p.slug).map((x) => ({ '@type': 'Offer', itemOffered: { '@type': 'Service', name: x.title, description: x.summary, ...(pageEnabled('/services') ? { url: canonicalUrl(`/services/${x.slug}`) } : {}), areaServed: KENYA } })),
         ...p.includes.map((name) => ({ '@type': 'Offer', itemOffered: { '@type': 'Service', name, areaServed: KENYA } })),
       ],
     })),
@@ -166,8 +168,9 @@ const STATIC: Record<string, PageMeta> = {
     crumbs: [home, { name: 'Careers', path: '/careers' }],
     jsonLd: [
       { '@context': 'https://schema.org', '@type': 'CollectionPage', name: 'Careers at Avenyra Global', url: canonicalUrl('/careers'), isPartOf: { '@id': WEBSITE_ID }, about: ORG_LINK },
-      // One JobPosting per published vacancy, so roles can appear in Google's job search.
-      ...jobs.map((job) => ({
+      // One JobPosting per published vacancy, so roles can appear in Google's job search; none when
+      // neither the Jobs page nor the jobs on this page are on the website (Website → Archive).
+      ...(pageEnabled('/jobs') || sectionShown('careers', 'jobs') ? jobs : []).map((job) => ({
         '@context': 'https://schema.org',
         '@type': 'JobPosting',
         title: job.title,
@@ -180,7 +183,7 @@ const STATIC: Record<string, PageMeta> = {
         hiringOrganization: ORG_LINK,
         jobLocation: { '@type': 'Place', address: { '@type': 'PostalAddress', addressLocality: job.location, addressCountry: 'KE' } },
         directApply: false,
-        url: `${canonicalUrl('/jobs')}?role=${job.slug}`,
+        url: pageEnabled('/jobs') ? `${canonicalUrl('/jobs')}?role=${job.slug}` : `${canonicalUrl('/careers')}#opportunities`,
       })),
     ],
   },

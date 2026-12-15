@@ -64,9 +64,20 @@ const okSections = new Set(archivable.sections.map((s) => `${s.page}.${s.part}`)
 const pages = (Array.isArray(raw.pages) ? raw.pages : []).map((p) => p?.path).filter((p): p is string => typeof p === 'string' && okPaths.has(p))
 const sections = new Set((Array.isArray(raw.sections) ? raw.sections : []).map((s) => `${s?.page}.${s?.part}`).filter((k) => okSections.has(k)))
 
+const SITE = ((import.meta.env.VITE_SITE_URL as string | undefined) || '').replace(/\/$/, '')
+const host = (u: string) => { try { return new URL(u).host.replace(/^www\./, '') } catch { return '' } }
+/** A link to the website itself (https://avenyraglobal.com/about, with or without www.) as its path (/about); other links unchanged. */
+export function sitePath(href: string) {
+  if (!/^https?:\/\//i.test(href) || !SITE || host(href) !== host(SITE)) return href
+  const base = new URL(SITE).pathname.replace(/\/$/, '')
+  const u = new URL(href)
+  const p = u.pathname.startsWith(base) ? u.pathname.slice(base.length) : u.pathname
+  return `${p || '/'}${u.search}${u.hash}`
+}
+
 /** Whether an address is on an archived page (or under one: /services archives /services/payroll-management too). */
 export const pageArchived = (path: string) => {
-  const p = path.split(/[?#]/)[0].replace(/\/$/, '') || '/'
+  const p = sitePath(path).split(/[?#]/)[0].replace(/\/$/, '') || '/'
   return pages.some((a) => p === a || p.startsWith(`${a}/`))
 }
 

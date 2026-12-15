@@ -73,6 +73,11 @@ describe('archive: who may archive, and what it changes', { skip: why || false }
     assert.equal(about.by, 'Test Admin')
     assert.equal(a.sections.find((s) => s.part === 'whyKenya').archived, true)
     assert.equal((await call('/api/cms/archive', admin, 'POST', { what: 'page', path: '/', archive: true }))[0], 400, 'never the home page')
+    assert.equal((await call('/api/cms/archive', admin, 'POST', { what: 'page', path: '/about' }))[0], 400, 'archive or restore must be said')
+    // Asking again changes nothing, and keeps when it was archived.
+    const [, again] = await call('/api/cms/archive', admin, 'POST', { what: 'section', page: 'home', part: 'whyKenya', archive: true })
+    assert.equal(again.unchanged, true)
+    assert.equal((await call('/api/cms/archive', admin))[1].sections.find((s) => s.part === 'whyKenya').at, a.sections.find((s) => s.part === 'whyKenya').at)
     await call('/api/cms/archive', admin, 'POST', { what: 'page', path: '/about', archive: false })
     ;[, a] = await call('/api/cms/archive', admin)
     assert.equal(a.pages.find((p) => p.path === '/about').archived, false)
@@ -81,15 +86,18 @@ describe('archive: who may archive, and what it changes', { skip: why || false }
   test('a developer archives an article; an editor can’t undo it by editing the list', async () => {
     const [, a] = await call('/api/cms/archive', admin)
     const art = a.items.find((i) => i.doc === 'articles')
-    let [status, r] = await call('/api/cms/archive', admin, 'POST', { what: 'item', doc: 'articles', index: art.index, slug: art.slug, archive: true })
+    let [status, r] = await call('/api/cms/archive', admin, 'POST', { what: 'item', doc: 'articles', key: art.key, archive: true })
     assert.equal(status, 200, r.error)
+    // An editor can't throw the archiving away by discarding the draft.
+    const [ds, dr] = await call('/api/cms/doc/articles/discard', editor, 'POST', {})
+    assert.equal(ds, 403, dr.error)
     const [, doc] = await call('/api/cms/doc/articles', editor)
     assert.ok(doc.value[art.index].archived, 'the article carries the mark')
     assert.equal(Object.keys(doc.limits).some((p) => p.includes('archived')), false, 'the mark is not wording')
     delete doc.value[art.index].archived
     ;[status, r] = await call('/api/cms/doc/articles', editor, 'PUT', { value: doc.value })
     assert.equal(status, 400)
-    // A stale page: the item at that place is no longer the one shown.
-    assert.equal((await call('/api/cms/archive', admin, 'POST', { what: 'item', doc: 'articles', index: art.index, slug: 'not-this-one', archive: false }))[0], 409)
+    // A stale page: the item shown is no longer in the list.
+    assert.equal((await call('/api/cms/archive', admin, 'POST', { what: 'item', doc: 'articles', key: 'not-this-one', archive: false }))[0], 409)
   })
 })

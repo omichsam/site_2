@@ -2,7 +2,7 @@
 // The values here are the defaults; the portal's published values replace them
 // at the next build (see cms.ts).
 import { fromCms } from './cms'
-import { pageArchived } from './archive'
+import { pageArchived, sitePath } from './archive'
 
 export interface NavItem {
   label: string
@@ -147,7 +147,7 @@ export const visible = (items: NavItem[]) => items.filter((i) => i.visible !== f
 
 /** Whether a site path is on the website: not in a section switched off here, and not archived (Website → Archive). */
 export function pageEnabled(path: string) {
-  const first = path.split(/[/?#]/)[1]
+  const first = sitePath(path).split(/[/?#]/)[1]
   // Jobs and the talent pool belong to the Careers section.
   const section = (first === 'jobs' || first === 'talent-pool' ? 'careers' : first) as keyof SiteSettings['pages']
   return settings.pages[section] !== false && !pageArchived(path)

@@ -193,7 +193,7 @@ function navModel(item = navItem) {
     ['website', 'Website', [
       can('website.edit') || can('website.publish') ? item('website', '#/website', 'globe', 'Pages and content') : null,
       can('media.manage') ? item('media', '#/media', 'image', 'Images') : null,
-      can('website.edit') || can('website.publish') ? item('archive', '#/archive', 'file', 'Archive') : null,
+      can('website.edit') || can('website.publish') || can('website.developer') ? item('archive', '#/archive', 'file', 'Archive') : null,
       can('website.publish') || can('website.connection') ? item('publishing', '#/publishing', 'rocket', 'Publishing') : null]],
     // Numbers and history. Analytics, recruitment reports and exports are tabs of one page (the strip at its top);
     // security events are a switch on the activity log.
@@ -4583,8 +4583,8 @@ async function renderArchive() {
       warn: `Archive the “${s.label}” section of ${pageName(s.path)}? Its words and photos are kept, and Restore brings it back.`,
       body: { what: 'section', page: s.page, part: s.part } })),
     ...a.items.map((i) => ({ group: `${i.kind === 'Industry' ? 'Industries' : `${i.kind}s`}`, kind: i.kind, name: i.title, where: i.path, ...i,
-      warn: `Archive the ${i.kind.toLowerCase()} “${i.title}”? It leaves the website${['Service', 'Service pillar', 'Custom page', 'Insights article'].includes(i.kind) ? `, and links to ${i.path} will lead to “Page not found”` : ''}. Restore brings it back.`,
-      body: { what: 'item', doc: i.doc, index: i.index, slug: i.slug, page: i.page } })),
+      warn: `Archive the ${i.kind.toLowerCase()} “${i.title}”? It leaves the website. Restore brings it back.${(i.linkedFrom || []).length ? `\n\nLinks to ${i.path} in ${i.linkedFrom.join(', ')} will lead to “Page not found”: change or remove them.` : ''}`,
+      body: { what: 'item', doc: i.doc, key: i.key } })),
   ]
   const pending = rows.filter((r) => r.archived !== r.live)
   const keysOf = (list) => [...new Set(list.map((r) => (r.body.what === 'item' ? r.body.doc : 'archive')))]
@@ -4592,8 +4592,8 @@ async function renderArchive() {
   async function act(r, archive) {
     if (archive && !confirm(r.warn)) return
     try {
-      await call('/api/cms/archive', { method: 'POST', body: JSON.stringify({ ...r.body, archive }) })
-      toast(archive ? `Archived “${r.name}”. Publish to take it off the website.` : `Restored “${r.name}”. Publish to put it back on the website.`)
+      const res = await call('/api/cms/archive', { method: 'POST', body: JSON.stringify({ ...r.body, archive }) })
+      toast(res.unchanged ? (archive ? `“${r.name}” was already archived.` : `“${r.name}” was already on the website.`) : archive ? `Archived “${r.name}”. Publish to take it off the website.` : `Restored “${r.name}”. Publish to put it back on the website.`)
       state.cms = null
       renderArchive()
     } catch (x) { toast(x.message, true) }

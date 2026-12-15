@@ -15,7 +15,7 @@ import { can, denied } from './permissions'
 import { decrypt, encrypt } from './mailconn'
 import { IMAGE_KEY, simpleEditProblem, wordLimits } from './content-rules'
 import { savingsProblem } from './savings-rules'
-import { archiveRoute, type DocState } from './archive'
+import { STALE, archiveRoute, archivedKeys, withoutArchiveDetails, type DocState } from './archive'
 import { archiveProblem, type Catalogue } from './archive-rules'
 import { type Env, clean, fail, json, list, nowIso, randomHex } from './util'
 
@@ -135,7 +135,7 @@ export async function publicContent(env: Env) {
     if (!DOC_KEYS.includes(r.key)) continue
     const v = parse(r.published)
     if (v === null) continue
-    docs[r.key] = v
+    docs[r.key] = withoutArchiveDetails(r.key, v)
     if ((r.published_at ?? '') > publishedAt) publishedAt = r.published_at ?? ''
   }
   const text = JSON.stringify(docs)
@@ -184,7 +184,7 @@ export async function siteImage(env: Env, name: string) {
 export async function cmsRoute(req: Request, env: Env, path: string, url: URL, me: User): Promise<Response> {
   const who = me.name
   // Every website screen needs some website access; each change needs its own permission.
-  if (!(['website.edit', 'website.publish', 'media.manage', 'website.connection'] as const).some((p) => can(me, p))) return denied('the website section')
+  if (!(['website.edit', 'website.publish', 'media.manage', 'website.connection', 'website.developer'] as const).some((p) => can(me, p))) return denied('the website section')
   const write = req.method !== 'GET'
   if (write && /^\/api\/cms\/doc\/[\w.]+(\/discard|\/restore)?$/.test(path) && !can(me, 'website.edit')) return denied('edit website content')
   if (write && path.startsWith('/api/cms/media') && !can(me, 'media.manage')) return denied('manage images')
@@ -207,10 +207,14 @@ export async function cmsRoute(req: Request, env: Env, path: string, url: URL, m
       const live = parse(row?.published ?? null) ?? DEFAULTS[key]
       return { row: row ?? null, current: parse(row?.draft ?? null) ?? live, live }
     }
-    const save = async (key: string, row: DocState['row'], value: unknown) => checkDoc(key, value) ?? (await saveDraft(env, key, row, value, who), null)
+    const save = async (key: string, row: DocState['row'], value: unknown) => {
+      const problem = checkDoc(key, value)
+      if (problem) return problem
+      return (await saveDraft(env, key, row, value, who, true)).stale ? STALE : null
+    }
     const all = async () => {
       const rows = await env.DB.prepare('SELECT key, draft, published FROM content_docs').all<{ key: string; draft: string | null; published: string | null }>()
-      const saved = new Map(rows.results.map((r) => [r.key, parse(r.draft) ?? parse(r.published)]))
+      const saved = new Map(rows.results.map((r) => [r.key, r]))
       // The menus and the footer's links leave out archived pages by themselves (src/content/company.ts).
       const menusOut = (v: unknown) => {
         const c = structuredClone(v) as { navigation?: { items?: unknown }; footer?: { companyLinks?: unknown } }
@@ -218,7 +222,12 @@ export async function cmsRoute(req: Request, env: Env, path: string, url: URL, m
         if (c?.footer) delete c.footer.companyLinks
         return c
       }
-      return DOC_KEYS.map((key) => { const v = saved.get(key) ?? DEFAULTS[key]; return { key, label: labelFor(key), current: key === 'settings' ? menusOut(v) : v } })
+      // Both the draft and what is live: a link still on the live site counts until a draft without it is published.
+      return DOC_KEYS.map((key) => {
+        const r = saved.get(key)
+        const versions = r ? [parse(r.draft), parse(r.published) ?? DEFAULTS[key]].filter((v) => v != null) : [DEFAULTS[key]]
+        return { key, label: labelFor(key), texts: versions.map((v) => JSON.stringify(key === 'settings' ? menusOut(v) : v)) }
+      })
     }
     return archiveRoute(req, env, me, { catalogue: ARCHIVABLE, load, all, save })
   }
@@ -232,6 +241,13 @@ export async function cmsRoute(req: Request, env: Env, path: string, url: URL, m
     const action = d[2]
     // The archive's list of pages and sections is changed only by website developers (Website → Archive).
     if (key === 'archive' && req.method !== 'GET' && !can(me, 'website.developer')) return denied('archive or restore parts of the website (it needs “Website developer”)')
+    // Throwing away a draft, or going back to the built-in version, must not archive or restore anything
+    // for someone who may not (an archive mark is in the draft, or in what is live).
+    if ((action === '/discard' || action === '/reset') && req.method === 'POST' && !can(me, 'website.developer')) {
+      const draft = parse(row?.draft ?? null), published = parse(row?.published ?? null) ?? DEFAULTS[key]
+      const [before, after] = action === '/discard' ? [draft ?? published, published] : [draft ?? published, DEFAULTS[key]]
+      if (archivedKeys(key, before) !== archivedKeys(key, after)) return denied(`${action === '/discard' ? 'discard this draft' : 'reset this part'}: it would archive or restore something (that needs “Website developer”)`)
+    }
 
     if (!action && req.method === 'GET') {
       const draft = parse(row?.draft ?? null)
@@ -339,7 +355,8 @@ export async function cmsRoute(req: Request, env: Env, path: string, url: URL, m
     const at = nowIso()
     if (rows.length) {
       await env.DB.batch(rows.flatMap((r) => [
-        env.DB.prepare('UPDATE content_docs SET published = draft, draft = NULL, published_at = ?, published_by = ? WHERE key = ?').bind(at, who, r.key),
+        // Only the draft read here: if another publish took it in between, nothing changes (and nothing is lost).
+        env.DB.prepare('UPDATE content_docs SET published = draft, draft = NULL, published_at = ?, published_by = ? WHERE key = ? AND draft = ?').bind(at, who, r.key, r.draft),
         env.DB.prepare(`INSERT INTO content_revisions (key, action, data, author) VALUES (?, 'publish', ?, ?)`).bind(r.key, r.draft, who),
       ]))
       await logActivity(env, who, 'published', 'website', null, `Published ${rows.map((r) => labelFor(r.key)).join(', ')}`, { changes: rows.map((r) => ({ field: labelFor(r.key), from: 'Draft', to: 'Live on the website' })) })
@@ -495,7 +512,7 @@ function checkDoc(key: string, value: unknown): string | null {
     for (const p of value as { slug?: unknown; title?: unknown }[]) {
       const slug = String(p?.slug ?? '')
       if (!/^[a-z0-9][a-z0-9-]*$/.test(slug)) return `Page “${String(p?.title ?? '')}”: the address may use only lowercase letters, numbers and dashes.`
-      if (['about', 'services', 'industries', 'careers', 'insights', 'contact', 'privacy', 'terms', 'releases', 'media', 'images', 'og', 'assets'].includes(slug)) return `The address /${slug} is already used by the website.`
+      if (['about', 'services', 'industries', 'careers', 'jobs', 'talent-pool', 'insights', 'contact', 'privacy', 'terms', 'releases', 'media', 'images', 'og', 'assets'].includes(slug)) return `The address /${slug} is already used by the website.`
       if (slugs.has(slug)) return `Two pages use the address /${slug}.`
       slugs.add(slug)
     }
@@ -514,17 +531,26 @@ function checkDoc(key: string, value: unknown): string | null {
 }
 
 /** Saves a draft of a document, with a revision. Saving exactly what is live clears the draft instead. */
-async function saveDraft(env: Env, key: string, row: { draft: string | null; published: string | null } | null, value: unknown, who: string) {
+async function saveDraft(env: Env, key: string, row: { draft: string | null; published: string | null } | null, value: unknown, who: string, onlyIfUnchanged = false) {
   const text = JSON.stringify(value)
-  if (row?.draft && text === row.draft) return { unchanged: true, hasDraft: true }
+  if (row?.draft && text === row.draft) return { unchanged: true, hasDraft: true, stale: false }
   const draft = text === (row?.published ?? JSON.stringify(DEFAULTS[key])) ? null : text
-  await env.DB.batch([
-    env.DB.prepare(`INSERT INTO content_docs (key, draft, draft_updated_at, draft_updated_by) VALUES (?, ?, ?, ?)
-      ON CONFLICT(key) DO UPDATE SET draft = excluded.draft, draft_updated_at = excluded.draft_updated_at, draft_updated_by = excluded.draft_updated_by`).bind(key, draft, nowIso(), who),
-    env.DB.prepare(`INSERT INTO content_revisions (key, action, data, author) VALUES (?, 'save', ?, ?)`).bind(key, text, who),
-  ])
+  if (onlyIfUnchanged) {
+    // Only if the document is still as it was read (Website → Archive), so a change saved in between isn't lost.
+    const res = row
+      ? await env.DB.prepare('UPDATE content_docs SET draft = ?, draft_updated_at = ?, draft_updated_by = ? WHERE key = ? AND draft IS ? AND published IS ?').bind(draft, nowIso(), who, key, row.draft, row.published).run()
+      : await env.DB.prepare('INSERT INTO content_docs (key, draft, draft_updated_at, draft_updated_by) VALUES (?, ?, ?, ?) ON CONFLICT(key) DO NOTHING').bind(key, draft, nowIso(), who).run()
+    if (!res.meta.changes) return { unchanged: false, hasDraft: false, stale: true }
+    await env.DB.prepare(`INSERT INTO content_revisions (key, action, data, author) VALUES (?, 'save', ?, ?)`).bind(key, text, who).run()
+  } else {
+    await env.DB.batch([
+      env.DB.prepare(`INSERT INTO content_docs (key, draft, draft_updated_at, draft_updated_by) VALUES (?, ?, ?, ?)
+        ON CONFLICT(key) DO UPDATE SET draft = excluded.draft, draft_updated_at = excluded.draft_updated_at, draft_updated_by = excluded.draft_updated_by`).bind(key, draft, nowIso(), who),
+      env.DB.prepare(`INSERT INTO content_revisions (key, action, data, author) VALUES (?, 'save', ?, ?)`).bind(key, text, who),
+    ])
+  }
   await pruneRevisions(env, key)
-  return { unchanged: false, hasDraft: draft !== null }
+  return { unchanged: false, hasDraft: draft !== null, stale: false }
 }
 
 async function pruneRevisions(env: Env, key: string) {
