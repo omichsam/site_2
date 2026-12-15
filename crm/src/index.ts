@@ -29,7 +29,7 @@ import { deleteBlob, fileLimit, openBlob, putBlob, readBlob } from './blobs'
 import { confirmNeeded, downResponse, isDown, moduleOf, statusRoute, systemRoute } from './system'
 import { billingReminders, billingRoute, cardWebhook, mpesaCallback } from './payments'
 import { clientsStaffRoute, demoStaffRoute, jobAlerts, portalRoute, prunePortal } from './portals'
-import { applicantRoute, atsRoute, candidateRetention, jobsFeed, readCv } from './ats'
+import { applicantRoute, applicationRetention, atsRoute, candidateRetention, jobsFeed, readCv } from './ats'
 import { BOXES, boxWhere, conversationExtras, deleteMailData, mailRoute, searchWhere, sendDue, sweepSoon, trackOpen } from './mailbox'
 import { mustSetUp, SET_UP_PATHS, skipTwoStep, twoStepLoginRoute, twoStepRoute } from './twostep'
 
@@ -122,6 +122,7 @@ async function daily(env: Env) {
     ])
     await pruneActivity(env, (await settings(env)).auditMonths)
     await candidateRetention(env).catch((err) => console.error('candidate retention', err))
+    await applicationRetention(env).catch((err) => console.error('application retention', err))
     await prunePortal(env).catch((err) => console.error('portal sessions', err))
     await sendScheduledReports(env)
     await sendEmployerReports(env).catch((err) => console.error('employer reports', err))
@@ -428,7 +429,11 @@ async function api(req: Request, env: Env, url: URL, ctx: ExecutionContext): Pro
     return bulkUpdate(env, (await req.json().catch(() => ({}))) as Record<string, unknown>, me, ctx)
   }
   if (path === '/api/stats') return json({ ok: true, ...(await stats(env, me)) })
-  if (path === '/api/overview') return can(me, 'analytics.view') ? json({ ok: true, ...(await overview(env, Number(url.searchParams.get('days')) || 30)) }) : denied('the Overview')
+  if (path === '/api/overview') {
+    if (!can(me, 'analytics.view')) return denied('the Overview')
+    const ov = await overview(env, Number(url.searchParams.get('days')) || 30)
+    return json({ ok: true, ...ov, pulse: await pulse(env, ov.days, me) })
+  }
   if (path === '/api/enquiries' && req.method === 'GET') { sweepSoon(env, ctx); return json({ ok: true, items: await listEnquiries(env, url, me) }) }
   if (path === '/api/export.csv') return can(me, 'inbox.export') ? exportCsv(env, me) : denied('export')
 
@@ -741,6 +746,90 @@ async function overview(env: Env, requestedDays: number) {
 }
 
 /**
+ * The company's pulse for the Overview: for each headline number, the period's total, the total of
+ * the period before, and the trend in buckets (a day each for 7 and 30 days, a week each for 90).
+ * Money only for people who handle billing.
+ */
+async function pulse(env: Env, days: number, me: User) {
+  const db = env.DB
+  const dayOf = (i: number) => new Date(Date.now() + NAIROBI - i * 86400000).toISOString().slice(0, 10)
+  const cur = Array.from({ length: days }, (_, i) => dayOf(days - 1 - i))
+  const first = dayOf(2 * days - 1), start = cur[0], last = cur[days - 1]
+  const startIso = new Date(Date.parse(`${first}T00:00:00Z`) - NAIROBI).toISOString()
+  const week = days > 30
+  const buckets = week ? Math.ceil(days / 7) : days
+  const bucketOf = (d: string) => { const i = cur.indexOf(d); return i < 0 ? -1 : week ? Math.floor(i / 7) : i }
+  type Row = { d: string; k: string; n: number }
+  const local = (col: string) => `date(${col}, '+3 hours')`
+  const money = can(me, 'billing.manage')
+  const [rows, unpaid] = await Promise.all([
+    db.batch([
+      db.prepare(`SELECT day AS d, 'visitors' AS k, visitors AS n FROM site_days WHERE day BETWEEN ? AND ?`).bind(first, last),
+      db.prepare(`SELECT ${local('created_at')} AS d, CASE form WHEN 'cv' THEN 'applications' ELSE 'enquiries' END AS k, COUNT(*) AS n FROM enquiries WHERE created_at >= ? GROUP BY d, k`).bind(startIso),
+      db.prepare(`SELECT ${local('updated_at')} AS d, CASE form WHEN 'cv' THEN 'hires' ELSE 'clients' END AS k, COUNT(*) AS n FROM enquiries WHERE status = 'won' AND updated_at >= ? GROUP BY d, k`).bind(startIso),
+      db.prepare(`SELECT due_on AS d, 'interviews' AS k, COUNT(*) AS n FROM tasks WHERE kind IN ('interview','assessment') AND COALESCE(attendance, '') <> 'cancelled' AND due_on BETWEEN ? AND ? GROUP BY d`).bind(first, last),
+      db.prepare(`SELECT ${local('published_at')} AS d, 'vacancies' AS k, COUNT(*) AS n FROM jobs WHERE published_at >= ? GROUP BY d`).bind(startIso),
+      money ? db.prepare(`SELECT ${local('paid_at')} AS d, 'revenue' AS k, SUM(amount) AS n FROM payments WHERE status = 'paid' AND paid_at >= ? GROUP BY d`).bind(startIso)
+        : db.prepare(`SELECT '' AS d, '' AS k, 0 AS n WHERE 0`),
+    ]),
+    money ? db.prepare(`SELECT COUNT(*) AS n, COALESCE(SUM(amount), 0) AS total, SUM(due_on IS NOT NULL AND due_on < ?) AS overdue FROM invoices WHERE status = 'open'`).bind(dayOf(0)).first<{ n: number; total: number; overdue: number }>() : null,
+  ])
+  const keys = ['visitors', 'enquiries', 'applications', 'interviews', 'hires', 'clients', 'vacancies', ...(money ? ['revenue'] : [])]
+  const out = Object.fromEntries(keys.map((k) => [k, { value: 0, previous: 0, series: Array(buckets).fill(0) as number[] }]))
+  for (const r of rows.flatMap((x) => x.results as Row[])) {
+    const m = out[r.k]
+    if (!m || !r.d) continue
+    if (r.d >= start && r.d <= last) { m.value += r.n; const b = bucketOf(r.d); if (b >= 0) m.series[b] += r.n }
+    else if (r.d >= first && r.d < start) m.previous += r.n
+  }
+  const since = new Date(Date.parse(`${start}T00:00:00Z`) - NAIROBI).toISOString()
+  // How the portal itself is used: who worked in it, what it did, and whether its emails went out.
+  const usage = await db.prepare(`SELECT
+      (SELECT COUNT(*) FROM users WHERE active = 1 AND name IN (SELECT actor FROM activity WHERE created_at >= ?1)) AS activeUsers,
+      (SELECT COUNT(*) FROM users WHERE active = 1) AS users,
+      (SELECT COUNT(*) FROM activity WHERE created_at >= ?1 AND actor <> 'System') AS actions,
+      (SELECT COUNT(*) FROM activity WHERE created_at >= ?1 AND action = 'signed in') AS signIns,
+      (SELECT COUNT(*) FROM activity WHERE created_at >= ?1 AND action = 'sign-in failed') AS failedSignIns,
+      (SELECT COUNT(*) FROM outbox WHERE created_at >= ?1 AND status IN ('sent','logged')) AS emailsSent,
+      (SELECT COUNT(*) FROM outbox WHERE created_at >= ?1 AND status = 'failed') AS emailsFailed,
+      (SELECT COUNT(*) FROM offers WHERE created_at >= ?1 AND status = 'accepted') AS offersAccepted,
+      (SELECT COUNT(*) FROM offers WHERE created_at >= ?1 AND status IN ('accepted','declined')) AS offersDecided,
+      (SELECT COUNT(*) FROM jobs WHERE status = 'open') AS openJobs,
+      (SELECT COUNT(*) FROM enquiries WHERE form = 'cv' AND status NOT IN ('won','lost','closed')) AS activeApplications`).bind(since).first<Record<string, number>>()
+  return { days, unit: week ? 'week' : 'day', start: cur.filter((_, i) => !week || i % 7 === 0), metrics: out, currency: 'KES', unpaid, usage, finance: money ? await finance(env, since) : null }
+}
+
+/** Money for the Overview: twelve months of payments and invoices, how people pay, who pays most, and what is owed. */
+async function finance(env: Env, since: string) {
+  const db = env.DB
+  const d = new Date(Date.now() + NAIROBI); d.setUTCDate(1); d.setUTCMonth(d.getUTCMonth() - 11)
+  const from12 = `${d.toISOString().slice(0, 7)}-01T00:00:00Z`
+  const today_ = new Date(Date.now() + NAIROBI).toISOString().slice(0, 10)
+  const [paid, invoiced, methods, top, speed, aging, issued] = await db.batch([
+    db.prepare(`SELECT strftime('%Y-%m', paid_at, '+3 hours') AS month, SUM(amount) AS n FROM payments WHERE status = 'paid' AND paid_at >= ? GROUP BY month`).bind(from12),
+    db.prepare(`SELECT strftime('%Y-%m', COALESCE(sent_at, created_at), '+3 hours') AS month, SUM(amount) AS n FROM invoices WHERE status IN ('open','paid') AND COALESCE(sent_at, created_at) >= ? GROUP BY month`).bind(from12),
+    db.prepare(`SELECT method AS label, SUM(amount) AS n, COUNT(*) AS c FROM payments WHERE status = 'paid' AND amount > 0 AND paid_at >= ? GROUP BY method ORDER BY n DESC`).bind(since),
+    db.prepare(`SELECT c.name AS label, SUM(p.amount) AS n FROM payments p JOIN invoices i ON i.id = p.invoice_id JOIN companies c ON c.id = i.company_id WHERE p.status = 'paid' AND p.paid_at >= ? GROUP BY c.id ORDER BY n DESC LIMIT 5`).bind(from12),
+    db.prepare(`SELECT AVG(julianday(paid_at) - julianday(COALESCE(sent_at, created_at))) AS days, COUNT(*) AS n FROM invoices WHERE status = 'paid' AND paid_at >= ?`).bind(from12),
+    db.prepare(`SELECT CASE WHEN due_on IS NULL OR due_on >= ?1 THEN 'current' WHEN julianday(?1) - julianday(due_on) <= 30 THEN 'late30' WHEN julianday(?1) - julianday(due_on) <= 60 THEN 'late60' ELSE 'late90' END AS bucket, COUNT(*) AS c, SUM(amount) AS n FROM invoices WHERE status = 'open' GROUP BY bucket`).bind(today_),
+    db.prepare(`SELECT COUNT(*) AS c, COALESCE(SUM(amount), 0) AS n, SUM(kind = 'placement') AS placements, SUM(kind = 'plan') AS plans FROM invoices WHERE status IN ('open','paid') AND COALESCE(sent_at, created_at) >= ?`).bind(since),
+  ])
+  const months: { month: string; paid: number; invoiced: number }[] = []
+  for (let i = 0; i < 12; i++) { const m = new Date(d); m.setUTCMonth(d.getUTCMonth() + i); const k = m.toISOString().slice(0, 7); months.push({ month: k, paid: 0, invoiced: 0 }) }
+  for (const r of paid.results as { month: string; n: number }[]) { const x = months.find((m) => m.month === r.month); if (x) x.paid = r.n }
+  for (const r of invoiced.results as { month: string; n: number }[]) { const x = months.find((m) => m.month === r.month); if (x) x.invoiced = r.n }
+  const sp = speed.results[0] as { days: number | null; n: number }
+  return {
+    months,
+    methods: methods.results,
+    top: top.results,
+    daysToPay: sp?.n ? Math.round(sp.days ?? 0) : null,
+    aging: Object.fromEntries((aging.results as { bucket: string; c: number; n: number }[]).map((r) => [r.bucket, { count: r.c, amount: r.n }])),
+    issued: issued.results[0],
+  }
+}
+
+/**
  * How the company is doing so far: month by month (up to 12 months, from the first record),
  * totals to date, this year against the same part of last year, the hiring funnel, where
  * applications come from, the busiest vacancies and how closed vacancies ended.
@@ -775,7 +864,7 @@ async function business(env: Env, st: Awaited<ReturnType<typeof settings>>) {
     db.prepare(`SELECT id, stage, status FROM enquiries WHERE form = 'cv' AND created_at >= ?`).bind(since12).all<{ id: number; stage: string | null; status: Status }>(),
     db.prepare(`SELECT h.enquiry_id, h.stage FROM stage_history h JOIN enquiries e ON e.id = h.enquiry_id WHERE e.form = 'cv' AND e.created_at >= ?`).bind(since12).all<{ enquiry_id: number; stage: string }>(),
     db.prepare(`SELECT COALESCE(NULLIF(source, ''), 'Company website') AS label, COUNT(*) AS n FROM enquiries WHERE form = 'cv' AND created_at >= ? GROUP BY label ORDER BY n DESC LIMIT 7`).bind(since12).all<{ label: string; n: number }>(),
-    db.prepare(`SELECT j.title, COUNT(e.id) AS n, SUM(e.status = 'won') AS hired FROM jobs j JOIN enquiries e ON e.job_id = j.id WHERE e.created_at >= ? GROUP BY j.id ORDER BY n DESC LIMIT 6`).bind(since12).all<{ title: string; n: number; hired: number }>(),
+    db.prepare(`SELECT j.id, j.title, COUNT(e.id) AS n, SUM(e.status = 'won') AS hired FROM jobs j JOIN enquiries e ON e.job_id = j.id WHERE e.created_at >= ? GROUP BY j.id ORDER BY n DESC LIMIT 6`).bind(since12).all<{ id: number; title: string; n: number; hired: number }>(),
     db.prepare(`SELECT COALESCE(outcome, 'not recorded') AS outcome, COUNT(*) AS n FROM jobs WHERE status = 'closed' AND COALESCE(closed_at, updated_at) >= ? GROUP BY outcome`).bind(since12).all<{ outcome: string; n: number }>(),
     db.prepare(`SELECT status, COUNT(*) AS n FROM offers WHERE created_at >= ? GROUP BY status`).bind(since12).all<{ status: string; n: number }>(),
   ])
@@ -808,7 +897,7 @@ async function business(env: Env, st: Awaited<ReturnType<typeof settings>>) {
     year,
     funnel,
     sources: sources.results,
-    topJobs: topJobs.results.map((j) => ({ title: j.title, n: j.n, hired: j.hired ?? 0 })),
+    topJobs: topJobs.results.map((j) => ({ id: j.id, title: j.title, n: j.n, hired: j.hired ?? 0 })),
     outcomes: outcomes.results,
     offers: Object.fromEntries(offers.results.map((o) => [o.status, o.n])),
   }
