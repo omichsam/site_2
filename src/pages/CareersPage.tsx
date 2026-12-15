@@ -2,6 +2,8 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import styles from '../styles/site.module.css'
 import Layout from '../components/Layout'
+import Archivable from '../components/Archivable'
+import { sectionShown } from '../content/archive'
 import Reveal from '../components/Reveal'
 import PageHero from '../components/PageHero'
 import EnquiryForm from '../components/EnquiryForm'
@@ -28,12 +30,13 @@ const FIELD_ICONS: Record<string, ReactNode> = {
 }
 const GENERAL_ICON = <><circle cx="12" cy="12" r="8.5" /><path d="M8.5 12h7M12 8.5v7" /></>
 
+/** The tabs for the sections on the page (archived ones are left out: Website → Archive). */
 const onThisPage = (count: number) => [
-  { href: '#opportunities', label: `Jobs (${count})` },
-  { href: '#submit-cv', label: 'Register your CV' },
-  { href: '#how-it-works', label: 'How it works' },
-  { href: '#career-fields', label: 'Career fields' },
-]
+  { href: '#opportunities', label: `Jobs (${count})`, part: 'jobs' },
+  { href: '#submit-cv', label: 'Register your CV', part: 'cv' },
+  { href: '#how-it-works', label: 'How it works', part: 'process' },
+  { href: '#career-fields', label: 'Career fields', part: 'fields' },
+].filter((t) => sectionShown('careers', t.part))
 
 const applyLink = (title: string) =>
   `mailto:${CONTACT.email}?subject=${encodeURIComponent(`Application: ${title}`)}&body=${encodeURIComponent('Please attach your CV (PDF or DOCX) before sending.')}`
@@ -85,140 +88,148 @@ export default function CareersPage() {
       </PageHero>
 
       {/* On this page: tabs that stay under the header while scrolling. */}
-      <JumpTabs items={onThisPage(jobs.length)} />
+      {onThisPage(jobs.length).length > 1 && <JumpTabs items={onThisPage(jobs.length)} />}
       <Extra at="start" />
 
       {/* 1. Jobs */}
-      <section id="opportunities" className={styles.section}>
-        <div className={styles.wrap}>
-          <Reveal className={`${styles.secHead} ${styles.secHeadRow}`}>
-            <div>
-              <div className={styles.eyebrow}>{c.jobs.eyebrow}</div>
-              <h2>{jobs.length ? `${jobs.length} open ${jobs.length === 1 ? 'role' : 'roles'}.` : 'Open roles.'}</h2>
-            </div>
-            <p>{c.jobs.text}</p>
-          </Reveal>
-
-          {jobs.length > 0 ? (
-            <ul className={styles.jobList}>
-              {jobs.map((job) => (
-                <li key={job.slug} className={styles.jobCard}>
-                  <div className={styles.jobMain}>
-                    <span className={styles.jobField}>{job.field}</span>
-                    <h3>{job.title}</h3>
-                    <p>{job.summary}</p>
-                    <div className={styles.jobMeta}>
-                      <span><PinIcon size={14} /> {job.location}</span>
-                      {job.workMode && <span>{job.workMode}</span>}
-                      <span>{job.employmentType}</span>
-                      {job.salary && <span>{job.salary}</span>}
-                      {job.closingDate && <span>Closes {longDate(job.closingDate)}</span>}
-                    </div>
-                    <JobDetails job={job} />
-                  </div>
-                  {CRM_API ? (
-                    <a href="#submit-cv" onClick={(e) => { e.preventDefault(); apply(job.slug) }} className={`${styles.btn} ${styles.btnPrimary}`}>{c.jobs.apply} <ArrowRightIcon /></a>
-                  ) : (
-                    <a href={applyLink(job.title)} className={`${styles.btn} ${styles.btnPrimary}`}>{c.jobs.apply} <ArrowRightIcon /></a>
-                  )}
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <Reveal className={styles.jobEmpty}>
-              <span className={styles.jobEmptyIcon} aria-hidden="true">
-                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
-                  <rect x="3.5" y="7" width="17" height="12.5" rx="2.5" /><path d="M9 7V5.5A1.5 1.5 0 0 1 10.5 4h3A1.5 1.5 0 0 1 15 5.5V7M3.5 12.5h17" />
-                </svg>
-              </span>
+      <Archivable page="careers" part="jobs">
+        <section id="opportunities" className={styles.section}>
+          <div className={styles.wrap}>
+            <Reveal className={`${styles.secHead} ${styles.secHeadRow}`}>
               <div>
-                <h3>{c.jobs.emptyTitle}</h3>
-                <p>{c.jobs.emptyText}</p>
-                <div className={styles.jobEmptyActions}>
-                  <a href="#submit-cv" className={`${styles.btn} ${styles.btnPrimary}`}>{c.jobs.emptyButton}</a>
-                  {c.jobs.emptyLink && c.jobs.emptyLinkHref && (
-                    <Link to={c.jobs.emptyLinkHref} className={styles.workforceLink}>
-                      {c.jobs.emptyLink} <ArrowRightIcon />
-                    </Link>
-                  )}
-                </div>
+                <div className={styles.eyebrow}>{c.jobs.eyebrow}</div>
+                <h2>{jobs.length ? `${jobs.length} open ${jobs.length === 1 ? 'role' : 'roles'}.` : 'Open roles.'}</h2>
               </div>
+              <p>{c.jobs.text}</p>
             </Reveal>
-          )}
 
-          <ul className={`${styles.checkList} ${styles.jobPromises}`}>
-            {c.jobs.promises.map((p) => <li key={p}><CheckIcon size={16} /> {p}</li>)}
-          </ul>
-        </div>
-      </section>
+            {jobs.length > 0 ? (
+              <ul className={styles.jobList}>
+                {jobs.map((job) => (
+                  <li key={job.slug} className={styles.jobCard}>
+                    <div className={styles.jobMain}>
+                      <span className={styles.jobField}>{job.field}</span>
+                      <h3>{job.title}</h3>
+                      <p>{job.summary}</p>
+                      <div className={styles.jobMeta}>
+                        <span><PinIcon size={14} /> {job.location}</span>
+                        {job.workMode && <span>{job.workMode}</span>}
+                        <span>{job.employmentType}</span>
+                        {job.salary && <span>{job.salary}</span>}
+                        {job.closingDate && <span>Closes {longDate(job.closingDate)}</span>}
+                      </div>
+                      <JobDetails job={job} />
+                    </div>
+                    {CRM_API ? (
+                      <a href="#submit-cv" onClick={(e) => { e.preventDefault(); apply(job.slug) }} className={`${styles.btn} ${styles.btnPrimary}`}>{c.jobs.apply} <ArrowRightIcon /></a>
+                    ) : (
+                      <a href={applyLink(job.title)} className={`${styles.btn} ${styles.btnPrimary}`}>{c.jobs.apply} <ArrowRightIcon /></a>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <Reveal className={styles.jobEmpty}>
+                <span className={styles.jobEmptyIcon} aria-hidden="true">
+                  <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+                    <rect x="3.5" y="7" width="17" height="12.5" rx="2.5" /><path d="M9 7V5.5A1.5 1.5 0 0 1 10.5 4h3A1.5 1.5 0 0 1 15 5.5V7M3.5 12.5h17" />
+                  </svg>
+                </span>
+                <div>
+                  <h3>{c.jobs.emptyTitle}</h3>
+                  <p>{c.jobs.emptyText}</p>
+                  <div className={styles.jobEmptyActions}>
+                    <a href="#submit-cv" className={`${styles.btn} ${styles.btnPrimary}`}>{c.jobs.emptyButton}</a>
+                    {c.jobs.emptyLink && c.jobs.emptyLinkHref && (
+                      <Link to={c.jobs.emptyLinkHref} className={styles.workforceLink}>
+                        {c.jobs.emptyLink} <ArrowRightIcon />
+                      </Link>
+                    )}
+                  </div>
+                </div>
+              </Reveal>
+            )}
+
+            <ul className={`${styles.checkList} ${styles.jobPromises}`}>
+              {c.jobs.promises.map((p) => <li key={p}><CheckIcon size={16} /> {p}</li>)}
+            </ul>
+          </div>
+        </section>
+      </Archivable>
 
       {/* 2. CV form */}
-      <section id="submit-cv" className={`${styles.section} ${styles.sectionAlt}`}>
-        <div className={`${styles.wrap} ${styles.contactGrid}`}>
-          <Reveal className={styles.contactIntro}>
-            <div className={styles.eyebrow}>{c.cv.eyebrow}</div>
-            <h2>{c.cv.title}</h2>
-            <p className={styles.contactLede}>{c.cv.text}</p>
-            <div className={`${styles.contactPhoto} ${styles.phoneHide}`}>
-              <Photo src={c.cv.photo.src} alt={c.cv.photo.alt} />
+      <Archivable page="careers" part="cv">
+        <section id="submit-cv" className={`${styles.section} ${styles.sectionAlt}`}>
+          <div className={`${styles.wrap} ${styles.contactGrid}`}>
+            <Reveal className={styles.contactIntro}>
+              <div className={styles.eyebrow}>{c.cv.eyebrow}</div>
+              <h2>{c.cv.title}</h2>
+              <p className={styles.contactLede}>{c.cv.text}</p>
+              <div className={`${styles.contactPhoto} ${styles.phoneHide}`}>
+                <Photo src={c.cv.photo.src} alt={c.cv.photo.alt} />
+              </div>
+            </Reveal>
+            <div className={styles.contactFormCard}>
+              <EnquiryForm kind="cv" jobs={live ?? []} jobSlug={jobSlug} onJobChange={setJobSlug} applyForm={careers?.form ?? null} />
             </div>
-          </Reveal>
-          <div className={styles.contactFormCard}>
-            <EnquiryForm kind="cv" jobs={live ?? []} jobSlug={jobSlug} onJobChange={setJobSlug} applyForm={careers?.form ?? null} />
           </div>
-        </div>
-      </section>
+        </section>
+      </Archivable>
 
       {/* 3. How recruitment works */}
-      <section id="how-it-works" className={styles.processBand}>
-        <div className={styles.wrap}>
-          <Reveal className={styles.processHead}>
-            <div>
-              <div className={`${styles.eyebrow} ${styles.eyebrowLight}`}>{c.process.eyebrow}</div>
-              <h2>{c.process.title}</h2>
-            </div>
-            <p>{c.process.text}</p>
-          </Reveal>
-          <Reveal className={styles.timeline}>
-            <div className={styles.timelineTrack} aria-hidden="true" />
-            <ol className={styles.timelineSteps}>
-              {c.steps.map((step) => (
-                <li key={step.step} className={styles.timelineStep}>
-                  <span className={styles.timelineNode} aria-hidden="true">{step.step}</span>
-                  <h3>{step.title}</h3>
-                  <p>{step.text}</p>
-                </li>
-              ))}
-            </ol>
-          </Reveal>
-        </div>
-      </section>
+      <Archivable page="careers" part="process">
+        <section id="how-it-works" className={styles.processBand}>
+          <div className={styles.wrap}>
+            <Reveal className={styles.processHead}>
+              <div>
+                <div className={`${styles.eyebrow} ${styles.eyebrowLight}`}>{c.process.eyebrow}</div>
+                <h2>{c.process.title}</h2>
+              </div>
+              <p>{c.process.text}</p>
+            </Reveal>
+            <Reveal className={styles.timeline}>
+              <div className={styles.timelineTrack} aria-hidden="true" />
+              <ol className={styles.timelineSteps}>
+                {c.steps.map((step) => (
+                  <li key={step.step} className={styles.timelineStep}>
+                    <span className={styles.timelineNode} aria-hidden="true">{step.step}</span>
+                    <h3>{step.title}</h3>
+                    <p>{step.text}</p>
+                  </li>
+                ))}
+              </ol>
+            </Reveal>
+          </div>
+        </section>
+      </Archivable>
 
       {/* 4. Career fields */}
-      <section id="career-fields" className={styles.section}>
-        <div className={styles.wrap}>
-          <Reveal className={`${styles.secHead} ${styles.secHeadRow}`}>
-            <div>
-              <div className={styles.eyebrow}>{c.fields.eyebrow}</div>
-              <h2>{c.fields.title}</h2>
+      <Archivable page="careers" part="fields">
+        <section id="career-fields" className={styles.section}>
+          <div className={styles.wrap}>
+            <Reveal className={`${styles.secHead} ${styles.secHeadRow}`}>
+              <div>
+                <div className={styles.eyebrow}>{c.fields.eyebrow}</div>
+                <h2>{c.fields.title}</h2>
+              </div>
+              <p>
+                {c.fields.employmentLabel} {employmentTypes.join(', ').replace(/, ([^,]*)$/, ' and $1')}.
+              </p>
+            </Reveal>
+            <div className={styles.fieldGrid}>
+              {c.fieldCards.map((field, i) => (
+                <Reveal key={field.title} delay={(i % 3) * 90} className={styles.fieldCard}>
+                  <span className={styles.fieldIcon}>
+                    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{FIELD_ICONS[field.title] ?? GENERAL_ICON}</svg>
+                  </span>
+                  <b>{field.title}</b>
+                  <small>{field.roles}</small>
+                </Reveal>
+              ))}
             </div>
-            <p>
-              {c.fields.employmentLabel} {employmentTypes.join(', ').replace(/, ([^,]*)$/, ' and $1')}.
-            </p>
-          </Reveal>
-          <div className={styles.fieldGrid}>
-            {c.fieldCards.map((field, i) => (
-              <Reveal key={field.title} delay={(i % 3) * 90} className={styles.fieldCard}>
-                <span className={styles.fieldIcon}>
-                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{FIELD_ICONS[field.title] ?? GENERAL_ICON}</svg>
-                </span>
-                <b>{field.title}</b>
-                <small>{field.roles}</small>
-              </Reveal>
-            ))}
           </div>
-        </div>
-      </section>
+        </section>
+      </Archivable>
     </Layout>
   )
 }

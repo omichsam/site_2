@@ -50,14 +50,14 @@ export function fromCms<T>(key: string, defaults: T): T {
 /**
  * A list from the portal (articles, services…), or the code's list. Each item
  * is laid over `blank` (empty values of the right kind), so a missing field
- * can never break a page. Items marked hidden in the portal are left out.
+ * can never break a page. Items marked hidden in the portal, or archived (Website → Archive), are left out.
  */
 export function listFromCms<T extends object>(key: string, defaults: T[], blank: T): T[] {
   const list = cms.docs?.[key]
   if (!Array.isArray(list)) return defaults
   return list
     .filter(isObject)
-    .filter((item) => item.hidden !== true)
+    .filter((item) => item.hidden !== true && !item.archived)
     .map((item) => deepMerge(blank, item))
 }
 

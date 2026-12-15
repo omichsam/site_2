@@ -3,7 +3,7 @@ import styles from '../styles/site.module.css'
 import { BrandLogo, ArrowRightIcon, PinIcon, PhoneIcon, EnvelopeIcon } from './icons'
 import { pillars } from '../content/pillars'
 import { company, CONTACT, footerLinks } from '../content/company'
-import { settings, telHref } from '../content/settings'
+import { pageEnabled, settings, telHref } from '../content/settings'
 import { SocialLinks } from './Social'
 import { currentRelease } from '../content/releases'
 import MobileCollapse from './MobileCollapse'
@@ -102,7 +102,7 @@ export default function Footer() {
           {/* The prerendered year can lag the visitor's clock; let React fix it quietly. */}
           <p suppressHydrationWarning>© {new Date().getFullYear()} {f.copyright}</p>
           <div className={styles.footLegal}>
-            {f.showVersion && settings.pages.releases && (
+            {f.showVersion && pageEnabled('/releases') && (
               <Link to="/releases" title="What’s new in this version">
                 Version {__APP_VERSION__} · {currentRelease(__APP_VERSION__).name}
               </Link>

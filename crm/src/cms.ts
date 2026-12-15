@@ -15,10 +15,13 @@ import { can, denied } from './permissions'
 import { decrypt, encrypt } from './mailconn'
 import { IMAGE_KEY, simpleEditProblem, wordLimits } from './content-rules'
 import { savingsProblem } from './savings-rules'
+import { archiveRoute, type DocState } from './archive'
+import { archiveProblem, type Catalogue } from './archive-rules'
 import { type Env, clean, fail, json, list, nowIso, randomHex } from './util'
 
 const DEFAULTS = siteDefaults.docs as Record<string, unknown>
 export const DOC_KEYS = Object.keys(DEFAULTS)
+const ARCHIVABLE = (siteDefaults as unknown as { archivable: Catalogue }).archivable
 const LIBRARY = siteDefaults.images as { path: string; thumb: string; size: [number, number] | null }[]
 
 const MAX_DOC = 900_000 // bytes of JSON per document (D1 rows are limited to 2 MB)
@@ -197,6 +200,29 @@ export async function cmsRoute(req: Request, env: Env, path: string, url: URL, m
     })
   }
 
+  // Website → Archive (archive.ts)
+  if (path === '/api/cms/archive') {
+    const load = async (key: string): Promise<DocState> => {
+      const row = await env.DB.prepare('SELECT draft, published FROM content_docs WHERE key = ?').bind(key).first<{ draft: string | null; published: string | null }>()
+      const live = parse(row?.published ?? null) ?? DEFAULTS[key]
+      return { row: row ?? null, current: parse(row?.draft ?? null) ?? live, live }
+    }
+    const save = async (key: string, row: DocState['row'], value: unknown) => checkDoc(key, value) ?? (await saveDraft(env, key, row, value, who), null)
+    const all = async () => {
+      const rows = await env.DB.prepare('SELECT key, draft, published FROM content_docs').all<{ key: string; draft: string | null; published: string | null }>()
+      const saved = new Map(rows.results.map((r) => [r.key, parse(r.draft) ?? parse(r.published)]))
+      // The menus and the footer's links leave out archived pages by themselves (src/content/company.ts).
+      const menusOut = (v: unknown) => {
+        const c = structuredClone(v) as { navigation?: { items?: unknown }; footer?: { companyLinks?: unknown } }
+        if (c?.navigation) delete c.navigation.items
+        if (c?.footer) delete c.footer.companyLinks
+        return c
+      }
+      return DOC_KEYS.map((key) => { const v = saved.get(key) ?? DEFAULTS[key]; return { key, label: labelFor(key), current: key === 'settings' ? menusOut(v) : v } })
+    }
+    return archiveRoute(req, env, me, { catalogue: ARCHIVABLE, load, all, save })
+  }
+
   // One document
   const d = path.match(/^\/api\/cms\/doc\/([\w.]+)(\/revisions|\/discard|\/reset|\/restore|\/limits)?$/)
   if (d) {
@@ -204,6 +230,8 @@ export async function cmsRoute(req: Request, env: Env, path: string, url: URL, m
     if (!DOC_KEYS.includes(key)) return fail('Unknown part of the site.', 404)
     const row = await env.DB.prepare('SELECT * FROM content_docs WHERE key = ?').bind(key).first<DocRow>()
     const action = d[2]
+    // The archive's list of pages and sections is changed only by website developers (Website → Archive).
+    if (key === 'archive' && req.method !== 'GET' && !can(me, 'website.developer')) return denied('archive or restore parts of the website (it needs “Website developer”)')
 
     if (!action && req.method === 'GET') {
       const draft = parse(row?.draft ?? null)
@@ -249,18 +277,10 @@ export async function cmsRoute(req: Request, env: Env, path: string, url: URL, m
           : simpleEditProblem(base, body.value, limits)
         if (why) return fail(why)
       }
-      const text = JSON.stringify(body.value)
-      if (row?.draft && text === row.draft) return json({ ok: true, hasDraft: true, unchanged: true })
-      // Saving exactly what is already live clears the draft instead.
-      const draft = text === (row?.published ?? JSON.stringify(DEFAULTS[key])) ? null : text
-      await env.DB.batch([
-        env.DB.prepare(`INSERT INTO content_docs (key, draft, draft_updated_at, draft_updated_by) VALUES (?, ?, ?, ?)
-          ON CONFLICT(key) DO UPDATE SET draft = excluded.draft, draft_updated_at = excluded.draft_updated_at, draft_updated_by = excluded.draft_updated_by`).bind(key, draft, nowIso(), who),
-        env.DB.prepare(`INSERT INTO content_revisions (key, action, data, author) VALUES (?, 'save', ?, ?)`).bind(key, text, who),
-      ])
-      await pruneRevisions(env, key)
+      const saved = await saveDraft(env, key, row, body.value, who)
+      if (saved.unchanged) return json({ ok: true, hasDraft: true, unchanged: true })
       await logActivity(env, who, 'saved', 'content', key, `Saved a draft of ${labelFor(key)}`)
-      return json({ ok: true, hasDraft: draft !== null })
+      return json({ ok: true, hasDraft: saved.hasDraft })
     }
     if (action === '/discard' && req.method === 'POST') {
       if (!row?.draft) return json({ ok: true })
@@ -457,7 +477,7 @@ async function customLimits(env: Env, key: string): Promise<Record<string, numbe
 const LABELS: Record<string, string> = {
   settings: 'Site settings', company: 'Company', pillars: 'Service pillars', entryPoints: 'Starting points',
   services: 'Services', industries: 'Industries', articles: 'Insights articles', insightCategories: 'Insight categories',
-  pages: 'Custom pages', sections: 'Extra sections', savings: 'Savings calculator',
+  pages: 'Custom pages', sections: 'Extra sections', savings: 'Savings calculator', archive: 'Archive',
 }
 export const labelFor = (key: string) => LABELS[key] ?? (key.startsWith('copy.') ? `${key.slice(5)} page text` : key)
 
@@ -469,6 +489,7 @@ function checkDoc(key: string, value: unknown): string | null {
   const size = JSON.stringify(value).length
   if (size > MAX_DOC) return `This is too long to save (${Math.round(size / 1000)} KB; the limit is ${MAX_DOC / 1000} KB). Split it, or move long text into separate articles or pages.`
   if (key === 'savings') return savingsProblem(value)
+  if (key === 'archive') return archiveProblem(value, ARCHIVABLE)
   if (key === 'pages') {
     const slugs = new Set<string>()
     for (const p of value as { slug?: unknown; title?: unknown }[]) {
@@ -490,6 +511,20 @@ function checkDoc(key: string, value: unknown): string | null {
     }
   }
   return null
+}
+
+/** Saves a draft of a document, with a revision. Saving exactly what is live clears the draft instead. */
+async function saveDraft(env: Env, key: string, row: { draft: string | null; published: string | null } | null, value: unknown, who: string) {
+  const text = JSON.stringify(value)
+  if (row?.draft && text === row.draft) return { unchanged: true, hasDraft: true }
+  const draft = text === (row?.published ?? JSON.stringify(DEFAULTS[key])) ? null : text
+  await env.DB.batch([
+    env.DB.prepare(`INSERT INTO content_docs (key, draft, draft_updated_at, draft_updated_by) VALUES (?, ?, ?, ?)
+      ON CONFLICT(key) DO UPDATE SET draft = excluded.draft, draft_updated_at = excluded.draft_updated_at, draft_updated_by = excluded.draft_updated_by`).bind(key, draft, nowIso(), who),
+    env.DB.prepare(`INSERT INTO content_revisions (key, action, data, author) VALUES (?, 'save', ?, ?)`).bind(key, text, who),
+  ])
+  await pruneRevisions(env, key)
+  return { unchanged: false, hasDraft: draft !== null }
 }
 
 async function pruneRevisions(env: Env, key: string) {

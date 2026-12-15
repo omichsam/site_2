@@ -63,14 +63,14 @@ const blocksOf = (v: unknown): Block[] => (Array.isArray(v) ? v.filter(isObj).fi
 
 export const customPages: CustomPage[] = (Array.isArray(cms.docs?.pages) ? cms.docs.pages : [])
   .filter(isObj)
-  .filter((p) => p.hidden !== true && typeof p.slug === 'string' && slugOk(p.slug) && typeof p.title === 'string')
+  .filter((p) => p.hidden !== true && !p.archived && typeof p.slug === 'string' && slugOk(p.slug) && typeof p.title === 'string')
   .map((p) => ({ ...(p as unknown as CustomPage), description: String(p.description ?? ''), blocks: blocksOf(p.blocks) }))
 
 export const getCustomPage = (slug: string) => customPages.find((p) => p.slug === slug)
 
 const sections: ExtraSection[] = (Array.isArray(cms.docs?.sections) ? cms.docs.sections : [])
   .filter(isObj)
-  .filter((s) => s.hidden !== true && typeof s.page === 'string')
+  .filter((s) => s.hidden !== true && !s.archived && typeof s.page === 'string')
   .map((s) => ({ ...(s as unknown as ExtraSection), blocks: blocksOf(s.blocks) }))
 
 const clean = (path: string) => (path.length > 1 ? path.replace(/\/$/, '') : path)

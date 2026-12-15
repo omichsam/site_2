@@ -193,6 +193,7 @@ function navModel(item = navItem) {
     ['website', 'Website', [
       can('website.edit') || can('website.publish') ? item('website', '#/website', 'globe', 'Pages and content') : null,
       can('media.manage') ? item('media', '#/media', 'image', 'Images') : null,
+      can('website.edit') || can('website.publish') ? item('archive', '#/archive', 'file', 'Archive') : null,
       can('website.publish') || can('website.connection') ? item('publishing', '#/publishing', 'rocket', 'Publishing') : null]],
     // Numbers and history. Analytics, recruitment reports and exports are tabs of one page (the strip at its top);
     // security events are a switch on the activity log.
@@ -682,7 +683,8 @@ function parseHash() {
   if (path === 'settings') return { page: 'settings', group: null }
   if (path === 'tasks') return { page: 'tasks', kind: params.get('kind') || '' }
   if (path === 'portal-accounts') return { page: 'portal-accounts', kind: params.get('kind') === 'client' ? 'client' : 'applicant', q: params.get('q') || '', status: params.get('status') || '', offset: Number(params.get('offset')) || 0 }
-  if (['users', 'roles', 'account', 'roadmap', 'jobs', 'analytics', 'website', 'media', 'publishing', 'contacts', 'companies', 'activity', 'talent', 'setup', 'demo', 'plans', 'portal-pages', 'system', 'billing'].includes(path)) return { page: path }
+  if (['users', 'roles', 'account', 'roadmap', 'jobs', 'analytics', 'website', 'media', 'publishing', 'archive', 'contacts', 'companies', 'activity', 'talent', 'setup', 'demo', 'plans', 'portal-pages', 'system', 'billing'].includes(path)) return { page: path }
+  if (path === 'website/archive') return { page: 'archive' }
   const doc = path.match(/^website\/([\w.]+)$/)
   if (doc) return { page: 'doc', key: doc[1] }
   const person = path.match(/^contacts\/(\d+)$/)
@@ -728,6 +730,7 @@ async function route() {
   if (r.page === 'website') { await renderWebsite(); return }
   if (r.page === 'doc') { await renderDocEditor(r.key); return }
   if (r.page === 'media') { await renderMedia(); return }
+  if (r.page === 'archive') { await renderArchive(); return }
   if (r.page === 'publishing') { await renderPublishing(); return }
   if (r.page === 'contacts') { await renderContacts(); return }
   if (r.page === 'contact') { await renderContact(r.id); return }
@@ -784,7 +787,7 @@ const inboxHash = (form = state.form) => (form === 'enquiry' ? '#/contact' : for
 // ---------- frame: side menu, top bar, phone tabs ----------
 const PAGE_TITLES = { overview: 'Overview', users: 'Users', user: 'Users', roles: 'Roles and access', account: 'My account', settings: 'Settings', roadmap: 'Coming next', system: 'System', billing: 'Billing', jobs: 'Vacancies', job: 'Vacancies', analytics: 'Analytics', tasks: 'Tasks', talent: 'Candidates', setup: 'Setup guide',
   recruit: 'Recruitment overview', screening: 'Screening and shortlisting', interviews: 'Interviews and assessments', offers: 'Offers and selection', pool: 'Talent pool', candidate: 'Candidates', 'recruit-reports': 'Recruitment analytics', reports: 'Reports and exports',
-  website: 'Website', doc: 'Website', media: 'Images', publishing: 'Publishing', contacts: 'Contacts', contact: 'Contacts', companies: 'Companies', company: 'Companies', demo: 'Demo accounts and portal access', plans: 'Employer plans', 'portal-accounts': 'Portal accounts', 'portal-pages': 'Portal pages', activity: 'Activity log' }
+  website: 'Website', doc: 'Website', media: 'Images', publishing: 'Publishing', archive: 'Archive', contacts: 'Contacts', contact: 'Contacts', companies: 'Companies', company: 'Companies', demo: 'Demo accounts and portal access', plans: 'Employer plans', 'portal-accounts': 'Portal accounts', 'portal-pages': 'Portal pages', activity: 'Activity log' }
 const NAV_PARENT = { user: 'users', job: 'jobs', doc: 'website', contact: 'contacts', company: 'contacts', candidate: 'talent' }
 
 function closeMenus() { document.querySelectorAll('.menu-pop').forEach((m) => { m.hidden = true }); document.querySelectorAll('[aria-expanded="true"].menu-btn').forEach((b) => b.setAttribute('aria-expanded', 'false')) }
@@ -3982,6 +3985,7 @@ const DOC_GROUPS = [
   ]],
 ]
 const DOC_INFO = Object.fromEntries(DOC_GROUPS.flatMap(([, , items]) => items.map(([k, t, d, i]) => [k, { title: t, desc: d, icon: i }])))
+DOC_INFO.archive = { title: 'Archive', desc: 'Pages and sections taken off the website.', icon: 'file' }
 const docTitle = (key) => DOC_INFO[key]?.title || key
 const PAGE_PATH = { 'copy.home': '/', savings: '/#savings', 'copy.about': '/about', 'copy.services': '/services', 'copy.industries': '/industries', 'copy.careers': '/careers', 'copy.contact': '/contact', 'copy.insights': '/insights', 'copy.legal': '/privacy', 'copy.releases': '/releases', company: '/', articles: '/insights', services: '/services', pillars: '/services', industries: '/industries', settings: '/' }
 
@@ -4364,7 +4368,8 @@ function editorInner(value, onChange, ctx = {}) {
     // Article, page, block or settings group: one field per key.
     const obj = value
     // A top-level item's “hidden” has its own “Show on the website” switch above the fields.
-    const keys = Object.keys(obj).filter((k) => k !== 'type' && k !== 'id' && !(k === 'hidden' && path.length === 1 && !ctx.simple))
+    // “archived” is Website → Archive's mark: shown as a tag on the item, changed only there.
+    const keys = Object.keys(obj).filter((k) => k !== 'type' && k !== 'id' && k !== 'archived' && !(k === 'hidden' && path.length === 1 && !ctx.simple))
     const wrap = h('div', { class: 'ed-fields' })
     for (const k of keys) {
       const sub = obj[k]
@@ -4457,7 +4462,8 @@ function listEditor(arr, onChange, ctx) {
             h('button', { type: 'button', class: 'ed-item-title', 'aria-expanded': String(isOpen), onclick: () => { open = isOpen ? -1 : i; draw() } },
               thumb ? h('img', { src: thumb, alt: '' }) : h('span', { class: 'ed-num', text: String(i + 1).padStart(2, '0') }),
               h('span', {}, h('b', { text: itemName(item, i) }), sub ? h('small', { text: sub }) : null),
-              hidden ? h('span', { class: 'tag', text: 'Hidden' }) : null),
+              hidden ? h('span', { class: 'tag', text: 'Hidden' }) : null,
+              item && typeof item === 'object' && item.archived ? h('a', { class: 'tag tag-due', href: '#/archive', title: 'Off the website. Restore it in Website → Archive.', text: 'Archived', onclick: (e) => e.stopPropagation() }) : null),
             fixed ? null : h('div', { class: 'ed-tools' },
               h('button', { type: 'button', class: 'icon-btn sm', title: 'Move up', 'aria-label': 'Move up', onclick: () => move(i, -1), text: '↑' }),
               h('button', { type: 'button', class: 'icon-btn sm', title: 'Move down', 'aria-label': 'Move down', onclick: () => move(i, 1), text: '↓' }),
@@ -4541,6 +4547,7 @@ async function renderWebsite() {
     pageHead('Website', 'Everything on avenyraglobal.com, editable here. Changes are drafts until you publish.',
       modeSwitch(() => renderWebsite()),
       h('a', { class: 'btn btn-quiet', href: '#/media' }, icon('file'), 'Images'),
+      h('a', { class: 'btn btn-quiet', href: '#/archive' }, icon('file'), 'Archive'),
       c.website.canConnect ? h('a', { class: 'btn btn-quiet', href: '#/publishing' }, icon('rocket'), 'Publishing') : null),
     content ? h('div', { class: 'mode-note' }, icon('info'), h('span', {}, h('b', { text: 'You can change the words and photos. ' }),
       'Links, web addresses and the layout stay as they are, so nothing breaks. Each box shows how many words fit.',
@@ -4553,6 +4560,94 @@ async function renderWebsite() {
         h('span', { class: 'doc-t' }, h('b', { text: t }), d ? h('small', { text: d }) : null),
         docBadge(k))))))),
   )
+}
+
+// ----- Website → Archive: take parts of the website off it without deleting them -----
+// Only website developers archive and restore (the server checks: src/archive.ts). Each change is a
+// draft of the part it touches, and reaches the website when it is published.
+async function renderArchive() {
+  const box = document.getElementById('content')
+  let a
+  try { [a] = await Promise.all([call('/api/cms/archive'), state.cms ? null : loadCms()]) } catch (e) { if (e.message !== 'signed out') fill(box, emptyCard(e.message)); return }
+  if (state.page !== 'archive') return
+  const may = a.canArchive
+  let q = state.archiveQ || ''
+
+  // Everything in one list: { kind, name, where, archived, live, at, by, act(archive) }.
+  const pageName = (path) => a.pages.find((p) => p.path === path)?.label || (path === '/' ? 'Home page' : path)
+  const rows = [
+    ...a.pages.map((p) => ({ group: 'Pages', kind: 'Page', name: p.label, where: `${p.path}${p.note ? ` (${p.note})` : ''}`, path: p.path, ...p,
+      warn: `Archive the ${p.label} page? It leaves the website, its menus and the sitemap${p.note ? `, ${p.note}` : ''}.\n\n${(p.linkedFrom || []).length ? `Links to ${p.path} in ${p.linkedFrom.join(', ')} will lead to “Page not found”: change or remove them.` : `Nothing in the website’s content links to ${p.path}.`} Buttons built into other pages may still link to it.`,
+      body: { what: 'page', path: p.path } })),
+    ...a.sections.map((s) => ({ group: `Sections of ${pageName(s.path)}`, kind: 'Section', name: s.label, where: `${pageName(s.path)} (${s.path})`, path: s.path, ...s,
+      warn: `Archive the “${s.label}” section of ${pageName(s.path)}? Its words and photos are kept, and Restore brings it back.`,
+      body: { what: 'section', page: s.page, part: s.part } })),
+    ...a.items.map((i) => ({ group: `${i.kind === 'Industry' ? 'Industries' : `${i.kind}s`}`, kind: i.kind, name: i.title, where: i.path, ...i,
+      warn: `Archive the ${i.kind.toLowerCase()} “${i.title}”? It leaves the website${['Service', 'Service pillar', 'Custom page', 'Insights article'].includes(i.kind) ? `, and links to ${i.path} will lead to “Page not found”` : ''}. Restore brings it back.`,
+      body: { what: 'item', doc: i.doc, index: i.index, slug: i.slug, page: i.page } })),
+  ]
+  const pending = rows.filter((r) => r.archived !== r.live)
+  const keysOf = (list) => [...new Set(list.map((r) => (r.body.what === 'item' ? r.body.doc : 'archive')))]
+
+  async function act(r, archive) {
+    if (archive && !confirm(r.warn)) return
+    try {
+      await call('/api/cms/archive', { method: 'POST', body: JSON.stringify({ ...r.body, archive }) })
+      toast(archive ? `Archived “${r.name}”. Publish to take it off the website.` : `Restored “${r.name}”. Publish to put it back on the website.`)
+      state.cms = null
+      renderArchive()
+    } catch (x) { toast(x.message, true) }
+  }
+  const when = (r) => { if (!r.at) return 'Archived'; const t = agoLong(r.at); return `Archived ${/ago$/.test(t) ? t : t === 'now' ? 'just now' : `on ${t}`}${r.by ? ` by ${r.by}` : ''}` }
+  const status = (r) => (r.archived === r.live ? null : h('span', { class: 'tag tag-due', text: r.archived ? 'Leaves the site when published' : 'Comes back when published' }))
+  const row = (r) => h('li', { class: 'ar-row' },
+    h('span', { class: 'ar-main' }, h('b', { text: r.name }), h('small', {}, h('span', { class: 'tag', text: r.kind }), ' ', r.where),
+      r.archived && (r.linkedFrom || []).length ? h('small', { class: 'ar-warn', text: `Still linked from ${r.linkedFrom.join(', ')}: those links lead to “Page not found”.` }) : null),
+    h('span', { class: 'ar-meta' }, r.archived ? h('small', { class: 'fine', text: when(r) }) : r.hidden ? h('span', { class: 'tag', text: 'Hidden' }) : null, status(r)),
+    may ? h('button', { type: 'button', class: `btn btn-small ${r.archived ? 'btn-primary' : 'btn-quiet'}`, onclick: () => act(r, !r.archived), text: r.archived ? 'Restore' : 'Archive' }) : null)
+
+  const match = (r) => !q || `${r.name} ${r.where} ${r.kind}`.toLowerCase().includes(q)
+  const list = h('div', { class: 'stack' })
+  const draw = () => {
+    const archived = rows.filter((r) => r.archived && match(r))
+    const groups = {}
+    for (const r of rows.filter((x) => !x.archived && match(x))) (groups[r.group] ||= []).push(r)
+    fill(list,
+      h('section', { class: 'panel' },
+        h('div', { class: 'panel-h' }, h('h3', {}, icon('file'), `Archived (${rows.filter((r) => r.archived).length})`)),
+        archived.length ? h('ul', { class: 'ar-list' }, ...archived.map(row))
+          : h('p', { class: 'pad fine', text: q ? 'Nothing archived matches.' : 'Nothing is archived. Archive a part below to take it off the website without deleting it.' })),
+      h('section', { class: 'panel' },
+        h('div', { class: 'panel-h' }, h('h3', {}, icon('globe'), 'On the website'), h('span', { class: 'fine', text: 'Home page and each page’s opening always stay.' })),
+        Object.keys(groups).length ? h('div', { class: 'ar-groups' }, ...Object.entries(groups).map(([g, rs]) => h('details', { class: 'ar-group', open: q || rs.length <= 4 ? true : null },
+          h('summary', {}, h('b', { text: g }), h('span', { class: 'fine', text: ` ${rs.length}` })),
+          h('ul', { class: 'ar-list' }, ...rs.map(row)))))
+          : h('p', { class: 'pad fine', text: 'Nothing matches.' })))
+  }
+  draw()
+
+  const canPublish = state.cms?.website?.canPublish
+  const keys = keysOf(pending)
+  fill(box, h('div', { class: 'page' },
+    h('a', { class: 'back-link', href: '#/website' }, icon('back'), 'Website'),
+    pageHead('Archive', 'Take pages, sections and items off the website without deleting them, and bring them back later.'),
+    may ? null : h('div', { class: 'mode-note' }, icon('lock'), h('span', { text: 'Only website developers can archive or restore. Ask one if something should come off the website, or back on.' })),
+    pending.length ? h('section', { class: 'panel publish-panel has' },
+      h('div', { class: 'panel-h' }, h('h3', {}, icon('rocket'), `${pending.length} change${pending.length === 1 ? '' : 's'} waiting to be published`)),
+      h('div', { class: 'pad stack' },
+        h('p', { class: 'fine', text: `Publishing puts live the drafts of: ${keys.map(docTitle).join(', ')}, with any other changes saved in them.` }),
+        canPublish ? h('div', {}, h('button', { class: 'btn btn-primary', type: 'button', onclick: async (e) => {
+          e.currentTarget.disabled = true
+          try {
+            const res = await call('/api/cms/publish', { method: 'POST', body: JSON.stringify({ keys }) })
+            toast(res.deploy?.status === 'started' ? 'Published. The website is being rebuilt.' : 'Published')
+            if (res.deploy?.message && res.deploy.status !== 'started') setTimeout(() => toast(res.deploy.message, res.deploy.status === 'failed'), 1200)
+            state.cms = null; renderArchive()
+          } catch (x) { toast(x.message, true); e.currentTarget.disabled = false }
+        }, text: 'Publish now' })) : h('p', { class: 'fine', text: 'You can’t publish: someone who can will put these changes live.' }))) : null,
+    h('input', { class: 'mini-search wide', type: 'search', placeholder: `Search ${rows.length} pages, sections and items`, value: q, 'aria-label': 'Search the archive',
+      oninput: (e) => { q = state.archiveQ = e.target.value.toLowerCase(); draw() } }),
+    list))
 }
 
 // ----- one document -----
