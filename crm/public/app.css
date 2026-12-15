@@ -3341,3 +3341,31 @@ b.pv-title { font-size: 14.5px; }
 @media (max-width: 1100px) { .rates, .sys-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .flow-arrow { flex-basis: 54px; } }
 @media (max-width: 640px) { .flow { flex-direction: column; } .flow-arrow { flex-basis: auto; padding: 4px 0; } .flow-arrow i { width: 2px; height: 18px; } .flow-arrow i::after { right: -4px; top: auto; bottom: -2px; border: 5px solid transparent; border-top: 7px solid var(--softPeri); border-bottom: 0; } .dash-views { width: 100%; } }
 .biz-tiles.five { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); }
+
+/* Website → Savings calculator */
+.sv-ed { max-width: 1180px; }
+.sv-sec { display: grid; gap: 12px; }
+.sv-h { margin: 0; font-size: 15px; color: var(--indigo); }
+.sv-sec > .fine { margin: -6px 0 0; }
+.sv-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; align-items: start; }
+.sv-table td { padding: 6px 8px; vertical-align: top; }
+.sv-table th { padding: 10px 8px; }
+.sv-table tbody tr { cursor: default; }
+.sv-table input { width: 100%; min-width: 84px; min-height: 38px; padding: 7px 9px; border: 1px solid var(--lineStrong); border-radius: 9px; background: var(--white); font: inherit; font-size: 14px; color: var(--ink); font-variant-numeric: tabular-nums; }
+.sv-table input:focus { outline: none; border-color: var(--peri); box-shadow: 0 0 0 3px rgba(113, 73, 204, .15); }
+.sv-table td:first-child input, .sv-table .sv-wide input { min-width: 170px; }
+.sv-table td:nth-child(2) input { min-width: 128px; }
+.sv-table .sv-cur input { min-width: 64px; width: 64px; text-transform: uppercase; }
+.sv-unit { display: flex; align-items: center; gap: 4px; color: var(--inkSoft); }
+.sv-tools { white-space: nowrap; }
+.sv-add { margin-top: 10px; }
+.sv-pick { display: grid; grid-template-columns: 1.3fr 1.6fr .6fr; gap: 12px; }
+.sv-result { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.sv-result > div { display: grid; gap: 2px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); }
+.sv-result small { font-size: 12.5px; font-weight: 600; color: var(--inkSoft); }
+.sv-result b { font-size: 22px; color: var(--indigo); font-variant-numeric: tabular-nums; }
+.sv-result .sv-save { background: linear-gradient(180deg, #F4F1FC, var(--card)); }
+.sv-result .sv-save span { font-size: 12.5px; font-weight: 700; color: var(--periText); }
+@media (max-width: 720px) {
+  .sv-pick, .sv-result { grid-template-columns: 1fr; }
+}

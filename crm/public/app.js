@@ -3963,7 +3963,7 @@ const DOC_GROUPS = [
     ['copy.meta', 'Search & sharing', 'Page titles and descriptions that search engines and link previews show.', 'search'],
   ]],
   ['Page text', 'The words and photos on each page of the website.', [
-    ['copy.home', 'Home page', '', 'home'], ['copy.about', 'About Us', '', 'users'], ['copy.services', 'Our Services', '', 'briefcase'],
+    ['copy.home', 'Home page', '', 'home'], ['savings', 'Savings calculator', 'Countries, roles, salaries and fees behind the home page’s cost comparison.', 'chart'], ['copy.about', 'About Us', '', 'users'], ['copy.services', 'Our Services', '', 'briefcase'],
     ['copy.serviceDetail', 'Service pages (labels)', '', 'briefcase'], ['copy.industries', 'Industries', '', 'chart'], ['copy.careers', 'Careers', '', 'briefcase'],
     ['copy.contact', 'Contact Us', '', 'mail'], ['copy.insights', 'Insights (labels)', '', 'file'], ['copy.legal', 'Privacy & Terms', '', 'file'],
     ['copy.releases', 'What’s New', '', 'rocket'], ['copy.notFound', 'Page not found', '', 'search'],
@@ -3983,7 +3983,7 @@ const DOC_GROUPS = [
 ]
 const DOC_INFO = Object.fromEntries(DOC_GROUPS.flatMap(([, , items]) => items.map(([k, t, d, i]) => [k, { title: t, desc: d, icon: i }])))
 const docTitle = (key) => DOC_INFO[key]?.title || key
-const PAGE_PATH = { 'copy.home': '/', 'copy.about': '/about', 'copy.services': '/services', 'copy.industries': '/industries', 'copy.careers': '/careers', 'copy.contact': '/contact', 'copy.insights': '/insights', 'copy.legal': '/privacy', 'copy.releases': '/releases', company: '/', articles: '/insights', services: '/services', pillars: '/services', industries: '/industries', settings: '/' }
+const PAGE_PATH = { 'copy.home': '/', savings: '/#savings', 'copy.about': '/about', 'copy.services': '/services', 'copy.industries': '/industries', 'copy.careers': '/careers', 'copy.contact': '/contact', 'copy.insights': '/insights', 'copy.legal': '/privacy', 'copy.releases': '/releases', company: '/', articles: '/insights', services: '/services', pillars: '/services', industries: '/industries', settings: '/' }
 
 // Friendlier names for fields than the code's own.
 const FIELD_LABELS = {
@@ -4009,7 +4009,8 @@ const FIELD_LABELS = {
   whyKenya: 'Why Kenya', why: 'Why Avenyra', strip: 'Strip under the hero', showcase: 'Panel beside the headline', foot: 'Footer line', chip: 'Chip', link: 'Link text', noteTitle: 'Note title', noteText: 'Note text', photoTag: 'Photo tag', photoTitle: 'Photo title', photo2: 'Second photo',
   audience: 'Line under the buttons', hero: 'Opening section', meta: 'Search & sharing', publishers: 'Who can publish',
 }
-const humanize = (k) => FIELD_LABELS[k] || String(k).replace(/([a-z])([A-Z])/g, '$1 $2').replace(/^./, (c) => c.toUpperCase())
+// The savings calculator's own names apply only while its editor is open (cta, show, label… mean other things elsewhere).
+const humanize = (k) => (state.page === 'doc' && state.docKey === 'savings' && SAVINGS_LABELS[k]) || FIELD_LABELS[k] || String(k).replace(/([a-z])([A-Z])/g, '$1 $2').replace(/^./, (c) => c.toUpperCase())
 
 const SERVICE_ICONS = ['briefcase', 'search', 'wallet', 'files', 'graduation', 'scale', 'clock', 'heart', 'globe', 'monitor', 'chip']
 const CHOICES = {
@@ -4555,6 +4556,136 @@ async function renderWebsite() {
 }
 
 // ----- one document -----
+// ----- Website → Savings calculator: the figures behind the home page's cost comparison -----
+// The figures, countries and roles are business assumptions, so every website editor changes them
+// (the server checks each one: src/savings-rules.ts). The wording follows the usual content rules.
+const SAVINGS_LABELS = {
+  show: 'Show on the home page', team: 'Team size', start: 'Starting team size', sliderMax: 'Largest team on the slider',
+  kenya: 'Kenya and Avenyra', markets: 'Countries', roles: 'Roles', label: 'Name', region: 'Region', currency: 'Currency',
+  perUsd: 'Rate per US dollar', salaryVsUsPercent: 'Salaries vs US (%)', onCostPercent: 'Employer costs (%)', overheadUsd: 'Office, equipment and recruiting (US$ a year)',
+  serviceFeePercent: 'Avenyra service fee (%)', usSalaryUsd: 'US salary (US$ a year)', kenyaMonthlyUsd: 'Kenya salary (US$ a month)',
+  qualityTitle: 'Quality heading', quality: 'Quality points', disclaimer: 'Small print', cta: 'Button text', ctaLink: 'Button link',
+}
+
+/** The website's sums (src/components/SavingsCalculator.tsx), for the preview: yearly cost of a team, in the country's currency. */
+function savingsSums(v, m, r, team, withOverhead = true) {
+  const rate = Number(m.perUsd) || 0
+  const homeSalaryUsd = (Number(r.usSalaryUsd) || 0) * (Number(m.salaryVsUsPercent) || 0) / 100
+  const home = (homeSalaryUsd * (1 + (Number(m.onCostPercent) || 0) / 100) + (withOverhead ? Number(m.overheadUsd) || 0 : 0)) * team * rate
+  const k = v.kenya || {}
+  const away = ((Number(r.kenyaMonthlyUsd) || 0) * 12 * (1 + ((Number(k.onCostPercent) || 0) + (Number(k.serviceFeePercent) || 0)) / 100) + (withOverhead ? Number(k.overheadUsd) || 0 : 0)) * team * rate
+  return { home, away, saved: Math.max(0, home - away), pct: home > 0 ? Math.round((Math.max(0, home - away) / home) * 100) : 0 }
+}
+
+function savingsEditor(value, touch) {
+  const wrap = h('div', { class: 'stack sv-ed' })
+  const pv = { m: 0, r: 0, team: value.team?.start || 5 }
+  const preview = h('div', { class: 'sv-preview', 'aria-live': 'polite' })
+  const fmt = (n, cur) => { try { return new Intl.NumberFormat('en-GB', { style: 'currency', currency: cur, maximumFractionDigits: 0 }).format(n) } catch { return `${cur} ${Math.round(n).toLocaleString('en-GB')}` } }
+  const drawPreview = () => {
+    const ms = value.markets || [], rs = value.roles || []
+    if (!ms.length || !rs.length) { fill(preview, h('p', { class: 'fine', text: 'Add at least one country and one role to see the result.' })); return }
+    pv.m = Math.min(pv.m, ms.length - 1); pv.r = Math.min(pv.r, rs.length - 1)
+    const m = ms[pv.m], r = rs[pv.r], s = savingsSums(value, m, r, pv.team)
+    const cur = /^[A-Z]{3}$/.test(m.currency || '') ? m.currency : 'USD'
+    fill(preview,
+      h('div', { class: 'sv-pick' },
+        h('label', { class: 'field' }, 'Country', h('select', { onchange: (e) => { pv.m = Number(e.target.value); drawPreview() } }, ...ms.map((x, i) => h('option', { value: String(i), selected: i === pv.m ? true : null, text: x.label || `Country ${i + 1}` })))),
+        h('label', { class: 'field' }, 'Role', h('select', { onchange: (e) => { pv.r = Number(e.target.value); drawPreview() } }, ...rs.map((x, i) => h('option', { value: String(i), selected: i === pv.r ? true : null, text: x.label || `Role ${i + 1}` })))),
+        h('label', { class: 'field' }, 'Team', h('input', { type: 'number', min: 1, max: 500, value: String(pv.team), onchange: (e) => { pv.team = Math.max(1, Math.min(500, Math.round(Number(e.target.value) || 1))); drawPreview() } }))),
+      h('div', { class: 'sv-result' },
+        h('div', {}, h('small', { text: `Hiring in ${m.label || 'this country'}` }), h('b', { text: fmt(s.home, cur) })),
+        h('div', {}, h('small', { text: 'In Kenya with Avenyra' }), h('b', { text: fmt(s.away, cur) })),
+        h('div', { class: 'sv-save' }, h('small', { text: 'Saving a year' }), h('b', { text: fmt(s.saved, cur) }), h('span', { text: s.pct ? `${s.pct}% less` : 'No saving on these figures' }))),
+      h('p', { class: 'fine', text: 'What a visitor sees with these figures, office and recruiting costs included. It follows your changes as you type.' }))
+  }
+  const set = (fn) => { fn(); touch(); drawPreview() }
+  const numInput = (obj, k, path, { min, max, step = 'any', label } = {}) => h('input', {
+    type: 'number', min, max, step, value: obj[k] == null || Number.isNaN(obj[k]) ? '' : String(obj[k]), 'data-path': path, 'aria-label': label || SAVINGS_LABELS[k] || k,
+    oninput: (e) => set(() => { obj[k] = e.target.value === '' ? null : Number(e.target.value) }),
+  })
+  const textInput = (obj, k, path, { max = 60, label, upper } = {}) => h('input', {
+    value: obj[k] ?? '', maxlength: max, 'data-path': path, 'aria-label': label || SAVINGS_LABELS[k] || k,
+    oninput: (e) => set(() => { obj[k] = upper ? e.target.value.toUpperCase().trim() : e.target.value }),
+  })
+  const numField = (obj, k, path, opts = {}) => h('label', { class: 'field', 'data-path': path }, SAVINGS_LABELS[k] || k, numInput(obj, k, path, opts), opts.hint ? h('span', { class: 'fine', text: opts.hint }) : null)
+  const section = (title, sub, ...body) => h('section', { class: 'panel pad sv-sec' }, h('h3', { class: 'sv-h', text: title }), sub ? h('p', { class: 'fine', text: sub }) : null, ...body)
+  const rowTools = (arr, i, draw, name) => h('td', { class: 'sv-tools' },
+    h('button', { type: 'button', class: 'icon-btn sm', title: 'Move up', 'aria-label': `Move ${name} up`, onclick: () => { if (i > 0) { [arr[i - 1], arr[i]] = [arr[i], arr[i - 1]]; set(() => {}); draw() } }, text: '↑' }),
+    h('button', { type: 'button', class: 'icon-btn sm', title: 'Move down', 'aria-label': `Move ${name} down`, onclick: () => { if (i < arr.length - 1) { [arr[i + 1], arr[i]] = [arr[i], arr[i + 1]]; set(() => {}); draw() } }, text: '↓' }),
+    h('button', { type: 'button', class: 'icon-btn sm', title: 'Remove', 'aria-label': `Remove ${name}`, onclick: () => { if (arr.length === 1) { toast('Keep at least one: the calculator needs it.', true); return } if (confirm(`Remove “${name}”?`)) { arr.splice(i, 1); set(() => {}); draw() } }, text: '✕' }))
+
+  // Countries
+  const mBox = h('div', { class: 'table-wrap' })
+  const drawMarkets = () => {
+    const ms = value.markets
+    fill(mBox, h('table', { class: 'table sv-table' },
+      h('thead', {}, h('tr', {}, ...['Country', 'Region', 'Currency', 'Rate per US$', 'Salaries vs US', 'Employer costs', 'Office & recruiting (US$/yr)', ''].map((t) => h('th', { text: t })))),
+      h('tbody', {}, ...ms.map((m, i) => {
+        const p = (k) => `markets.${i}.${k}`
+        return h('tr', { 'data-path': `markets.${i}` },
+          h('td', {}, textInput(m, 'label', p('label'), { label: `Country ${i + 1}: name` })),
+          h('td', {}, textInput(m, 'region', p('region'), { max: 40, label: `${m.label}: region` })),
+          h('td', { class: 'sv-cur' }, textInput(m, 'currency', p('currency'), { max: 3, upper: true, label: `${m.label}: currency code` })),
+          h('td', {}, numInput(m, 'perUsd', p('perUsd'), { min: 0.0001, label: `${m.label}: local currency per US dollar` })),
+          h('td', {}, h('span', { class: 'sv-unit' }, numInput(m, 'salaryVsUsPercent', p('salaryVsUsPercent'), { min: 5, max: 300, step: 1, label: `${m.label}: salaries compared with the US, percent` }), '%')),
+          h('td', {}, h('span', { class: 'sv-unit' }, numInput(m, 'onCostPercent', p('onCostPercent'), { min: 0, max: 200, label: `${m.label}: employer costs, percent` }), '%')),
+          h('td', {}, numInput(m, 'overheadUsd', p('overheadUsd'), { min: 0, step: 100, label: `${m.label}: office, equipment and recruiting, US dollars a year` })),
+          rowTools(ms, i, drawMarkets, m.label || `country ${i + 1}`))
+      }))),
+    h('button', { type: 'button', class: 'btn btn-quiet btn-small sv-add', onclick: () => {
+      ms.push({ label: '', region: ms[ms.length - 1]?.region || 'Europe', currency: 'EUR', perUsd: 1, salaryVsUsPercent: 70, onCostPercent: 20, overheadUsd: 9000 })
+      set(() => {}); drawMarkets(); mBox.querySelector(`[data-path="markets.${ms.length - 1}.label"]`)?.focus()
+    }, text: '+ Add a country' }))
+  }
+
+  // Roles
+  const rBox = h('div', { class: 'table-wrap' })
+  const drawRoles = () => {
+    const rs = value.roles
+    fill(rBox, h('table', { class: 'table sv-table' },
+      h('thead', {}, h('tr', {}, ...['Role', 'US salary (US$ a year)', 'Kenya salary (US$ a month)', ''].map((t) => h('th', { text: t })))),
+      h('tbody', {}, ...rs.map((r, i) => {
+        const p = (k) => `roles.${i}.${k}`
+        return h('tr', { 'data-path': `roles.${i}` },
+          h('td', { class: 'sv-wide' }, textInput(r, 'label', p('label'), { label: `Role ${i + 1}: name` })),
+          h('td', {}, numInput(r, 'usSalaryUsd', p('usSalaryUsd'), { min: 1000, step: 1000, label: `${r.label}: US salary, US dollars a year` })),
+          h('td', {}, numInput(r, 'kenyaMonthlyUsd', p('kenyaMonthlyUsd'), { min: 50, step: 50, label: `${r.label}: Kenya salary, US dollars a month` })),
+          rowTools(rs, i, drawRoles, r.label || `role ${i + 1}`))
+      }))),
+    h('button', { type: 'button', class: 'btn btn-quiet btn-small sv-add', onclick: () => {
+      rs.push({ label: '', usSalaryUsd: 60000, kenyaMonthlyUsd: 1000 })
+      set(() => {}); drawRoles(); rBox.querySelector(`[data-path="roles.${rs.length - 1}.label"]`)?.focus()
+    }, text: '+ Add a role' }))
+  }
+  drawMarkets(); drawRoles(); drawPreview()
+
+  const k = value.kenya, t = value.team
+  fill(wrap,
+    section('Preview', null, preview),
+    section('On the home page', null,
+      h('label', { class: 'toggle', 'data-path': 'show' }, h('input', { type: 'checkbox', checked: value.show ? true : null, onchange: (e) => set(() => { value.show = e.target.checked }) }), h('span', { text: 'Show the savings calculator on the home page' })),
+      h('div', { class: 'sv-grid' },
+        numField(t, 'start', 'team.start', { min: 1, max: 500, step: 1 }),
+        numField(t, 'sliderMax', 'team.sliderMax', { min: 2, max: 500, step: 1, hint: 'Visitors can still type a bigger team, up to 500.' }))),
+    section('Kenya and Avenyra', 'The cost of the same person in Kenya: their salary (from Roles below), plus these.',
+      h('div', { class: 'sv-grid' },
+        numField(k, 'onCostPercent', 'kenya.onCostPercent', { min: 0, max: 100, hint: 'Statutory employer costs: NSSF, housing levy, NITA, insurance.' }),
+        numField(k, 'serviceFeePercent', 'kenya.serviceFeePercent', { min: 0, max: 200, hint: 'Recruitment, HR, payroll and management support, as a share of salary.' }),
+        numField(k, 'overheadUsd', 'kenya.overheadUsd', { min: 0, step: 100, hint: 'Equipment, internet and workspace per person.' }))),
+    section('Countries to compare with', 'The salary there is the role’s US salary × “Salaries vs US”. Money is shown in each country’s currency at its rate per US dollar. Countries are grouped by region in the list.', mBox),
+    section('Roles', 'Typical gross salaries for each role, in US dollars.', rBox),
+    section('Wording', ED.content ? 'The words around the calculator, within the usual word limits.' : 'The words around the calculator.',
+      editor(value.text, (v) => { value.text = v; touch() }, { key: 'text', path: ['text'], docKey: 'savings' })))
+  wrap.jumpTo = (p) => {
+    const el = wrap.querySelector(`[data-path="${p}"]`) || wrap.querySelector(`[data-path^="${p}."]`)
+    if (!el) return
+    el.scrollIntoView({ block: 'center', behavior: 'smooth' })
+    ;(el.matches('input, select, textarea') ? el : el.querySelector('input, select, textarea'))?.focus({ preventScroll: true })
+  }
+  return wrap
+}
+
 async function renderDocEditor(key) {
   const box = document.getElementById('content')
   let doc
@@ -4649,9 +4780,9 @@ async function renderDocEditor(key) {
     }, text: 'Reset to built-in' }) : null,
     siteLink(path) ? h('a', { class: 'link-btn', href: siteLink(path), target: '_blank', rel: 'noopener', text: 'View on website ↗' }) : null)
 
-  const pageMode = key !== 'settings' && value && typeof value === 'object' && !Array.isArray(value)
+  const pageMode = key !== 'settings' && key !== 'savings' && value && typeof value === 'object' && !Array.isArray(value)
   let body = null
-  body = key === 'settings' ? settingsTabs(value, touch) : pageMode ? pageEditor(value, saved, touch, key) : editor(value, () => touch(), { key: '', path: [], docKey: key })
+  body = key === 'settings' ? settingsTabs(value, touch) : key === 'savings' ? savingsEditor(value, touch) : pageMode ? pageEditor(value, saved, touch, key) : editor(value, () => touch(), { key: '', path: [], docKey: key })
   fill(box, h('div', { class: 'page doc-page' },
     h('a', { class: 'back-link', href: '#/website' }, icon('back'), 'Website'),
     pageHead(info.title, info.desc || null,
@@ -4659,10 +4790,10 @@ async function renderDocEditor(key) {
       h('button', { class: 'btn btn-quiet', type: 'button', onclick: () => review(false), text: 'Save draft' }),
       canPublish ? h('button', { class: 'btn btn-primary', type: 'button', onclick: () => review(true), text: 'Save and publish' }) : null),
     h('div', { class: 'row-between doc-status' }, status, more),
-    ED.content ? editGuide() : null,
+    ED.content && key !== 'savings' ? editGuide() : null,
     key === 'pages' && !ED.content ? h('p', { class: 'fine hint-under', text: 'Each page gets its own address, such as /team or /faq. New pages start hidden: tick “Show on the website” when it is ready.' }) : null,
     key === 'sections' && !ED.content ? h('p', { class: 'fine hint-under', text: 'Pick a page, then add the sections to show on it. They appear after the page’s opening, or before the footer.' }) : null,
-    pageMode ? body : h('div', { class: 'panel pad doc-body' }, body),
+    pageMode || key === 'savings' ? body : h('div', { class: 'panel pad doc-body' }, body),
     bar))
   drawStatus()
 }

@@ -4,23 +4,25 @@ import site from '../styles/site.module.css'
 import s from '../styles/savings.module.css'
 import Reveal from './Reveal'
 import { ArrowRightIcon, CheckIcon } from './icons'
-import { kenya, markets, roles, savingsCopy as c } from '../content/savings'
+import { savings, type Market, type Role } from '../content/savings'
+
+const { markets, roles, kenya, text: c } = savings
+/** Regions in the order they first appear in the list of countries. */
+const regions = [...new Set(markets.map((m) => m.region))]
 
 /** Yearly cost per person at home and in Kenya, in US dollars. */
-function costs(marketKey: string, roleKey: string, homeSalaryUsd: number, withOverhead: boolean) {
-  const m = markets.find((x) => x.key === marketKey) ?? markets[0]
-  const r = roles.find((x) => x.key === roleKey) ?? roles[0]
-  const home = homeSalaryUsd * (1 + m.onCost) + (withOverhead ? m.overhead : 0)
-  const kenyaSalary = r.kenyaMonthly * 12
-  const away = kenyaSalary * (1 + kenya.onCost + kenya.serviceFee) + (withOverhead ? kenya.overhead : 0)
+function costs(m: Market, r: Role, homeSalaryUsd: number, withOverhead: boolean) {
+  const home = homeSalaryUsd * (1 + m.onCostPercent / 100) + (withOverhead ? m.overheadUsd : 0)
+  const kenyaSalary = r.kenyaMonthlyUsd * 12
+  const away = kenyaSalary * (1 + (kenya.onCostPercent + kenya.serviceFeePercent) / 100) + (withOverhead ? kenya.overheadUsd : 0)
   return { home, away, kenyaSalary }
 }
 
 export default function SavingsCalculator() {
   const id = useId()
-  const [marketKey, setMarket] = useState(markets[0].key)
-  const [roleKey, setRole] = useState(roles[0].key)
-  const [team, setTeam] = useState(5)
+  const [marketIdx, setMarket] = useState(0)
+  const [roleIdx, setRole] = useState(0)
+  const [team, setTeam] = useState(savings.team.start)
   const [withOverhead, setWithOverhead] = useState(true)
   // The salary at home starts from our typical figure; once someone types their own, it is kept until they change the role or market.
   const [ownSalary, setOwnSalary] = useState<string | null>(null)
@@ -28,21 +30,25 @@ export default function SavingsCalculator() {
   const [inputsOpen, setInputsOpen] = useState(false)
   const [qualityOpen, setQualityOpen] = useState(false)
 
-  const m = markets.find((x) => x.key === marketKey) ?? markets[0]
-  const r = roles.find((x) => x.key === roleKey) ?? roles[0]
-  const typicalLocal = Math.round((r.usSalary * m.salaryFactor * m.rate) / 1000) * 1000
+  const m = markets[marketIdx] ?? markets[0]
+  const r = roles[roleIdx] ?? roles[0]
+  const rate = m.perUsd
+  const sliderMax = savings.team.sliderMax
+  const typicalLocal = Math.round((r.usSalaryUsd * (m.salaryVsUsPercent / 100) * rate) / 1000) * 1000
   const salaryLocal = ownSalary == null ? typicalLocal : Math.max(0, Number(ownSalary.replace(/[^\d.]/g, '')) || 0)
 
   const money = useMemo(() => new Intl.NumberFormat('en-GB', { style: 'currency', currency: m.currency, maximumFractionDigits: 0 }), [m.currency])
-  const per = costs(marketKey, roleKey, salaryLocal / m.rate, withOverhead)
-  const home = per.home * team * m.rate
-  const away = per.away * team * m.rate
+  const per = costs(m, r, salaryLocal / rate, withOverhead)
+  const home = per.home * team * rate
+  const away = per.away * team * rate
   const saved = Math.max(0, home - away)
   const pct = home > 0 ? Math.round((saved / home) * 100) : 0
   const awayShare = home > 0 ? Math.min(100, (away / home) * 100) : 0
 
-  const pickMarket = (v: string) => { setMarket(v); setOwnSalary(null) }
-  const pickRole = (v: string) => { setRole(v); setOwnSalary(null) }
+  const pickMarket = (v: string) => { setMarket(Number(v)); setOwnSalary(null) }
+  const pickRole = (v: string) => { setRole(Number(v)); setOwnSalary(null) }
+
+  if (!savings.show) return null
 
   return (
     <section id="savings" className={`${site.section} ${s.band}`} aria-labelledby={`${id}-title`}>
@@ -67,25 +73,25 @@ export default function SavingsCalculator() {
           <form id={`${id}-inputs`} className={`${s.inputs} ${inputsOpen ? s.open : ''}`} onSubmit={(e) => e.preventDefault()} aria-label="Your team">
             <label className={s.field}>
               <span>Where would you otherwise hire?</span>
-              <select value={marketKey} onChange={(e) => pickMarket(e.target.value)}>
-                {(['North America', 'Europe'] as const).map((region) => (
+              <select value={marketIdx} onChange={(e) => pickMarket(e.target.value)}>
+                {regions.map((region) => (
                   <optgroup key={region} label={region}>
-                    {markets.filter((x) => x.region === region).map((x) => <option key={x.key} value={x.key}>{x.label}</option>)}
+                    {markets.map((x, i) => (x.region === region ? <option key={i} value={i}>{x.label}</option> : null))}
                   </optgroup>
                 ))}
               </select>
             </label>
             <label className={s.field}>
               <span>Role</span>
-              <select value={roleKey} onChange={(e) => pickRole(e.target.value)}>
-                {roles.map((x) => <option key={x.key} value={x.key}>{x.label}</option>)}
+              <select value={roleIdx} onChange={(e) => pickRole(e.target.value)}>
+                {roles.map((x, i) => <option key={i} value={i}>{x.label}</option>)}
               </select>
             </label>
             <div className={s.field}>
               <label htmlFor={`${id}-team`}>Team size</label>
               <div className={s.rangeRow}>
-                <input id={`${id}-team`} type="range" min={1} max={50} value={team}
-                  style={{ '--fill': `${Math.min(100, ((team - 1) / 49) * 100)}%` } as CSSProperties} onChange={(e) => setTeam(Number(e.target.value))} aria-valuetext={`${team} ${team === 1 ? 'person' : 'people'}`} />
+                <input id={`${id}-team`} type="range" min={1} max={sliderMax} value={Math.min(team, sliderMax)}
+                  style={{ '--fill': `${Math.min(100, ((team - 1) / (sliderMax - 1)) * 100)}%` } as CSSProperties} onChange={(e) => setTeam(Number(e.target.value))} aria-valuetext={`${team} ${team === 1 ? 'person' : 'people'}`} />
                 <input className={s.teamNum} type="number" min={1} max={500} value={team} aria-label="Team size, in people"
                   onChange={(e) => setTeam(Math.max(1, Math.min(500, Math.round(Number(e.target.value) || 1))))} />
               </div>
@@ -120,15 +126,15 @@ export default function SavingsCalculator() {
             </div>
 
             <dl className={s.perPerson}>
-              <div><dt>Per person a month, {m.label}</dt><dd>{money.format((per.home * m.rate) / 12)}</dd></div>
-              <div><dt>Per person a month, Kenya</dt><dd>{money.format((per.away * m.rate) / 12)}</dd></div>
+              <div><dt>Per person a month, {m.label}</dt><dd>{money.format((per.home * rate) / 12)}</dd></div>
+              <div><dt>Per person a month, Kenya</dt><dd>{money.format((per.away * rate) / 12)}</dd></div>
             </dl>
 
             <details className={s.how}>
               <summary>How we estimate this</summary>
               <ul>
-                <li>{m.label}: the salary above, plus about {Math.round(m.onCost * 100)}% in employer costs (social security, pension, insurance, benefits){withOverhead ? `, plus about ${money.format(m.overhead * m.rate)} per person for office, equipment and recruiting` : ''}.</li>
-                <li>Kenya: a typical salary of about {money.format(per.kenyaSalary * m.rate)} a year for this role, plus statutory employer costs (about {Math.round(kenya.onCost * 100)}%), Avenyra Global’s recruitment, HR, payroll and management support{withOverhead ? `, and about ${money.format(kenya.overhead * m.rate)} for equipment, internet and workspace` : ''}.</li>
+                <li>{m.label}: the salary above, plus about {Math.round(m.onCostPercent)}% in employer costs (social security, pension, insurance, benefits){withOverhead ? `, plus about ${money.format(m.overheadUsd * rate)} per person for office, equipment and recruiting` : ''}.</li>
+                <li>Kenya: a typical salary of about {money.format(per.kenyaSalary * rate)} a year for this role, plus statutory employer costs (about {Math.round(kenya.onCostPercent)}%), Avenyra Global’s recruitment, HR, payroll and management support{withOverhead ? `, and about ${money.format(kenya.overheadUsd * rate)} for equipment, internet and workspace` : ''}.</li>
                 <li>Currencies are converted at approximate rates.</li>
               </ul>
             </details>

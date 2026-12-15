@@ -8,6 +8,7 @@ import { defaultServices } from './content/services'
 import { defaultPillars, defaultEntryPoints } from './content/pillars'
 import { defaultIndustries } from './content/industries'
 import { defaultArticles, defaultInsightCategories } from './content/insights'
+import { defaultSavings } from './content/savings'
 
 export const siteDefaults: Record<string, unknown> = {
   settings: defaultSettings,
@@ -19,6 +20,7 @@ export const siteDefaults: Record<string, unknown> = {
   industries: defaultIndustries,
   articles: defaultArticles,
   insightCategories: defaultInsightCategories,
+  savings: defaultSavings,
   pages: [],
   sections: [],
 }

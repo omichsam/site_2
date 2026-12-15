@@ -1,78 +1,142 @@
 /**
- * Home page → Employer savings calculator.
+ * Home page → Employer savings calculator. Editable in the portal under Website → Savings calculator.
  *
- * Every figure here is an INDICATIVE planning assumption, not a quote. Check them against
- * current market data and Avenyra Global's own pricing before relying on them, and update
- * them from time to time. All money is in US dollars a year unless stated; the calculator
- * converts to the visitor's currency with the rates below.
+ * Every figure here is an INDICATIVE planning assumption, not a quote. The values below are the
+ * built-in defaults; the portal's published version is laid over them before each build. All money
+ * is in US dollars a year unless stated; the calculator converts to the visitor's currency with
+ * each country's rate.
  */
+import { fromCms } from './cms'
 
 export interface Market {
-  key: string
+  /** Country name, shown in the list. */
   label: string
-  region: 'North America' | 'Europe'
-  currency: 'USD' | 'CAD' | 'GBP' | 'EUR'
+  /** Group in the list: North America, Europe… */
+  region: string
+  /** Three-letter currency code (USD, GBP, EUR…). */
+  currency: string
   /** Local currency per 1 US dollar. */
-  rate: number
-  /** Salaries for the same role, compared with the United States. */
-  salaryFactor: number
-  /** Employer costs on top of salary: social security, pension, insurance, benefits. 0.25 = 25%. */
-  onCost: number
+  perUsd: number
+  /** Salaries for the same role, compared with the United States: 75 = 75% of the US salary. */
+  salaryVsUsPercent: number
+  /** Employer costs on top of salary (social security, pension, insurance, benefits), in percent. */
+  onCostPercent: number
   /** Office space, equipment, software and recruiting per person a year, in US dollars. */
-  overhead: number
+  overheadUsd: number
 }
 
 export interface Role {
-  key: string
   label: string
   /** Typical gross salary in the United States, per year, in US dollars. */
-  usSalary: number
+  usSalaryUsd: number
   /** Typical gross salary in Kenya, per month, in US dollars. */
-  kenyaMonthly: number
+  kenyaMonthlyUsd: number
 }
 
-export const markets: Market[] = [
-  { key: 'us', label: 'United States', region: 'North America', currency: 'USD', rate: 1, salaryFactor: 1, onCost: 0.25, overhead: 12000 },
-  { key: 'ca', label: 'Canada', region: 'North America', currency: 'CAD', rate: 1.37, salaryFactor: 0.75, onCost: 0.15, overhead: 9000 },
-  { key: 'uk', label: 'United Kingdom', region: 'Europe', currency: 'GBP', rate: 0.79, salaryFactor: 0.7, onCost: 0.18, overhead: 9000 },
-  { key: 'de', label: 'Germany', region: 'Europe', currency: 'EUR', rate: 0.92, salaryFactor: 0.75, onCost: 0.21, overhead: 9500 },
-  { key: 'fr', label: 'France', region: 'Europe', currency: 'EUR', rate: 0.92, salaryFactor: 0.62, onCost: 0.42, overhead: 9000 },
-  { key: 'nl', label: 'Netherlands', region: 'Europe', currency: 'EUR', rate: 0.92, salaryFactor: 0.75, onCost: 0.25, overhead: 9500 },
-]
-
-export const roles: Role[] = [
-  { key: 'support', label: 'Customer support agent', usSalary: 45000, kenyaMonthly: 650 },
-  { key: 'assistant', label: 'Virtual or executive assistant', usSalary: 52000, kenyaMonthly: 800 },
-  { key: 'accounts', label: 'Accountant or bookkeeper', usSalary: 72000, kenyaMonthly: 1200 },
-  { key: 'sales', label: 'Sales development representative', usSalary: 65000, kenyaMonthly: 1100 },
-  { key: 'marketing', label: 'Digital marketing specialist', usSalary: 70000, kenyaMonthly: 1100 },
-  { key: 'hr', label: 'HR or recruitment coordinator', usSalary: 62000, kenyaMonthly: 1000 },
-  { key: 'data', label: 'Data analyst', usSalary: 90000, kenyaMonthly: 1600 },
-  { key: 'developer', label: 'Software developer', usSalary: 130000, kenyaMonthly: 2500 },
-]
-
-export const kenya = {
-  /** Employer statutory costs in Kenya on top of salary (NSSF, housing levy, NITA, insurance). */
-  onCost: 0.08,
-  /** Equipment, internet and workspace per person a year, in US dollars. */
-  overhead: 2400,
-  /** Avenyra Global's recruitment, HR, payroll and management support, as a share of salary.
-   *  PLACEHOLDER: replace with the real pricing before launch. */
-  serviceFee: 0.15,
+export interface SavingsData {
+  /** Show the calculator on the home page. */
+  show: boolean
+  text: {
+    eyebrow: string
+    title: string
+    text: string
+    disclaimer: string
+    cta: string
+    ctaLink: string
+    qualityTitle: string
+    quality: { title: string; text: string }[]
+  }
+  team: {
+    /** Team size the calculator starts with. */
+    start: number
+    /** Largest team on the slider (the number box goes to 500). */
+    sliderMax: number
+  }
+  kenya: {
+    /** Employer statutory costs in Kenya on top of salary (NSSF, housing levy, NITA, insurance), in percent. */
+    onCostPercent: number
+    /** Equipment, internet and workspace per person a year, in US dollars. */
+    overheadUsd: number
+    /** Avenyra Global's recruitment, HR, payroll and management support, in percent of salary. */
+    serviceFeePercent: number
+  }
+  markets: Market[]
+  roles: Role[]
 }
 
-export const savingsCopy = {
-  eyebrow: 'Employer savings calculator',
-  title: 'What could your team cost in Kenya?',
-  text: 'Compare hiring in North America or Europe with building the same team in Kenya through Avenyra Global, with the quality checks that keep the work at the standard you expect.',
-  disclaimer: 'An indicative estimate for planning, not a quote. Salaries and costs vary with experience, seniority and location. We confirm real figures for your roles in a tailored proposal.',
-  cta: 'Get a tailored proposal',
-  ctaLink: '/contact?enquiry=consultation&solution=remote-staffing-managed-workforce',
-  qualityTitle: 'Lower cost, same standard of work',
-  quality: [
-    { title: 'Vetted before you meet them', text: 'Skills tests, interviews and reference checks by our recruiters. You only see a shortlist.' },
-    { title: 'Managed locally', text: 'An Avenyra HR lead in Nairobi handles onboarding, attendance, leave and day-to-day people matters.' },
-    { title: 'Measured performance', text: 'Agreed goals, regular check-ins and early action when anything slips.' },
-    { title: 'Compliant employment', text: 'Contracts, payroll and statutory deductions handled under Kenyan law.' },
+export const defaultSavings: SavingsData = {
+  show: true,
+  text: {
+    eyebrow: 'Employer savings calculator',
+    title: 'What could your team cost in Kenya?',
+    text: 'Compare hiring in North America or Europe with building the same team in Kenya through Avenyra Global, with the quality checks that keep the work at the standard you expect.',
+    disclaimer: 'An indicative estimate for planning, not a quote. Salaries and costs vary with experience, seniority and location. We confirm real figures for your roles in a tailored proposal.',
+    cta: 'Get a tailored proposal',
+    ctaLink: '/contact?enquiry=consultation&solution=remote-staffing-managed-workforce',
+    qualityTitle: 'Lower cost, same standard of work',
+    quality: [
+      { title: 'Vetted before you meet them', text: 'Skills tests, interviews and reference checks by our recruiters. You only see a shortlist.' },
+      { title: 'Managed locally', text: 'An Avenyra HR lead in Nairobi handles onboarding, attendance, leave and day-to-day people matters.' },
+      { title: 'Measured performance', text: 'Agreed goals, regular check-ins and early action when anything slips.' },
+      { title: 'Compliant employment', text: 'Contracts, payroll and statutory deductions handled under Kenyan law.' },
+    ],
+  },
+  team: { start: 5, sliderMax: 50 },
+  // PLACEHOLDER service fee: replace with the real pricing before launch (in the portal).
+  kenya: { onCostPercent: 8, overheadUsd: 2400, serviceFeePercent: 15 },
+  markets: [
+    { label: 'United States', region: 'North America', currency: 'USD', perUsd: 1, salaryVsUsPercent: 100, onCostPercent: 25, overheadUsd: 12000 },
+    { label: 'Canada', region: 'North America', currency: 'CAD', perUsd: 1.37, salaryVsUsPercent: 75, onCostPercent: 15, overheadUsd: 9000 },
+    { label: 'United Kingdom', region: 'Europe', currency: 'GBP', perUsd: 0.79, salaryVsUsPercent: 70, onCostPercent: 18, overheadUsd: 9000 },
+    { label: 'Germany', region: 'Europe', currency: 'EUR', perUsd: 0.92, salaryVsUsPercent: 75, onCostPercent: 21, overheadUsd: 9500 },
+    { label: 'France', region: 'Europe', currency: 'EUR', perUsd: 0.92, salaryVsUsPercent: 62, onCostPercent: 42, overheadUsd: 9000 },
+    { label: 'Netherlands', region: 'Europe', currency: 'EUR', perUsd: 0.92, salaryVsUsPercent: 75, onCostPercent: 25, overheadUsd: 9500 },
+  ],
+  roles: [
+    { label: 'Customer support agent', usSalaryUsd: 45000, kenyaMonthlyUsd: 650 },
+    { label: 'Virtual or executive assistant', usSalaryUsd: 52000, kenyaMonthlyUsd: 800 },
+    { label: 'Accountant or bookkeeper', usSalaryUsd: 72000, kenyaMonthlyUsd: 1200 },
+    { label: 'Sales development representative', usSalaryUsd: 65000, kenyaMonthlyUsd: 1100 },
+    { label: 'Digital marketing specialist', usSalaryUsd: 70000, kenyaMonthlyUsd: 1100 },
+    { label: 'HR or recruitment coordinator', usSalaryUsd: 62000, kenyaMonthlyUsd: 1000 },
+    { label: 'Data analyst', usSalaryUsd: 90000, kenyaMonthlyUsd: 1600 },
+    { label: 'Software developer', usSalaryUsd: 130000, kenyaMonthlyUsd: 2500 },
   ],
 }
+
+// The portal checks every figure before saving (crm/src/savings-rules.ts); this is a second guard,
+// so a bad value can never break the home page: anything unusable falls back to the built-in value.
+const num = (v: unknown, min: number, max: number, fallback: number) => (typeof v === 'number' && Number.isFinite(v) && v >= min && v <= max ? v : fallback)
+const str = (v: unknown, fallback = '') => (typeof v === 'string' && v.trim() ? v.trim() : fallback)
+const validCurrency = (c: string) => {
+  if (!/^[A-Z]{3}$/.test(c)) return false
+  try { new Intl.NumberFormat('en-GB', { style: 'currency', currency: c }); return true } catch { return false }
+}
+
+export function tidySavings(raw: SavingsData): SavingsData {
+  const d = defaultSavings
+  const markets = (Array.isArray(raw.markets) ? raw.markets : [])
+    .filter((m) => m && typeof m === 'object' && str(m.label) && validCurrency(str(m.currency)) && num(m.perUsd, 0.000001, 1e6, 0) > 0)
+    .map((m) => ({
+      label: str(m.label), region: str(m.region, 'Other'), currency: str(m.currency), perUsd: m.perUsd,
+      salaryVsUsPercent: num(m.salaryVsUsPercent, 1, 1000, 100), onCostPercent: num(m.onCostPercent, 0, 500, 0), overheadUsd: num(m.overheadUsd, 0, 1e7, 0),
+    }))
+  const roles = (Array.isArray(raw.roles) ? raw.roles : [])
+    .filter((r) => r && typeof r === 'object' && str(r.label) && num(r.usSalaryUsd, 1, 1e8, 0) > 0 && num(r.kenyaMonthlyUsd, 1, 1e7, 0) > 0)
+    .map((r) => ({ label: str(r.label), usSalaryUsd: r.usSalaryUsd, kenyaMonthlyUsd: r.kenyaMonthlyUsd }))
+  const sliderMax = Math.round(num(raw.team?.sliderMax, 2, 500, d.team.sliderMax))
+  return {
+    ...raw,
+    show: raw.show !== false,
+    team: { sliderMax, start: Math.round(num(raw.team?.start, 1, 500, d.team.start)) },
+    kenya: {
+      onCostPercent: num(raw.kenya?.onCostPercent, 0, 500, d.kenya.onCostPercent),
+      overheadUsd: num(raw.kenya?.overheadUsd, 0, 1e7, d.kenya.overheadUsd),
+      serviceFeePercent: num(raw.kenya?.serviceFeePercent, 0, 500, d.kenya.serviceFeePercent),
+    },
+    markets: markets.length ? markets : d.markets,
+    roles: roles.length ? roles : d.roles,
+  }
+}
+
+export const savings: SavingsData = tidySavings(fromCms('savings', defaultSavings))
