@@ -4032,38 +4032,92 @@ const WEB_MODE_KEY = 'avg-web-mode'
 const canDevelop = () => !!(state.cms?.website?.canDevelop ?? state.media?.canDevelop)
 /** Content view: words and photos only, each field within its word limit. Always for editors without “Website developer”. */
 const contentView = () => !canDevelop() || localStorage.getItem(WEB_MODE_KEY) === 'content'
-/** The open document's mode and word limits ({ 'hero.title': 16, … }), set by renderDocEditor. */
-let ED = { content: false, limits: {} }
+/**
+ * The open document, set by renderDocEditor: its key, the mode, the word limits ({ 'hero.title': 16, … }),
+ * the limits a developer set (custom) and the saved version (to tell which fields had words).
+ */
+let ED = { key: '', content: false, limits: {}, custom: {}, saved: null }
+/** The longest word an editor may add (src/content-rules.ts, LONGEST_WORD). */
+const LONGEST_WORD = 40
+const longWords = (s) => String(s || '').replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').split(/\s+/).filter((w) => [...w].length > LONGEST_WORD)
+const asPath = (p) => p.split('.').map((x) => (/^\d+$/.test(x) ? Number(x) : x))
+const textAt = (doc, path) => { const v = getAt(doc, path); return Array.isArray(v) ? v.join('\n\n') : String(v ?? '') }
 const LINK_HINT = 'Text like [Contact us](/contact) is a link: change the words in the square brackets, and leave the part in round brackets as it is.'
 
-/** “12 / 16 words” under a field, red when over. */
+/**
+ * Under a text field. Content view: a bar filling up and “12 of 16 words”, red when over, empty or
+ * with a word too long. Developer view: the count, the limit and “Set limit” to fix it for this field.
+ */
 function wordCounter(path, input, text = () => input.value) {
-  const max = ED.content ? ED.limits[path.join('.')] : undefined
-  if (!max) return null
-  const el = h('span', { class: 'wc', 'aria-live': 'polite' })
+  const p = path.join('.')
+  if (!ED.limits[p]) return null
+  const hadWords = wordsIn(textAt(ED.saved, path)) > 0
+  const bar = h('span', { class: 'wc-bar', 'aria-hidden': 'true' }, h('i'))
+  const msg = h('span', { class: 'wc-msg' })
+  const el = h('span', { class: 'wc', 'aria-live': 'polite' }, ED.content ? bar : null, msg)
   const draw = () => {
-    const n = wordsIn(text())
-    el.textContent = n > max ? `${n} / ${max} words: remove ${n - max}` : `${n} / ${max} words`
-    el.classList.toggle('over', n > max)
-    el.classList.toggle('near', n <= max && n >= max - 1 && max > 4)
-    input.toggleAttribute('aria-invalid', n > max)
+    const max = ED.limits[p]
+    const t = text(), n = wordsIn(t)
+    if (!ED.content) {
+      const custom = ED.custom[p]
+      fill(msg, `${n} ${n === 1 ? 'word' : 'words'} · editors: at most ${max}${custom ? ' (set by a developer)' : ' (automatic)'} `,
+        h('button', { type: 'button', class: 'link-btn wc-set', text: custom ? 'Change limit' : 'Set limit', onclick: (e) => { e.preventDefault(); setLimit(p, max, custom, draw) } }))
+      return
+    }
+    const long = longWords(t).find((w) => !longWords(textAt(ED.saved, path)).includes(w))
+    const problem = hadWords && n === 0 ? 'This can’t be left empty: the page has a place for it.'
+      : n > max ? `${n} of ${max} words: remove ${n - max}`
+      : long ? 'One word is too long (a web address?). Add spaces, or leave it out.' : ''
+    msg.textContent = problem || `${n} of ${max} words`
+    bar.firstChild.style.width = `${Math.min(100, Math.round((n / max) * 100))}%`
+    el.classList.toggle('over', !!problem)
+    el.classList.toggle('near', !problem && n >= max * 0.9 && max > 4)
+    input.toggleAttribute('aria-invalid', !!problem)
   }
   input.addEventListener('input', draw)
   draw()
   return el
 }
 
-/** Fields over their word limit: [{ path, words, max }]. */
-function overLimits(value) {
+/** Developer view: fix the word limit of one field for editors (empty: automatic again). */
+async function setLimit(path, now, custom, redraw) {
+  const v = prompt(`The most words editors may write here. Now ${now}${custom ? ' (set by a developer)' : ' (automatic)'}.\nLeave empty to go back to the automatic limit.`, custom ? String(custom) : '')
+  if (v === null) return
+  try {
+    const r = await call(`/api/cms/doc/${ED.key}/limits`, { method: 'PUT', body: JSON.stringify({ path, limit: v.trim() === '' ? null : Number(v) }) })
+    ED.limits = r.limits; ED.custom = r.customLimits
+    toast(v.trim() === '' ? 'Back to the automatic limit' : `Limit set: ${Number(v)} words`)
+    redraw()
+  } catch (x) { toast(x.message, true) }
+}
+
+/** Content view: fields that can't be saved as they are (the server checks the same): [{ path, why }]. */
+function contentProblems(value) {
   if (!ED.content) return []
   const out = []
   for (const [p, max] of Object.entries(ED.limits)) {
-    const path = p.split('.').map((x) => (/^\d+$/.test(x) ? Number(x) : x))
-    const v = getAt(value, path)
-    const words = wordsIn(Array.isArray(v) ? v.join('\n\n') : v)
-    if (words > max) out.push({ path, words, max })
+    const path = asPath(p)
+    const t = textAt(value, path), before = textAt(ED.saved, path)
+    if (t === before) continue
+    const words = wordsIn(t)
+    if (wordsIn(before) > 0 && words === 0) out.push({ path, why: 'can’t be left empty: the page has a place for it' })
+    else if (words > max) out.push({ path, why: `has ${words} words; it fits at most ${max}` })
+    else if (longWords(t).some((w) => !longWords(before).includes(w))) out.push({ path, why: 'has a word too long for the page (a web address?)' })
   }
   return out
+}
+
+/** Content view: four steps, open the first time, folded after. */
+function editGuide() {
+  const KEY = 'avg-edit-guide'
+  const step = (n, title, text) => h('li', {}, h('span', { class: 'eg-n', text: String(n) }), h('div', {}, h('b', { text: title }), h('span', { text })))
+  return h('details', { class: 'edit-guide', open: localStorage.getItem(KEY) ? null : true, ontoggle: (e) => { if (!e.target.open) localStorage.setItem(KEY, '1') } },
+    h('summary', {}, icon('info'), h('b', { text: 'How to edit this page' }), h('span', { class: 'fine', text: 'Words and photos only: links and layout stay as they are, so the page can’t break.' })),
+    h('ol', { class: 'eg-steps' },
+      step(1, 'Pick a part', 'Choose a part of the page on the left. Click anything in the preview on the right to jump to its box.'),
+      step(2, 'Change the words', 'The bar under each box shows how much room is left. It turns red when there are too many words, or when a box is left empty.'),
+      step(3, 'Change a photo', 'Press Change under a photo and pick another, or upload your own (JPEG, PNG or WebP). You’ll be asked to describe it.'),
+      step(4, 'Save, then publish', 'Save draft shows every change before saving. Nothing reaches the website until it is published. Undo next to a box puts back the saved words.')))
 }
 
 /** Content view / Developer view, for website developers. */
@@ -4249,7 +4303,7 @@ function imageField(label, value, onChange) {
         h('span', { class: 'fine', text: v || 'Not set' }),
         h('div', { class: 'btn-row' },
           h('button', { type: 'button', class: 'btn btn-quiet btn-small', onclick: () => pickImage(v, (p) => { onChange(p); draw(p) }), text: v ? 'Change' : 'Choose photo' }),
-          v ? h('button', { type: 'button', class: 'link-btn danger', onclick: () => { onChange(''); draw('') }, text: 'Remove' }) : null)))
+          v && !ED.content ? h('button', { type: 'button', class: 'link-btn danger', onclick: () => { onChange(''); draw('') }, text: 'Remove' }) : null)))
   }
   draw(value)
   return box
@@ -4290,7 +4344,7 @@ function editorInner(value, onChange, ctx = {}) {
       : ED.content && (key === 'body' || key === 'answer') ? 'Leave a blank line between paragraphs. **bold** and *italic* work too.'
       : key === 'body' || key === 'answer' ? 'Leave a blank line between paragraphs. **bold**, *italic*, [link text](/contact), “## ” for a heading, “- ” for a list.'
       : key === 'slug' ? 'Lowercase letters, numbers and dashes. Changing it changes the page’s web address.'
-      : LINK_KEYS.test(key) ? 'A page on the site (/contact, /services/payroll-management, #section) or a full link (https://…).' : ''
+      : LINK_KEYS.test(key) && !ED.content ? 'A page on the site (/contact, /services/payroll-management, #section) or a full link (https://…).' : ''
     const input = long
       ? h('textarea', { rows: Math.min(12, Math.max(3, Math.ceil(v.length / 90) + (v.match(/\n/g) || []).length)), oninput: (e) => changed(e.target.value) }, v)
       : h('input', { value: v, oninput: (e) => changed(e.target.value), ...(key === 'slug' ? { pattern: '[a-z0-9][a-z0-9-]*', 'data-slug': '1' } : {}) })
@@ -4509,7 +4563,7 @@ async function renderDocEditor(key) {
   } catch (e) { if (e.message !== 'signed out') fill(box, emptyCard(e.message)); return }
   if (state.page !== 'doc' || state.docKey !== key) return
   if (key === 'articles') state.cmsCategories = await call('/api/cms/doc/insightCategories').then((r) => r.value).catch(() => [])
-  ED = { content: contentView(), limits: doc.limits || {} }
+  ED = { key, content: contentView(), limits: doc.limits || {}, custom: doc.customLimits || {}, saved: clone(doc.value) }
   if (ED.content && key === 'settings') {
     fill(box, h('div', { class: 'page' }, h('a', { class: 'back-link', href: '#/website' }, icon('back'), 'Website'),
       canDevelop() ? h('div', { class: 'card empty' }, icon('lock'), h('span', { text: 'Site settings hold the links, menus and contact details. They are changed in Developer view.' }),
@@ -4537,10 +4591,10 @@ async function renderDocEditor(key) {
 
   // Before saving: every change, before and after, so nothing is changed by mistake.
   function review(thenPublish) {
-    const over = overLimits(value)
-    if (over.length) {
-      const o = over[0]
-      toast(`${pathLabel(value, saved, o.path)} has ${o.words} words; it fits at most ${o.max}. Shorten it, then save.${over.length > 1 ? ` (${over.length - 1} more field${over.length > 2 ? 's are' : ' is'} too long.)` : ''}`, true)
+    const problems = contentProblems(value)
+    if (problems.length) {
+      const o = problems[0]
+      toast(`${pathLabel(value, saved, o.path)} ${o.why}. Change it, then save.${problems.length > 1 ? ` (${problems.length - 1} more field${problems.length > 2 ? 's need' : ' needs'} a change too.)` : ''}`, true)
       body?.jumpTo?.(o.path.join('.'))
       return
     }
@@ -4604,7 +4658,7 @@ async function renderDocEditor(key) {
       h('button', { class: 'btn btn-quiet', type: 'button', onclick: () => review(false), text: 'Save draft' }),
       canPublish ? h('button', { class: 'btn btn-primary', type: 'button', onclick: () => review(true), text: 'Save and publish' }) : null),
     h('div', { class: 'row-between doc-status' }, status, more),
-    ED.content ? h('p', { class: 'mode-note' }, icon('info'), h('span', { text: 'Change the words and photos. Links and layout stay as they are. Each box shows how many words fit, and a box turns red when it has too many.' })) : null,
+    ED.content ? editGuide() : null,
     key === 'pages' && !ED.content ? h('p', { class: 'fine hint-under', text: 'Each page gets its own address, such as /team or /faq. New pages start hidden: tick “Show on the website” when it is ready.' }) : null,
     key === 'sections' && !ED.content ? h('p', { class: 'fine hint-under', text: 'Pick a page, then add the sections to show on it. They appear after the page’s opening, or before the footer.' }) : null,
     pageMode ? body : h('div', { class: 'panel pad doc-body' }, body),

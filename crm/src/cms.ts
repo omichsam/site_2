@@ -191,7 +191,7 @@ export async function cmsRoute(req: Request, env: Env, path: string, url: URL, m
   }
 
   // One document
-  const d = path.match(/^\/api\/cms\/doc\/([\w.]+)(\/revisions|\/discard|\/reset|\/restore)?$/)
+  const d = path.match(/^\/api\/cms\/doc\/([\w.]+)(\/revisions|\/discard|\/reset|\/restore|\/limits)?$/)
   if (d) {
     const key = d[1]
     if (!DOC_KEYS.includes(key)) return fail('Unknown part of the site.', 404)
@@ -201,13 +201,31 @@ export async function cmsRoute(req: Request, env: Env, path: string, url: URL, m
     if (!action && req.method === 'GET') {
       const draft = parse(row?.draft ?? null)
       const published = parse(row?.published ?? null)
+      const custom = await customLimits(env, key)
       return json({
         ok: true, key, default: DEFAULTS[key], draft, published,
         value: draft ?? published ?? DEFAULTS[key],
         // The most words each text field may hold (content-rules.ts); enforced for content editors.
-        limits: wordLimits(draft ?? published ?? DEFAULTS[key]), developer: can(me, 'website.developer'),
+        limits: wordLimits(draft ?? published ?? DEFAULTS[key], DEFAULTS[key], custom), customLimits: custom, developer: can(me, 'website.developer'),
         meta: row ? { draft_updated_at: row.draft_updated_at, draft_updated_by: row.draft_updated_by, published_at: row.published_at, published_by: row.published_by } : {},
       })
+    }
+    // A word limit for one field, set by a website developer: { path: 'about.text', limit: 100 }, or limit null for the automatic one.
+    if (action === '/limits' && req.method === 'PUT') {
+      if (!can(me, 'website.developer')) return denied('set word limits (it needs “Website developer”)')
+      const b = (await req.json().catch(() => ({}))) as { path?: unknown; limit?: unknown }
+      const p = clean(b.path, 200)
+      if (!/^[\w.]+$/.test(p)) return fail('Choose a field.')
+      const limit = b.limit === null || b.limit === '' ? null : Math.round(Number(b.limit))
+      if (limit !== null && !(limit >= 1 && limit <= 5000)) return fail('A word limit is between 1 and 5,000 words.')
+      const all = parse((await env.DB.prepare(`SELECT value FROM settings WHERE key = 'wordLimits'`).first<{ value: string }>())?.value ?? null) ?? {}
+      const mine = { ...(all[key] ?? {}) } as Record<string, number>
+      if (limit === null) delete mine[p]; else mine[p] = limit
+      all[key] = mine
+      await env.DB.prepare(`INSERT INTO settings (key, value) VALUES ('wordLimits', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`).bind(JSON.stringify(all)).run()
+      await logActivity(env, who, 'updated', 'content', key, limit === null ? `Word limit of ${labelFor(key)} › ${p} back to automatic` : `Word limit of ${labelFor(key)} › ${p} set to ${limit}`)
+      const value = parse(row?.draft ?? null) ?? parse(row?.published ?? null) ?? DEFAULTS[key]
+      return json({ ok: true, limits: wordLimits(value, DEFAULTS[key], mine), customLimits: mine })
     }
     if (!action && req.method === 'PUT') {
       const body = (await req.json().catch(() => ({}))) as { value?: unknown }
@@ -217,7 +235,7 @@ export async function cmsRoute(req: Request, env: Env, path: string, url: URL, m
       if (!can(me, 'website.developer')) {
         if (key === 'settings') return denied('the site settings (they need “Website developer”)')
         const base = parse(row?.draft ?? null) ?? parse(row?.published ?? null) ?? DEFAULTS[key]
-        const why = simpleEditProblem(base, body.value)
+        const why = simpleEditProblem(base, body.value, wordLimits(base, DEFAULTS[key], await customLimits(env, key)))
         if (why) return fail(why)
       }
       const text = JSON.stringify(body.value)
@@ -418,6 +436,12 @@ export async function cmsRoute(req: Request, env: Env, path: string, url: URL, m
 }
 
 // ---------- helpers ----------
+
+/** Word limits a website developer set for the fields of one document: { 'about.text': 100 }. */
+async function customLimits(env: Env, key: string): Promise<Record<string, number>> {
+  const row = await env.DB.prepare(`SELECT value FROM settings WHERE key = 'wordLimits'`).first<{ value: string }>().catch(() => null)
+  return (parse(row?.value ?? null)?.[key] ?? {}) as Record<string, number>
+}
 
 const LABELS: Record<string, string> = {
   settings: 'Site settings', company: 'Company', pillars: 'Service pillars', entryPoints: 'Starting points',

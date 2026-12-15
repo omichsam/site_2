@@ -39,7 +39,7 @@ describe('website: content view and developer view', { skip: why || false }, () 
     db(`INSERT INTO sessions (token_hash, user_id, expires_at, user_agent, ip) VALUES ('${sha(t)}', ${ID}, '${new Date(Date.now() + 3600e3).toISOString()}', 'test', '127.0.0.1')`)
     editor = { ...admin, cookie: `crm_session=${t}` }
     keptDoc = db(`SELECT * FROM content_docs WHERE key = ${q(DOC)}`)[0] ?? null
-    restoreSettings = keepSettings('website')
+    restoreSettings = keepSettings('website', 'wordLimits')
   })
   after(() => {
     db(`DELETE FROM content_docs WHERE key = ${q(DOC)}`)
@@ -93,6 +93,39 @@ describe('website: content view and developer view', { skip: why || false }, () 
     const v = structuredClone(doc.value); v.hero.ctaPrimaryLink = '/contact'
     const [status, res] = await call(`/api/cms/doc/${DOC}`, admin, 'PUT', { value: v })
     assert.equal(status, 200, res.error)
+  })
+
+  test('the editor can’t empty a field, remove a photo or add a run-together word', async () => {
+    const [, doc] = await call(`/api/cms/doc/${DOC}`, editor)
+    let v = structuredClone(doc.value); v.about.eyebrow = '  '
+    assert.match((await call(`/api/cms/doc/${DOC}`, editor, 'PUT', { value: v }))[1].error, /can’t be left empty/)
+    v = structuredClone(doc.value); v.about.photo.src = ''
+    assert.match((await call(`/api/cms/doc/${DOC}`, editor, 'PUT', { value: v }))[1].error, /replaced, but not removed/)
+    v = structuredClone(doc.value); v.about.title = 'Visit avenyraglobalworkforcesolutionskenyalimitedonline today'
+    assert.match((await call(`/api/cms/doc/${DOC}`, editor, 'PUT', { value: v }))[1].error, /too long for one word/)
+  })
+
+  test('limits come from the built-in wording, so they don’t creep up; a developer can set one', async () => {
+    const [, before] = await call(`/api/cms/doc/${DOC}`, editor)
+    const max = before.limits['about.title']
+    const v = structuredClone(before.value); v.about.title = Array.from({ length: max }, (_, i) => `w${i}`).join(' ')
+    assert.equal((await call(`/api/cms/doc/${DOC}`, editor, 'PUT', { value: v }))[0], 200)
+    assert.equal((await call(`/api/cms/doc/${DOC}`, editor))[1].limits['about.title'], max, 'filling a field to its limit doesn’t raise the limit')
+
+    assert.equal((await call(`/api/cms/doc/${DOC}/limits`, editor, 'PUT', { path: 'about.text', limit: 5 }))[0], 403, 'only developers set limits')
+    let [status, res] = await call(`/api/cms/doc/${DOC}/limits`, admin, 'PUT', { path: 'about.text', limit: 5 })
+    assert.equal(status, 200, res.error)
+    assert.equal(res.limits['about.text'], 5)
+    const [, doc] = await call(`/api/cms/doc/${DOC}`, editor)
+    assert.equal(doc.limits['about.text'], 5)
+    const w = structuredClone(doc.value); w.about.text = 'Six words are one too many.'
+    assert.match((await call(`/api/cms/doc/${DOC}`, editor, 'PUT', { value: w }))[1].error, /at most 5/)
+    w.about.text = 'Five words fit here fine.'
+    ;[status, res] = await call(`/api/cms/doc/${DOC}`, editor, 'PUT', { value: w })
+    assert.equal(status, 200, res.error)
+    ;[status, res] = await call(`/api/cms/doc/${DOC}/limits`, admin, 'PUT', { path: 'about.text', limit: null })
+    assert.equal(status, 200, res.error)
+    assert.ok(res.limits['about.text'] > 5, 'back to the automatic limit')
   })
 
   test('uploads: photos only, wide enough, described, and only by whom the rules allow', async () => {
