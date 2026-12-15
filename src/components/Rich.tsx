@@ -12,9 +12,9 @@ const SAFE_HREF = /^(\/|#|https?:\/\/|mailto:|tel:)/i
 
 function linkTo(href: string, children: ReactNode, key: string) {
   if (!SAFE_HREF.test(href)) return <Fragment key={key}>{children}</Fragment>
-  if (href.startsWith('/') && !href.startsWith('//')) return <Link keep key={key} to={href}>{children}</Link>
-  const external = /^https?:/i.test(href)
-  return <a key={key} href={href} {...(external ? { target: '_blank', rel: 'noopener noreferrer' } : {})}>{children}</a>
+  // Addresses on this website (and jumps on this page) go through SiteLink, so they go with what they lead to.
+  if (/^(\/(?!\/)|#|https?:)/i.test(href)) return <Link keep key={key} to={href}>{children}</Link>
+  return <a key={key} href={href}>{children}</a>
 }
 
 /** **bold**, *italic* and [links](href) inside one line. */

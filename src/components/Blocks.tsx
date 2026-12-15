@@ -16,9 +16,9 @@ const bg = (background?: Background) =>
 function Button({ label, link, ghost }: { label?: string; link?: string; ghost?: boolean }) {
   if (!label || !link) return null
   const cls = `${styles.btn} ${ghost ? styles.btnGhost : styles.btnPrimary}`
-  if (link.startsWith('/') && !link.startsWith('//')) return <Link to={link} className={cls}>{label}{ghost && <ArrowRightIcon />}</Link>
-  if (!/^(https?:|mailto:|tel:|#)/i.test(link)) return null
-  return <a href={link} className={cls} {...(/^https?:/i.test(link) ? { target: '_blank', rel: 'noopener noreferrer' } : {})}>{label}{ghost && <ArrowRightIcon />}</a>
+  if (/^(\/(?!\/)|#|https?:)/i.test(link)) return <Link to={link} className={cls}>{label}{ghost && <ArrowRightIcon />}</Link>
+  if (!/^(mailto:|tel:)/i.test(link)) return null
+  return <a href={link} className={cls}>{label}{ghost && <ArrowRightIcon />}</a>
 }
 
 function Head({ eyebrow, heading, intro, dark, center }: { eyebrow?: string; heading?: string; intro?: string; dark?: boolean; center?: boolean }) {
@@ -87,9 +87,7 @@ function BlockView({ block }: { block: Block }) {
               )
               return (
                 <Reveal key={i} delay={(i % 3) * 90} className={styles.valueCard}>
-                  {item.link && item.link.startsWith('/') ? <Link keep to={item.link} className={b.cardLink}>{inner}</Link>
-                    : item.link && /^https?:/.test(item.link) ? <a href={item.link} className={b.cardLink} target="_blank" rel="noopener noreferrer">{inner}</a>
-                    : inner}
+                  {item.link && /^(\/(?!\/)|#|https?:)/i.test(item.link) ? <Link keep to={item.link} className={b.cardLink}>{inner}</Link> : inner}
                 </Reveal>
               )
             })}

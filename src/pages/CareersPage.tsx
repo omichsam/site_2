@@ -4,6 +4,7 @@ import styles from '../styles/site.module.css'
 import Layout from '../components/Layout'
 import Archivable from '../components/Archivable'
 import { sectionShown } from '../content/archive'
+import { linkLive } from '../content/live'
 import Reveal from '../components/Reveal'
 import PageHero from '../components/PageHero'
 import EnquiryForm from '../components/EnquiryForm'
@@ -32,6 +33,7 @@ const GENERAL_ICON = <><circle cx="12" cy="12" r="8.5" /><path d="M8.5 12h7M12 8
 
 /** Whether the CV form is on the page (it can be archived: Website → Archive). */
 const cvShown = sectionShown('careers', 'cv')
+const jobsLive = linkLive('/jobs')
 
 /** The tabs for the sections on the page (archived ones are left out: Website → Archive). */
 const onThisPage = (count: number) => [
@@ -122,10 +124,10 @@ export default function CareersPage() {
                       </div>
                       <JobDetails job={job} />
                     </div>
-                    {/* Apply in the CV form below; with that form archived, on the job's own page (if the Jobs page is on the website). */}
-                    {CRM_API && !cvShown ? (
+                    {/* Apply in the CV form below; with that form archived, on the Jobs page; with both gone, by email. */}
+                    {CRM_API && !cvShown && jobsLive ? (
                       <Link to={`/jobs?role=${job.slug}`} className={`${styles.btn} ${styles.btnPrimary}`}>{c.jobs.apply} <ArrowRightIcon /></Link>
-                    ) : CRM_API ? (
+                    ) : CRM_API && cvShown ? (
                       <a href="#submit-cv" onClick={(e) => { e.preventDefault(); apply(job.slug) }} className={`${styles.btn} ${styles.btnPrimary}`}>{c.jobs.apply} <ArrowRightIcon /></a>
                     ) : (
                       <a href={applyLink(job.title)} className={`${styles.btn} ${styles.btnPrimary}`}>{c.jobs.apply} <ArrowRightIcon /></a>

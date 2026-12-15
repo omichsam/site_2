@@ -50,12 +50,12 @@ export default function ServicesPage() {
             <div className={styles.serviceIndex}>
               {pillars.map((pillar, i) => (
                 <Reveal key={pillar.slug} delay={i * 80}>
-                  <a href={`#${pillar.slug}`} className={styles.serviceIndexCard}>
+                  <Link keep to={`#${pillar.slug}`} className={styles.serviceIndexCard}>
                     <span className={styles.serviceIndexIcon}><ServiceGlyph name={pillar.icon} /></span>
                     <span className={styles.serviceIndexNum}>{String(i + 1).padStart(2, '0')}</span>
                     <b>{pillar.title}</b>
                     <small>{pillar.summary}</small>
-                  </a>
+                  </Link>
                 </Reveal>
               ))}
             </div>

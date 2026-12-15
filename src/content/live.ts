@@ -7,7 +7,8 @@ import { sectionShown, sitePath } from './archive'
 import { services } from './services'
 import { pillars } from './pillars'
 import { articles } from './insights'
-import { customPages } from './blocks'
+import { industries } from './industries'
+import { customPages, anchorsOn, anchorsWritten } from './blocks'
 
 /** Jumps to a section that can be archived: '<path>#<id>' → [page, part] (src/content/archive.ts). */
 const ANCHORS: Record<string, [string, string]> = {
@@ -23,6 +24,18 @@ const ANCHORS: Record<string, [string, string]> = {
 
 const BUILT_IN = new Set(['/', '/about', '/services', '/industries', '/careers', '/jobs', '/talent-pool', '/insights', '/contact', '/privacy', '/terms', '/releases'])
 
+/** Whether a jump target on a page is still there. */
+function hashLive(path: string, hash: string): boolean {
+  const section = ANCHORS[`${path}#${hash}`]
+  if (section) return sectionShown(...section)
+  if (anchorsOn(path).has(hash)) return true
+  // Every industry and pillar has its own place on these pages; only those still shown can be jumped to.
+  if (path === '/industries') return industries.some((i) => i.slug === hash)
+  if (path === '/services') return sectionShown('services', 'pillars') && pillars.some((p) => p.slug === hash)
+  // A section written in the portal and since archived or hidden is gone; anything else is the page's own.
+  return !anchorsWritten(path).has(hash)
+}
+
 export function linkLive(to: string): boolean {
   const href = sitePath(to)
   // Links to other websites, email and phone are not ours to check.
@@ -30,8 +43,7 @@ export function linkLive(to: string): boolean {
   const [beforeHash, hash = ''] = href.split('#')
   const path = beforeHash.split('?')[0].replace(/\/+$/, '') || '/'
   if (!pageEnabled(path)) return false
-  const section = ANCHORS[`${path}#${hash}`]
-  if (section && !sectionShown(...section)) return false
+  if (hash && !hashLive(path, hash)) return false
   const detail = path.match(/^\/(services|insights)\/([^/]+)$/)
   if (detail) return detail[1] === 'services' ? [...pillars, ...services].some((x) => x.slug === detail[2]) : articles.some((a) => a.slug === detail[2])
   if (BUILT_IN.has(path)) return true
