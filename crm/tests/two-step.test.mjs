@@ -2,7 +2,11 @@
 import assert from 'node:assert/strict'
 import { createHash, createHmac, pbkdf2Sync, randomBytes } from 'node:crypto'
 import { after, before, describe, test } from 'node:test'
-import { call, cannotRun, db } from './helpers.mjs'
+import { BASE, callAt, cannotRun, db } from './helpers.mjs'
+
+// At 127.0.0.1, not localhost: with LOCAL_SKIP_TWO_STEP=1 in .dev.vars, localhost signs in without
+// the code (src/twostep.ts, skipTwoStep), and these tests are about the code.
+const call = (...a) => callAt(BASE.replace('//localhost', '//127.0.0.1'), ...a)
 
 const why = await cannotRun()
 const ID = 9101, EMAIL = 'test-two-step@example.invalid', PASSWORD = 'Tw0-step test, not a real one!'

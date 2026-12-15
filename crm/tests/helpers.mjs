@@ -58,8 +58,10 @@ export function sessions() {
 }
 
 /** fetch → [status, json body, response]. */
-export async function call(path, headers = {}, method = 'GET', body) {
-  const go = () => fetch(BASE + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), redirect: 'manual' })
+export const call = (path, headers = {}, method = 'GET', body) => callAt(BASE, path, headers, method, body)
+/** The same, at another address of the dev server. */
+export async function callAt(base, path, headers = {}, method = 'GET', body) {
+  const go = () => fetch(base + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), redirect: 'manual' })
   // A kept-alive connection the dev server dropped while a slow database step ran: try once more.
   const r = await go().catch((e) => (e?.cause?.code === 'ECONNRESET' ? go() : Promise.reject(e)))
   const type = r.headers.get('content-type') || ''

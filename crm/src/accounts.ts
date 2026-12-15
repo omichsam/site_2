@@ -9,7 +9,7 @@ import { resolveMail } from './mailconn'
 import { logActivity } from './activity'
 import { ALL, can, denied, isPersonal, isSuper, loadAccess, overrides, PERMISSIONS, roleOf, roles, within } from './permissions'
 import { settings } from './settings'
-import { startTicket, twoStepStatus } from './twostep'
+import { skipTwoStep, startTicket, twoStepStatus } from './twostep'
 import { inviteEmail, passwordChangedEmail, passwordLink, resetEmail } from './templates'
 import { type Env, clean, clientIp, fail, isEmail, json, nowIso, overLimit } from './util'
 
@@ -107,7 +107,7 @@ export async function publicAccountRoute(req: Request, env: Env, path: string): 
     const user = await currentUser(env, req)
     const sec = await rules(env)
     return json({
-      ok: true, user: user ? publicUser(await loadAccess(env, user)) : null, twoStep: user ? twoStepStatus(user, sec) : null, setupNeeded: !user && (await userCount(env)) === 0,
+      ok: true, user: user ? publicUser(await loadAccess(env, user)) : null, twoStep: user ? twoStepStatus(user, sec, skipTwoStep(env, req)) : null, setupNeeded: !user && (await userCount(env)) === 0,
       provider: (await resolveMail(env)).provider, passwordRules: { min: sec.passwordMin, mix: sec.passwordMix },
     })
   }
@@ -180,7 +180,7 @@ export async function publicAccountRoute(req: Request, env: Env, path: string): 
       }
     }
     // Two-step sign-in on: the password was right, now the code (POST /api/login/two-step, twostep.ts).
-    if (user.totp_at) return json({ ok: true, twoStep: true, ticket: await startTicket(env, user) })
+    if (user.totp_at && !skipTwoStep(env, req)) return json({ ok: true, twoStep: true, ticket: await startTicket(env, user) })
     await env.DB.prepare('DELETE FROM rate_limits WHERE key = ?').bind(`login-account:${email}`).run()
     await logActivity(env, user.name, 'signed in', 'user', user.id, `${user.name} signed in`)
     return json({ ok: true, user: publicUser(await loadAccess(env, user)) }, 200, { 'set-cookie': await createSession(env, user, req) })

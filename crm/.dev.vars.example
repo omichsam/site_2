@@ -5,3 +5,7 @@ MAIL_PROVIDER=log
 SITE_ORIGIN=http://localhost:5180
 CRM_URL=http://localhost:8787
 TEAM_EMAIL=info@avenyraglobal.com
+
+# Local only: sign in without the two-step code when the portal is opened at http://localhost:8787.
+# (127.0.0.1 still asks for it.) Never set this on the live portal.
+LOCAL_SKIP_TWO_STEP=1
