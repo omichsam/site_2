@@ -4269,6 +4269,26 @@ function openModal(title, body, wide = false) {
   return close
 }
 
+/** A confirmation in the portal's own style (not the browser's): resolves true for OK, false for Cancel,
+ *  Escape or a click outside. { title, tag, where, points: [text], warn, ok, danger }. */
+function confirmDialog({ title, tag = '', where = '', points = [], warn = '', ok = 'OK', danger = false }) {
+  return new Promise((resolve) => {
+    let done = false
+    const finish = (v) => { if (done) return; done = true; close(); resolve(v) }
+    const okBtn = h('button', { type: 'button', class: `btn ${danger ? 'btn-danger' : 'btn-primary'}`, onclick: () => finish(true), text: ok })
+    const close = openModal(title, h('div', { class: 'cf-body' },
+      tag || where ? h('p', { class: 'cf-where' }, tag ? h('span', { class: 'tag', text: tag }) : null, ' ', where) : null,
+      h('ul', { class: 'cf-points' }, ...points.filter(Boolean).map((t) => h('li', {}, icon('check'), h('span', { text: t })))),
+      warn ? h('p', { class: 'cf-warn' }, icon('alert'), h('span', { text: warn })) : null,
+      h('div', { class: 'btn-row cf-acts' }, h('button', { type: 'button', class: 'btn btn-quiet', onclick: () => finish(false), text: 'Cancel' }), okBtn)))
+    // Closing any other way (✕, Escape, outside) is Cancel.
+    const wrap = document.querySelector('.modal-wrap:last-of-type')
+    new MutationObserver((_, obs) => { if (!wrap?.isConnected) { obs.disconnect(); if (!done) { done = true; resolve(false) } } }).observe(document.body, { childList: true })
+    wrap?.querySelector('.modal')?.classList.add('cf-modal', danger ? 'cf-danger' : 'cf-plain')
+    okBtn.focus()
+  })
+}
+
 async function pickImage(current, onPick, { links = !ED.content } = {}) {
   const body = h('div', { class: 'stack' }, h('p', { class: 'muted', text: 'Loading photos…' }))
   const close = openModal('Choose a photo', body, true)
@@ -4578,21 +4598,20 @@ function notPublishedNote(res) {
 function archiveRows(a) {
   const pageName = (path) => a.pages.find((p) => p.path === path)?.label || (path === '/' ? 'Home page' : path)
   const sectionOf = (s) => a.sections.find((x) => x.page === s.page && x.part === s.part.split('.')[0])
-  const links = (r) => ((r.linkedFrom || []).length ? `\n\nThe content links to it in ${r.linkedFrom.join(', ')}: check those places still read well without the link.` : '')
   return [
     ...a.pages.map((p) => ({ group: 'Pages', kind: 'Page', name: p.label, where: `${p.path}${p.note ? ` (${p.note})` : ''}`, ...p,
-      off: `It leaves the website, its menus and the sitemap${p.note ? `, ${p.note}` : ''}, and every link to it goes too: buttons disappear, and links in text become plain words.${links(p)}`,
+      off: `It leaves the website, its menus and the sitemap${p.note ? `, ${p.note}` : ''}, and every link to it goes too: buttons disappear, and links in text become plain words.`,
       body: { what: 'page', path: p.path } })),
     ...a.sections.map((s) => {
       const parent = s.part.includes('.') ? sectionOf(s) : null
       return { group: `Sections of ${pageName(s.path)}`, kind: parent ? 'Part of a section' : 'Section', name: s.label, sub: !!parent,
         where: parent ? `${parent.label} section · ${pageName(s.path)}` : `${pageName(s.path)} (${s.path})`, ...s,
         parentOff: parent && parent.state !== 'on' ? parent.label : '',
-        off: parent ? `It leaves the ${parent.label} section of ${pageName(s.path)}; the rest of the section stays.` : 'Its words and photos are kept.',
+        off: parent ? `It leaves the ${parent.label} section of ${pageName(s.path)}; the rest of the section stays.` : `The whole section leaves the ${pageName(s.path).replace(/ page$/, '')} page. Its words and photos are kept.`,
         body: { what: 'section', page: s.page, part: s.part } }
     }),
     ...a.items.map((i) => ({ group: `${i.kind === 'Industry' ? 'Industries' : `${i.kind}s`}`, kind: i.kind, name: i.title, where: i.path, ...i,
-      off: `It leaves the website, with the links to it.${links(i)}`,
+      off: `It leaves the website, with the links to it.`,
       body: { what: 'item', doc: i.doc, key: i.key, index: i.index } })),
     ...(a.cards || []).map((c) => ({ group: `Cards: ${c.list}`, kind: 'Card', name: c.title, where: `${c.list} · ${c.where}`, ...c,
       off: `It leaves ${c.list} (${c.where}); the other cards stay.`,
@@ -4602,9 +4621,28 @@ function archiveRows(a) {
 
 /** The buttons and the row for one part. `opts.before()` may stop an action (unsaved changes); `opts.after()` runs once it is done. */
 function archiveKit(a, opts = {}) {
-  const QUESTION = {
-    archived: (r) => `Archive “${r.name}”? ${r.off}\n\nRestore brings it back.`,
-    deleted: (r) => `Delete “${r.name}”? ${r.off}\n\nIt is kept in Recently deleted, where a website developer can bring it back.`,
+  // What each confirmation says, by where the part is now and where it goes.
+  const KEPT = {
+    archived: 'It is kept in Website → Archive. Restore brings it back, just as it was.',
+    deleted: 'It is kept in Recently deleted, where a website developer can restore it or move it to the archive. Nothing is erased.',
+  }
+  const ask = (r, to) => {
+    const move = r.state === 'archived' || r.state === 'deleted' // already off the website, moving between lists
+    const first = r.state === 'archived' ? 'It moves from the archive to Recently deleted. It stays off the website.'
+      : r.state === 'deleted' ? 'It moves from Recently deleted to Website → Archive. It stays off the website.' : r.off
+    return confirmDialog({
+      title: r.state === 'deleted' ? `Move “${r.name}” to the archive?` : `${to === 'deleted' ? 'Delete' : 'Archive'} “${r.name}”?`,
+      tag: r.kind, where: r.where,
+      points: [
+        first,
+        // What the live website shows now, not what the draft says.
+        r.liveState === 'on' ? `It leaves the live website when you publish. Until then it is a draft, and the live website doesn’t change.` : move ? 'This takes effect when you publish.' : 'It is already off the live website.',
+        KEPT[to],
+      ],
+      warn: (r.linkedFrom || []).length ? `The content links to it in ${r.linkedFrom.join(', ')}. Those links are hidden while it is off the website: check those places still read well.` : '',
+      ok: r.state === 'deleted' ? 'Move to archive' : `${to === 'deleted' ? 'Delete' : 'Archive'}${r.kind === 'Page' ? ' page' : r.kind === 'Section' ? ' section' : ''}`,
+      danger: to === 'deleted',
+    })
   }
   const DONE = {
     on: (r, was) => (was === 'hidden' ? `“${r.name}” is shown again.` : `Restored “${r.name}”.`) + (r.liveState === 'on' ? '' : ' Publish to put it back on the website.'),
@@ -4615,10 +4653,11 @@ function archiveKit(a, opts = {}) {
   const SAME = { on: 'is already on the website', hidden: 'is already hidden', archived: 'is already archived', deleted: 'is already deleted' }
   async function act(r, to) {
     if (opts.before && !opts.before()) return
-    if (QUESTION[to] && (r.state === 'on' || r.state === 'hidden') && !confirm(QUESTION[to](r))) return
-    if (to === 'deleted' && r.state === 'archived' && !confirm(`Delete “${r.name}”? It moves from the archive to Recently deleted, where a website developer can still bring it back.`)) return
+    if (KEPT[to] && !(await ask(r, to))) return
     try {
-      const res = await call('/api/cms/archive', { method: 'POST', body: JSON.stringify({ ...r.body, to }) })
+      // `from`: the state the page showed, so a change someone else made meanwhile isn't overridden.
+      // Confirmed here already, so the general "check before sending" question isn't asked again.
+      const res = await call('/api/cms/archive', { method: 'POST', body: JSON.stringify({ ...r.body, to, from: r.state }), checked: KEPT[to] ? true : undefined })
       toast(res.unchanged ? `“${r.name}” ${SAME[to]}.` : DONE[to](r, r.state))
       state.cms = null
       opts.after?.()

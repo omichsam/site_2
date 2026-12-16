@@ -136,6 +136,8 @@ describe('archive: who may archive, and what it changes', { skip: why || false }
     assert.equal((await call('/api/cms/archive', admin, 'POST', { what: 'page', path: '/about' }))[0], 400, 'archive, delete or restore must be said')
     assert.equal((await call('/api/cms/archive', admin, 'POST', { what: 'page', path: '/about', to: 'gone' }))[0], 400)
     // Asking again changes nothing, and keeps when it was archived.
+    // A confirmation opened before someone else archived it: the state it showed no longer holds.
+    assert.equal((await call('/api/cms/archive', admin, 'POST', { what: 'section', page: 'home', part: 'whyKenya', to: 'deleted', from: 'on' }))[0], 409)
     const [, again] = await call('/api/cms/archive', admin, 'POST', { what: 'section', page: 'home', part: 'whyKenya', archive: true })
     assert.equal(again.unchanged, true)
     assert.equal((await call('/api/cms/archive', admin))[1].sections.find((s) => s.part === 'whyKenya').at, a.sections.find((s) => s.part === 'whyKenya').at)
