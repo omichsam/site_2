@@ -76,7 +76,7 @@ const where = (path: Path) => path.map((p) => (typeof p === 'number' ? `item ${p
 export function simpleEditProblem(base: Json, next: Json, limits: Record<string, number> = wordLimits(base), path: Path = [], key = ''): string | null {
   const here = where(path)
   // Website → Archive's mark on an item: only website developers archive and restore.
-  if (key === 'archived') return JSON.stringify(base) === JSON.stringify(next) ? null : `${here}: only a website developer can archive or restore it.`
+  if (key === 'archived') return JSON.stringify(base) === JSON.stringify(next) ? null : `${here}: only a website developer can archive, delete or restore it.`
   if (key === 'paragraphs' && Array.isArray(base)) {
     if (!Array.isArray(next) || next.some((x) => typeof x !== 'string')) return `${here}: the text must stay text.`
     return textProblem(textOf(base), textOf(next), limits[path.join('.')], here)

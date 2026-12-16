@@ -2051,6 +2051,24 @@
    {
     "page": "home",
     "path": "/",
+    "part": "about.photos",
+    "label": "Photos"
+   },
+   {
+    "page": "home",
+    "path": "/",
+    "part": "about.principles",
+    "label": "Principles"
+   },
+   {
+    "page": "home",
+    "path": "/",
+    "part": "about.link",
+    "label": "Link to About Us"
+   },
+   {
+    "page": "home",
+    "path": "/",
     "part": "services",
     "label": "Services"
    },
@@ -2065,6 +2083,18 @@
     "path": "/",
     "part": "why",
     "label": "Why Avenyra"
+   },
+   {
+    "page": "home",
+    "path": "/",
+    "part": "why.photos",
+    "label": "Photo mosaic"
+   },
+   {
+    "page": "home",
+    "path": "/",
+    "part": "why.list",
+    "label": "How we work with you"
    },
    {
     "page": "home",
@@ -2087,8 +2117,26 @@
    {
     "page": "home",
     "path": "/",
+    "part": "whyKenya.photo",
+    "label": "Photo"
+   },
+   {
+    "page": "home",
+    "path": "/",
     "part": "careers",
     "label": "Careers"
+   },
+   {
+    "page": "home",
+    "path": "/",
+    "part": "careers.buttons",
+    "label": "Buttons"
+   },
+   {
+    "page": "home",
+    "path": "/",
+    "part": "careers.photos",
+    "label": "Photo collage"
    },
    {
     "page": "home",
@@ -2099,8 +2147,32 @@
    {
     "page": "home",
     "path": "/",
+    "part": "portals.applicant",
+    "label": "Candidate portal card"
+   },
+   {
+    "page": "home",
+    "path": "/",
+    "part": "portals.client",
+    "label": "Client portal card"
+   },
+   {
+    "page": "home",
+    "path": "/",
+    "part": "portals.recruiter",
+    "label": "Staff portal card"
+   },
+   {
+    "page": "home",
+    "path": "/",
     "part": "insights",
     "label": "Insights"
+   },
+   {
+    "page": "home",
+    "path": "/",
+    "part": "insights.link",
+    "label": "Link to all insights"
    },
    {
     "page": "about",
@@ -2111,8 +2183,26 @@
    {
     "page": "about",
     "path": "/about",
+    "part": "who.photos",
+    "label": "Photo collage"
+   },
+   {
+    "page": "about",
+    "path": "/about",
     "part": "vision",
     "label": "Vision and mission"
+   },
+   {
+    "page": "about",
+    "path": "/about",
+    "part": "vision.vision",
+    "label": "Vision card"
+   },
+   {
+    "page": "about",
+    "path": "/about",
+    "part": "vision.mission",
+    "label": "Mission card"
    },
    {
     "page": "about",
@@ -2127,10 +2217,40 @@
     "label": "Commitment"
    },
    {
+    "page": "about",
+    "path": "/about",
+    "part": "commitment.photo",
+    "label": "Photo"
+   },
+   {
+    "page": "about",
+    "path": "/about",
+    "part": "commitment.principles",
+    "label": "Principles"
+   },
+   {
+    "page": "about",
+    "path": "/about",
+    "part": "commitment.link",
+    "label": "Link to Contact Us"
+   },
+   {
     "page": "services",
     "path": "/services",
     "part": "startingPoints",
     "label": "Starting points"
+   },
+   {
+    "page": "services",
+    "path": "/services",
+    "part": "startingPoints.entries",
+    "label": "Three ways in"
+   },
+   {
+    "page": "services",
+    "path": "/services",
+    "part": "startingPoints.pillars",
+    "label": "Pillar cards"
    },
    {
     "page": "services",
@@ -2159,6 +2279,12 @@
    {
     "page": "careers",
     "path": "/careers",
+    "part": "jobs.promises",
+    "label": "Promises under the jobs"
+   },
+   {
+    "page": "careers",
+    "path": "/careers",
     "part": "cv",
     "label": "Register your CV"
    },
@@ -2173,6 +2299,68 @@
     "path": "/careers",
     "part": "fields",
     "label": "Career fields"
+   }
+  ],
+  "lists": [
+   {
+    "doc": "company",
+    "path": "principles",
+    "label": "Principles",
+    "where": "Home · Better workplaces, About Us · Commitment"
+   },
+   {
+    "doc": "company",
+    "path": "differentiators",
+    "label": "How we work with you",
+    "where": "Home · Why Avenyra"
+   },
+   {
+    "doc": "company",
+    "path": "process",
+    "label": "How we work (steps)",
+    "where": "Home and Our Services · How we work"
+   },
+   {
+    "doc": "company",
+    "path": "values",
+    "label": "Values",
+    "where": "About Us · Values"
+   },
+   {
+    "doc": "copy.home",
+    "path": "whyKenya.items",
+    "label": "Why Kenya reasons",
+    "where": "Home · Why Kenya"
+   },
+   {
+    "doc": "copy.home",
+    "path": "careers.photos",
+    "label": "Careers photos",
+    "where": "Home · Careers"
+   },
+   {
+    "doc": "copy.about",
+    "path": "who.photos",
+    "label": "Who we are photos",
+    "where": "About Us · Who we are"
+   },
+   {
+    "doc": "copy.careers",
+    "path": "steps",
+    "label": "How it works (steps)",
+    "where": "Careers · How it works"
+   },
+   {
+    "doc": "copy.careers",
+    "path": "fieldCards",
+    "label": "Career fields",
+    "where": "Careers · Career fields"
+   },
+   {
+    "doc": "copy.talentPool",
+    "path": "benefits",
+    "label": "Talent pool benefits",
+    "where": "Talent Pool"
    }
   ]
  }

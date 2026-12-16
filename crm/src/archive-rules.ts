@@ -1,14 +1,37 @@
-// Website → Archive: the check of the archive document (src/archive.ts has the rest). No imports, so
-// the tests run it directly.
+// Website → Archive: the check of the archive document, and what identifies and strips the marks
+// (src/archive.ts has the rest). No imports, so the tests run it directly.
 
 /** What can be archived: site-defaults.json → archivable (passed in, so this file runs in tests too). */
 export interface Catalogue {
   pages: { path: string; label: string; note?: string }[]
+  /** Subsections too: their part is the section's, a dot and their own ('portals.client'). */
   sections: { page: string; path: string; part: string; label: string }[]
+  /** Lists of cards in the page wording, each card archived or deleted on its own. */
+  lists?: { doc: string; path: string; label: string; where: string }[]
 }
 
-type Obj = Record<string, unknown>
-const isObj = (v: unknown): v is Obj => !!v && typeof v === 'object' && !Array.isArray(v)
+export type Obj = Record<string, unknown>
+export type State = 'on' | 'archived' | 'deleted'
+export const isObj = (v: unknown): v is Obj => !!v && typeof v === 'object' && !Array.isArray(v)
+/** The state an archive entry or an item's mark gives: on the website, archived or deleted. */
+export const stateOf = (mark: unknown): State => (!mark ? 'on' : isObj(mark) && mark.deleted === true ? 'deleted' : 'archived')
+
+/** The lists whose items can be archived, with a name for one item. */
+export const ITEM_DOCS: Record<string, string> = {
+  articles: 'Insights article', services: 'Service', industries: 'Industry', pillars: 'Service pillar', pages: 'Custom page', sections: 'Extra section',
+}
+
+/** A short fingerprint of a text (FNV-1a), to tell apart items with no address. */
+const fingerprint = (t: string) => { let h = 0x811c9dc5; for (let i = 0; i < t.length; i++) { h ^= t.charCodeAt(i); h = Math.imul(h, 0x01000193) } return (h >>> 0).toString(36) }
+const withoutMark = (item: Obj) => { const { archived: _a, ...rest } = item; return rest }
+/** What identifies an item: its address, or for an extra section its page and content (without the mark). */
+export const itemKey = (doc: string, item: unknown) => {
+  if (!isObj(item)) return ''
+  if (doc !== 'sections') return typeof item.slug === 'string' ? item.slug : ''
+  return `${String(item.page ?? '')}~${fingerprint(JSON.stringify(withoutMark(item)))}`
+}
+/** What identifies a card in a list: its content (without the mark). */
+export const cardKey = (card: unknown) => (isObj(card) ? fingerprint(JSON.stringify(withoutMark(card))) : '')
 
 /** Why the archive document can't be saved, or null. */
 export function archiveProblem(value: unknown, ARCHIVABLE: Catalogue): string | null {
@@ -19,14 +42,49 @@ export function archiveProblem(value: unknown, ARCHIVABLE: Catalogue): string | 
   for (const p of value.pages) {
     if (!isObj(p) || typeof p.path !== 'string' || !paths.has(p.path)) return `The page ${isObj(p) ? String(p.path) : ''} can’t be archived.`
     if (seen.has(p.path)) return `${p.path} is archived twice.`
+    if ('deleted' in p && typeof p.deleted !== 'boolean') return `${p.path}: deleted must be true or false.`
     seen.add(p.path)
   }
   for (const s of value.sections) {
     const k = isObj(s) ? `${s.page}.${s.part}` : ''
     if (!parts.has(k)) return `The section ${k} can’t be archived.`
     if (seen.has(k)) return `${k} is archived twice.`
+    if (isObj(s) && 'deleted' in s && typeof s.deleted !== 'boolean') return `${k}: deleted must be true or false.`
     seen.add(k)
   }
   return null
 }
 
+/** Website → Archive's marks without who did it and when (and whether it was deleted), for the public
+ *  content the website downloads: the website needs only to know a part is off it. */
+export function withoutArchiveDetails(key: string, value: unknown): unknown {
+  if (key === 'archive' && isObj(value)) {
+    return {
+      pages: Array.isArray(value.pages) ? value.pages.map((p) => (isObj(p) ? { path: p.path } : p)) : [],
+      sections: Array.isArray(value.sections) ? value.sections.map((x) => (isObj(x) ? { page: x.page, part: x.part } : x)) : [],
+    }
+  }
+  const strip = (v: unknown): unknown => {
+    if (Array.isArray(v)) return v.map((x) => (isObj(x) && x.archived ? { ...(strip(x) as Obj), archived: true } : strip(x)))
+    if (isObj(v)) return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, strip(x)]))
+    return v
+  }
+  return strip(value)
+}
+
+/** The marks in a document (archived or deleted, by what identifies the part), to see whether a
+ *  discard or reset would archive, delete or restore anything. */
+export function archivedKeys(key: string, value: unknown) {
+  if (key === 'archive') {
+    return isObj(value) ? JSON.stringify([value.pages, value.sections].map((l) => (Array.isArray(l) ? l.map((x) => (isObj(x) ? `${x.path ?? ''}${x.page ?? ''}.${x.part ?? ''}:${stateOf(x)}` : '')).sort() : []))) : ''
+  }
+  if (ITEM_DOCS[key]) return Array.isArray(value) ? value.filter((x) => isObj(x) && x.archived).map((x) => `${itemKey(key, x)}:${stateOf((x as Obj).archived)}`).sort().join('|') : ''
+  // Cards anywhere in the document (the lists in the page wording).
+  const out: string[] = []
+  const walk = (v: unknown, path: string) => {
+    if (Array.isArray(v)) for (const x of v) { if (isObj(x) && x.archived) out.push(`${path}~${cardKey(x)}:${stateOf(x.archived)}`); walk(x, path) }
+    else if (isObj(v)) for (const [k, x] of Object.entries(v)) walk(x, path ? `${path}.${k}` : k)
+  }
+  walk(value, '')
+  return out.sort().join('|')
+}

@@ -15,11 +15,20 @@ import Extra from '../components/Extra'
 import { copy } from '../content/copy'
 import { pageEnabled } from '../content/settings'
 import Archivable from '../components/Archivable'
+import { sectionShown } from '../content/archive'
+import type { CSSProperties } from 'react'
 import { CRM_API } from '../lib/portal'
 import SavingsCalculator from '../components/SavingsCalculator'
 import MobileCollapse from '../components/MobileCollapse'
 
 const c = copy.home
+
+/** The sign-in cards still on the website (each can be archived on its own: Website → Archive). */
+const portalCards = ([
+  ['applicant', c.portals.applicant, `${CRM_API}/account`, <CompassIcon key="a" size={18} />, 'featured'],
+  ['client', c.portals.client, `${CRM_API}/client`, <TeamIcon key="c" size={18} />, 'dark'],
+  ['recruiter', c.portals.recruiter, `${CRM_API}/`, <CheckIcon key="s" size={16} />, 'ghost'],
+] as const).filter(([part]) => sectionShown('home', `portals.${part}`))
 
 // The last two words of the headline ("in Kenya.") carry the accent on phones.
 const HEADLINE_WORDS = company.headline.split(' ')
@@ -80,7 +89,8 @@ export default function HomePage() {
       {/* ================= BETTER WORKPLACES ================= */}
       <Archivable page="home" part="about">
         <section className={`${styles.section} ${styles.workforceSection}`}>
-          <div className={`${styles.wrap} ${styles.workforceSplit}`}>
+          <div className={`${styles.wrap} ${styles.workforceSplit} ${sectionShown('home', 'about.photos') ? '' : styles.oneCol}`}>
+            <Archivable page="home" part="about.photos">
             <Reveal className={styles.workforceMedia}>
               <div className={styles.workforcePhoto}>
                 <Photo src={c.about.photo.src} alt={c.about.photo.alt} style={{ objectPosition: 'center 30%' }} />
@@ -96,12 +106,14 @@ export default function HomePage() {
                 </span>
               </div>
             </Reveal>
+            </Archivable>
 
             <Reveal className={styles.workforceText}>
               <div className={styles.eyebrow}>{c.about.eyebrow}</div>
               <h2>{c.about.title}</h2>
               <p className={styles.workforceLede}>{c.about.text}</p>
               {/* Phones: the principles fold under one tappable line. */}
+              {principles.length > 0 && <Archivable page="home" part="about.principles">
               <MobileCollapse label={`Our principles (${principles.length})`}>
                 <ul className={styles.workforceList}>
                   {principles.map((item, i) => (
@@ -115,9 +127,12 @@ export default function HomePage() {
                   ))}
                 </ul>
               </MobileCollapse>
-              <Link to="/about" className={`${styles.workforceLink} ${styles.moreLink}`}>
-                {c.about.link} <ArrowRightIcon />
-              </Link>
+              </Archivable>}
+              <Archivable page="home" part="about.link">
+                <Link to="/about" className={`${styles.workforceLink} ${styles.moreLink}`}>
+                  {c.about.link} <ArrowRightIcon />
+                </Link>
+              </Archivable>
             </Reveal>
           </div>
         </section>
@@ -147,7 +162,8 @@ export default function HomePage() {
       {/* ================= WHY AVENYRA (mosaic + list) ================= */}
       <Archivable page="home" part="why">
         <section className={styles.section}>
-          <div className={`${styles.wrap} ${styles.why}`}>
+          <div className={`${styles.wrap} ${styles.why} ${sectionShown('home', 'why.photos') ? '' : styles.oneCol}`}>
+            <Archivable page="home" part="why.photos">
             <Reveal className={styles.mosaic}>
               <div className={`${styles.mosaicTile} ${styles.mosaicMain}`}>
                 <Photo src={c.why.photo.src} className={styles.mosaicImg} alt={c.why.photo.alt} style={{ objectPosition: 'center 25%' }} />
@@ -163,12 +179,14 @@ export default function HomePage() {
                 <span>{c.why.noteText}</span>
               </div>
             </Reveal>
+            </Archivable>
 
             <div>
               <Reveal className={styles.secHead} style={{ marginBottom: 8 }}>
                 <div className={styles.eyebrow}>{c.why.eyebrow}</div>
                 <h2>{c.why.title}</h2>
               </Reveal>
+              {differentiators.length > 0 && <Archivable page="home" part="why.list">
               <MobileCollapse label={`How we work with you (${differentiators.length})`}>
                 <div className={styles.whyList}>
                   {differentiators.map((item, i) => (
@@ -182,6 +200,7 @@ export default function HomePage() {
                   ))}
                 </div>
               </MobileCollapse>
+              </Archivable>}
             </div>
           </div>
         </section>
@@ -255,8 +274,8 @@ export default function HomePage() {
                 <div className={styles.eyebrow}>{c.whyKenya.eyebrow}</div>
                 <h2>{c.whyKenya.title}</h2>
               </Reveal>
-              <div className={styles.detailSplit}>
-                {c.whyKenya.photo.src && (
+              <div className={`${styles.detailSplit} ${c.whyKenya.photo.src && sectionShown('home', 'whyKenya.photo') ? '' : styles.oneCol}`}>
+                {c.whyKenya.photo.src && sectionShown('home', 'whyKenya.photo') && (
                   <Reveal className={`${styles.detailPhoto} ${styles.phoneHide}`}>
                     <Photo src={c.whyKenya.photo.src} alt={c.whyKenya.photo.alt} />
                   </Reveal>
@@ -283,11 +302,12 @@ export default function HomePage() {
       {/* ================= CAREERS (photo collage) ================= */}
       <Archivable page="home" part="careers">
         {pageEnabled('/careers') && <section className={styles.section}>
-          <div className={`${styles.wrap} ${styles.careersSplit}`}>
+          <div className={`${styles.wrap} ${styles.careersSplit} ${sectionShown('home', 'careers.photos') && c.careers.photos.length ? '' : styles.oneCol}`}>
             <Reveal className={styles.workforceText}>
               <div className={styles.eyebrow}>{c.careers.eyebrow}</div>
               <h2>{c.careers.title}</h2>
               <p className={styles.workforceLede}>{c.careers.text}</p>
+              <Archivable page="home" part="careers.buttons">
               <div className={`${styles.heroCtas} ${styles.heroCtasRow}`}>
                 <Link to="/careers" className={`${styles.btn} ${styles.btnPrimary}`}>
                   <span className={styles.labelLong}>{c.careers.ctaPrimary}</span>
@@ -299,20 +319,23 @@ export default function HomePage() {
                   <ArrowRightIcon />
                 </Link>
               </div>
+              </Archivable>
             </Reveal>
+            {c.careers.photos.length > 0 && <Archivable page="home" part="careers.photos">
             <Reveal className={`${styles.collage} ${styles.phoneHide}`}>
               {c.careers.photos.slice(0, 3).map((p, i) => (
                 <Photo key={i} src={p.src} className={[styles.collageA, styles.collageB, styles.collageC][i]} sizes="(max-width: 980px) 50vw, 320px" alt={p.alt} />
               ))}
               <span className={styles.collageBadge}><CheckIcon /> {c.careers.badge}</span>
             </Reveal>
+            </Archivable>}
           </div>
         </section>}
       </Archivable>
 
       {/* ================= PORTALS (sign in: applicants, employers, staff) ================= */}
       <Archivable page="home" part="portals">
-        {CRM_API && <section id="portals" className={`${styles.section} ${styles.sectionAlt}`}>
+        {CRM_API && portalCards.length > 0 && <section id="portals" className={`${styles.section} ${styles.sectionAlt}`}>
           <div className={styles.wrap}>
             <Reveal className={`${styles.secHead} ${styles.secHeadRow}`}>
               <div>
@@ -322,12 +345,8 @@ export default function HomePage() {
               <p>{c.portals.text}</p>
             </Reveal>
             {/* Three compact cards: icon and title, one line, one button. */}
-            <div className={styles.portalGrid}>
-              {([
-                [c.portals.applicant, `${CRM_API}/account`, <CompassIcon key="a" size={18} />, 'featured'],
-                [c.portals.client, `${CRM_API}/client`, <TeamIcon key="c" size={18} />, 'dark'],
-                [c.portals.recruiter, `${CRM_API}/`, <CheckIcon key="s" size={16} />, 'ghost'],
-              ] as const).map(([p, href, iconEl, tone], i) => (
+            <div className={styles.portalGrid} style={{ '--cols': portalCards.length } as CSSProperties}>
+              {portalCards.map(([, p, href, iconEl, tone], i) => (
                 <Reveal key={href} delay={i * 90} className={`${styles.portalCard} ${tone === 'featured' ? styles.portalCardFeatured : ''}`}>
                   <div className={styles.portalTop}>
                     <span className={styles.portalIcon} aria-hidden="true">{iconEl}</span>
@@ -354,7 +373,7 @@ export default function HomePage() {
                 <div className={styles.eyebrow}>{c.insights.eyebrow}</div>
                 <h2>{c.insights.title}</h2>
               </div>
-              <Link to="/insights" className={styles.workforceLink}>{c.insights.link} <ArrowRightIcon /></Link>
+              <Archivable page="home" part="insights.link"><Link to="/insights" className={styles.workforceLink}>{c.insights.link} <ArrowRightIcon /></Link></Archivable>
             </Reveal>
             <div className={styles.articleGrid}>
               {articles.slice(0, c.insights.count).map((article, i) => (

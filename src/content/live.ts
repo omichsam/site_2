@@ -27,6 +27,8 @@ const BUILT_IN = new Set(['/', '/about', '/services', '/industries', '/careers',
 /** Whether a jump target on a page is still there. */
 function hashLive(path: string, hash: string): boolean {
   const section = ANCHORS[`${path}#${hash}`]
+  // The sign-in section shows only while one of its cards is left.
+  if (path === '/' && hash === 'portals') return sectionShown('home', 'portals') && ['applicant', 'client', 'recruiter'].some((p) => sectionShown('home', `portals.${p}`))
   if (section) return sectionShown(...section)
   if (anchorsOn(path).has(hash)) return true
   // Every industry and pillar has its own place on these pages; only those still shown can be jumped to.

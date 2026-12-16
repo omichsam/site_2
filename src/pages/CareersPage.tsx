@@ -157,9 +157,11 @@ export default function CareersPage() {
               </Reveal>
             )}
 
-            <ul className={`${styles.checkList} ${styles.jobPromises}`}>
-              {c.jobs.promises.map((p) => <li key={p}><CheckIcon size={16} /> {p}</li>)}
-            </ul>
+            <Archivable page="careers" part="jobs.promises">
+              <ul className={`${styles.checkList} ${styles.jobPromises}`}>
+                {c.jobs.promises.map((p) => <li key={p}><CheckIcon size={16} /> {p}</li>)}
+              </ul>
+            </Archivable>
           </div>
         </section>
       </Archivable>

@@ -240,13 +240,13 @@ export async function cmsRoute(req: Request, env: Env, path: string, url: URL, m
     const row = await env.DB.prepare('SELECT * FROM content_docs WHERE key = ?').bind(key).first<DocRow>()
     const action = d[2]
     // The archive's list of pages and sections is changed only by website developers (Website → Archive).
-    if (key === 'archive' && req.method !== 'GET' && !can(me, 'website.developer')) return denied('archive or restore parts of the website (it needs “Website developer”)')
+    if (key === 'archive' && req.method !== 'GET' && !can(me, 'website.developer')) return denied('archive, delete or restore parts of the website (it needs “Website developer”)')
     // Throwing away a draft, or going back to the built-in version, must not archive or restore anything
     // for someone who may not (an archive mark is in the draft, or in what is live).
     if ((action === '/discard' || action === '/reset') && req.method === 'POST' && !can(me, 'website.developer')) {
       const draft = parse(row?.draft ?? null), published = parse(row?.published ?? null) ?? DEFAULTS[key]
       const [before, after] = action === '/discard' ? [draft ?? published, published] : [draft ?? published, DEFAULTS[key]]
-      if (archivedKeys(key, before) !== archivedKeys(key, after)) return denied(`${action === '/discard' ? 'discard this draft' : 'reset this part'}: it would archive or restore something (that needs “Website developer”)`)
+      if (archivedKeys(key, before) !== archivedKeys(key, after)) return denied(`${action === '/discard' ? 'discard this draft' : 'reset this part'}: it would archive, delete or restore something (that needs “Website developer”)`)
     }
 
     if (!action && req.method === 'GET') {

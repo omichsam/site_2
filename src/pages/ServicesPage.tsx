@@ -33,6 +33,7 @@ export default function ServicesPage() {
       <Archivable page="services" part="startingPoints">
         <section className={styles.section} style={{ paddingTop: 56 }}>
           <div className={styles.wrap}>
+            {entryPoints.length > 0 && <Archivable page="services" part="startingPoints.entries">
             <nav className={styles.entryLinks} aria-label="Where to start">
               {entryPoints.map((entry) => (
                 <Link keep key={entry.to} to={entry.to} className={styles.entryLink}>
@@ -45,7 +46,9 @@ export default function ServicesPage() {
                 </Link>
               ))}
             </nav>
+            </Archivable>}
 
+            <Archivable page="services" part="startingPoints.pillars">
             <p className={styles.pillarNote}>{c.pillarNote}</p>
             <div className={styles.serviceIndex}>
               {pillars.map((pillar, i) => (
@@ -59,6 +62,7 @@ export default function ServicesPage() {
                 </Reveal>
               ))}
             </div>
+            </Archivable>
           </div>
         </section>
       </Archivable>

@@ -1972,7 +1972,7 @@
 .formFollowUp { padding-left: 12px; border-left: 3px solid rgba(113, 73, 204, .35); }
 
 /* ---------- Home: sign-in portals (job seekers, employers and staff as three compact cards) ---------- */
-.portalGrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.portalGrid { display: grid; grid-template-columns: repeat(var(--cols, 3), minmax(0, 1fr)); gap: 16px; }
 .portalCard { display: flex; flex-direction: column; gap: 10px; height: 100%; padding: 20px; border-radius: 16px; background: var(--white); border: 1px solid rgba(39, 30, 96, .1); box-shadow: 0 14px 36px -30px rgba(39, 30, 96, .45); transition: transform .25s ease, box-shadow .25s ease; }
 .portalCard:hover { transform: translateY(-2px); box-shadow: 0 20px 40px -28px rgba(39, 30, 96, .5); }
 .portalTop { display: flex; align-items: center; gap: 10px; }
@@ -2201,3 +2201,9 @@
 .drawerSub span { display: grid; gap: 1px; }
 .drawerSub small { font-size: 12.5px; font-weight: 400; color: var(--inkSoft); }
 @media (prefers-reduced-motion: reduce) { .navMenu, .page .navCaret { transition: none; } }
+
+/* A two-column layout whose photo (or one of its cards) is archived (Website → Archive): the rest
+   takes the whole width, kept to a readable measure. */
+.oneCol { grid-template-columns: minmax(0, 1fr) !important; }
+.oneCol > * { max-width: 860px; }
+.twoCards.oneCol > * { max-width: none; }
