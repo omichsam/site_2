@@ -3384,8 +3384,22 @@ b.pv-title { font-size: 14.5px; }
 .ar-group > summary { cursor: pointer; padding: 10px 18px; font-size: 13.5px; color: var(--indigo); list-style-position: inside; }
 .ar-group > summary:hover { background: #FAF9FD; }
 .ar-group .ar-list { padding-left: 34px; }
+.ar-acts { display: flex; gap: 6px; justify-content: flex-end; }
+.ar-acts .ar-del { color: var(--bad); }
+.ar-acts .ar-del:hover { border-color: var(--bad); }
+/* A part of a section sits under its section. */
+.ar-row.ar-sub { padding-left: 18px; border-top-style: dashed; }
+.ar-row.ar-sub .ar-main b { font-weight: 600; }
+.ar-deleted > summary { cursor: pointer; list-style-position: inside; }
+.ar-deleted > summary h3 { display: inline-flex; }
+.ar-doc { margin-bottom: 16px; }
+.ar-doc > summary { cursor: pointer; list-style-position: inside; }
+.ar-doc > summary h3 { display: inline-flex; }
+.ar-doc .publish-panel { margin: 0; }
 @media (max-width: 720px) {
   .ar-row { grid-template-columns: minmax(0, 1fr) auto; }
   .ar-meta { grid-column: 1 / -1; justify-content: flex-start; text-align: left; }
   .ar-group .ar-list { padding-left: 18px; }
+  .ar-acts { grid-column: 1 / -1; justify-content: flex-start; }
+  .ar-row.ar-sub { padding-left: 10px; }
 }

@@ -42,9 +42,16 @@ export function deepMerge<T>(base: T, over: unknown): T {
   return over as T
 }
 
+/** A value without the list items archived or deleted in Website → Archive (cards in the page wording). */
+function withoutArchived(v: unknown): unknown {
+  if (Array.isArray(v)) return v.filter((x) => !(isObject(x) && x.archived)).map(withoutArchived)
+  if (isObject(v)) return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, withoutArchived(x)]))
+  return v
+}
+
 /** A document from the portal merged over the code's defaults. */
 export function fromCms<T>(key: string, defaults: T): T {
-  return deepMerge(defaults, cms.docs?.[key])
+  return deepMerge(defaults, withoutArchived(cms.docs?.[key]))
 }
 
 /**

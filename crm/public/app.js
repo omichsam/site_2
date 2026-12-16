@@ -3985,7 +3985,7 @@ const DOC_GROUPS = [
   ]],
 ]
 const DOC_INFO = Object.fromEntries(DOC_GROUPS.flatMap(([, , items]) => items.map(([k, t, d, i]) => [k, { title: t, desc: d, icon: i }])))
-DOC_INFO.archive = { title: 'Archive', desc: 'Pages and sections taken off the website.', icon: 'file' }
+DOC_INFO.archive = { title: 'Archive', desc: 'Pages, sections, items and cards taken off the website: archived or deleted.', icon: 'file' }
 const docTitle = (key) => DOC_INFO[key]?.title || key
 const PAGE_PATH = { 'copy.home': '/', savings: '/#savings', 'copy.about': '/about', 'copy.services': '/services', 'copy.industries': '/industries', 'copy.careers': '/careers', 'copy.contact': '/contact', 'copy.insights': '/insights', 'copy.legal': '/privacy', 'copy.releases': '/releases', company: '/', articles: '/insights', services: '/services', pillars: '/services', industries: '/industries', settings: '/' }
 
@@ -4463,7 +4463,7 @@ function listEditor(arr, onChange, ctx) {
               thumb ? h('img', { src: thumb, alt: '' }) : h('span', { class: 'ed-num', text: String(i + 1).padStart(2, '0') }),
               h('span', {}, h('b', { text: itemName(item, i) }), sub ? h('small', { text: sub }) : null),
               hidden ? h('span', { class: 'tag', text: 'Hidden' }) : null,
-              item && typeof item === 'object' && item.archived ? h('a', { class: 'tag tag-due', href: '#/archive', title: 'Off the website. Restore it in Website → Archive.', text: 'Archived', onclick: (e) => e.stopPropagation() }) : null),
+              item && typeof item === 'object' && item.archived ? h('a', { class: 'tag tag-due', href: '#/archive', title: 'Off the website. Bring it back in Website → Archive, or with the buttons at the top of this page.', text: item.archived.deleted ? 'Deleted' : item.archived.hidden ? 'Hidden' : 'Archived', onclick: (e) => e.stopPropagation() }) : null),
             fixed ? null : h('div', { class: 'ed-tools' },
               h('button', { type: 'button', class: 'icon-btn sm', title: 'Move up', 'aria-label': 'Move up', onclick: () => move(i, -1), text: '↑' }),
               h('button', { type: 'button', class: 'icon-btn sm', title: 'Move down', 'aria-label': 'Move down', onclick: () => move(i, 1), text: '↓' }),
@@ -4532,6 +4532,7 @@ async function renderWebsite() {
               const res = await call('/api/cms/publish', { method: 'POST', body: JSON.stringify({ keys: [...picked] }) })
               toast(res.deploy?.status === 'started' ? 'Published. The website is being rebuilt.' : 'Published')
               if (res.deploy?.message) setTimeout(() => toast(res.deploy.message, res.deploy.status === 'failed'), 1200)
+              notPublishedNote(res)
               renderWebsite()
             } catch (x) { toast(x.message, true); e.currentTarget.disabled = false }
           }, text: picked.size === drafts.length ? 'Publish all' : 'Publish selected' }) : null,
@@ -4562,92 +4563,204 @@ async function renderWebsite() {
   )
 }
 
-// ----- Website → Archive: take parts of the website off it without deleting them -----
-// Only website developers archive and restore (the server checks: src/archive.ts). Each change is a
-// draft of the part it touches, and reaches the website when it is published.
+/** After a publish: say which drafts changed while it ran and were left to publish again. */
+function notPublishedNote(res) {
+  if ((res.notPublished || []).length) setTimeout(() => toast(`Not published, because it changed while publishing: ${res.notPublished.map(docTitle).join(', ')}. Publish it again.`, true), 2400)
+}
+
+// ----- Website → Archive: take parts of the website off it (hidden, archived or deleted) and bring them back -----
+// Anyone who edits the website hides and shows; only website developers archive, delete and restore
+// (the server checks: src/archive.ts). Deleted parts are kept in "Recently deleted". Each change is a
+// draft of the part it touches, and reaches the website when it is published. The same rows and
+// buttons show on the Archive page and in each page's editor (docPartsPanel).
+
+/** Every part that can come off the website, from GET /api/cms/archive, as rows: { group, kind, name, where, state, liveState, body, off, … }. */
+function archiveRows(a) {
+  const pageName = (path) => a.pages.find((p) => p.path === path)?.label || (path === '/' ? 'Home page' : path)
+  const sectionOf = (s) => a.sections.find((x) => x.page === s.page && x.part === s.part.split('.')[0])
+  const links = (r) => ((r.linkedFrom || []).length ? `\n\nThe content links to it in ${r.linkedFrom.join(', ')}: check those places still read well without the link.` : '')
+  return [
+    ...a.pages.map((p) => ({ group: 'Pages', kind: 'Page', name: p.label, where: `${p.path}${p.note ? ` (${p.note})` : ''}`, ...p,
+      off: `It leaves the website, its menus and the sitemap${p.note ? `, ${p.note}` : ''}, and every link to it goes too: buttons disappear, and links in text become plain words.${links(p)}`,
+      body: { what: 'page', path: p.path } })),
+    ...a.sections.map((s) => {
+      const parent = s.part.includes('.') ? sectionOf(s) : null
+      return { group: `Sections of ${pageName(s.path)}`, kind: parent ? 'Part of a section' : 'Section', name: s.label, sub: !!parent,
+        where: parent ? `${parent.label} section · ${pageName(s.path)}` : `${pageName(s.path)} (${s.path})`, ...s,
+        parentOff: parent && parent.state !== 'on' ? parent.label : '',
+        off: parent ? `It leaves the ${parent.label} section of ${pageName(s.path)}; the rest of the section stays.` : 'Its words and photos are kept.',
+        body: { what: 'section', page: s.page, part: s.part } }
+    }),
+    ...a.items.map((i) => ({ group: `${i.kind === 'Industry' ? 'Industries' : `${i.kind}s`}`, kind: i.kind, name: i.title, where: i.path, ...i,
+      off: `It leaves the website, with the links to it.${links(i)}`,
+      body: { what: 'item', doc: i.doc, key: i.key, index: i.index } })),
+    ...(a.cards || []).map((c) => ({ group: `Cards: ${c.list}`, kind: 'Card', name: c.title, where: `${c.list} · ${c.where}`, ...c,
+      off: `It leaves ${c.list} (${c.where}); the other cards stay.`,
+      body: { what: 'card', doc: c.doc, path: c.path, key: c.key, index: c.index } })),
+  ]
+}
+
+/** The buttons and the row for one part. `opts.before()` may stop an action (unsaved changes); `opts.after()` runs once it is done. */
+function archiveKit(a, opts = {}) {
+  const QUESTION = {
+    archived: (r) => `Archive “${r.name}”? ${r.off}\n\nRestore brings it back.`,
+    deleted: (r) => `Delete “${r.name}”? ${r.off}\n\nIt is kept in Recently deleted, where a website developer can bring it back.`,
+  }
+  const DONE = {
+    on: (r, was) => (was === 'hidden' ? `“${r.name}” is shown again.` : `Restored “${r.name}”.`) + (r.liveState === 'on' ? '' : ' Publish to put it back on the website.'),
+    hidden: (r) => `Hid “${r.name}”.${r.liveState === 'on' ? ' Publish to take it off the website.' : ''}`,
+    archived: (r, was) => (was === 'deleted' ? `Moved “${r.name}” to the archive. Publish to save the move.` : `Archived “${r.name}”.${r.liveState === 'on' ? ' Publish to take it off the website.' : ''}`),
+    deleted: (r) => `Deleted “${r.name}”.${r.liveState === 'on' ? ' Publish to take it off the website.' : ''}`,
+  }
+  const SAME = { on: 'is already on the website', hidden: 'is already hidden', archived: 'is already archived', deleted: 'is already deleted' }
+  async function act(r, to) {
+    if (opts.before && !opts.before()) return
+    if (QUESTION[to] && (r.state === 'on' || r.state === 'hidden') && !confirm(QUESTION[to](r))) return
+    if (to === 'deleted' && r.state === 'archived' && !confirm(`Delete “${r.name}”? It moves from the archive to Recently deleted, where a website developer can still bring it back.`)) return
+    try {
+      const res = await call('/api/cms/archive', { method: 'POST', body: JSON.stringify({ ...r.body, to }) })
+      toast(res.unchanged ? `“${r.name}” ${SAME[to]}.` : DONE[to](r, r.state))
+      state.cms = null
+      opts.after?.()
+    } catch (x) { toast(x.message, true) }
+  }
+  const WORD = { hidden: 'Hidden', archived: 'Archived', deleted: 'Deleted' }
+  const when = (r) => {
+    const word = WORD[r.state]
+    if (!r.at) return word
+    const t = agoLong(r.at)
+    return `${word} ${/ago$/.test(t) ? t : t === 'now' ? 'just now' : `on ${t}`}${r.by ? ` by ${r.by}` : ''}`
+  }
+  const status = (r) => {
+    if (r.state === r.liveState) return null
+    const text = r.state === 'on' ? 'Comes back when published' : r.liveState === 'on' ? 'Leaves the site when published' : 'Waiting to be published'
+    return h('span', { class: 'tag tag-due', text })
+  }
+  const btn = (r, to, text, cls = 'btn-quiet') => h('button', { type: 'button', class: `btn btn-small ${cls}`, onclick: () => act(r, to), text })
+  const dev = a.canArchive, hide = a.canHide
+  const buttons = (r) => {
+    const b = r.state === 'on' ? [hide && btn(r, 'hidden', 'Hide'), dev && btn(r, 'archived', 'Archive'), dev && btn(r, 'deleted', 'Delete', 'btn-quiet ar-del')]
+      : r.state === 'hidden' ? [hide && btn(r, 'on', 'Show', 'btn-primary'), dev && btn(r, 'archived', 'Archive'), dev && btn(r, 'deleted', 'Delete', 'btn-quiet ar-del')]
+        : r.state === 'archived' ? [dev && btn(r, 'on', 'Restore', 'btn-primary'), dev && btn(r, 'deleted', 'Delete', 'btn-quiet ar-del')]
+          : [dev && btn(r, 'on', 'Restore', 'btn-primary'), dev && btn(r, 'archived', 'Move to archive')]
+    return b.some(Boolean) ? h('span', { class: 'ar-acts' }, ...b) : null
+  }
+  const row = (r, indent = true) => h('li', { class: `ar-row${indent && r.sub && !r.parentOff ? ' ar-sub' : ''}` },
+    h('span', { class: 'ar-main' }, h('b', { text: r.name }), h('small', {}, h('span', { class: 'tag', text: r.kind }), ' ', r.where),
+      r.state !== 'on' && (r.linkedFrom || []).length ? h('small', { class: 'ar-warn', text: `Linked from ${r.linkedFrom.join(', ')}: those links are hidden on the website while this is off it.` }) : null,
+      r.parentOff ? h('small', { class: 'fine', text: `Off the website with its section (${r.parentOff}).` }) : null),
+    h('span', { class: 'ar-meta' }, r.state !== 'on' ? h('span', { class: `tag ${r.state === 'hidden' ? '' : 'tag-due'}`, text: WORD[r.state] }) : null,
+      r.state !== 'on' ? h('small', { class: 'fine', text: when(r) }) : null, status(r)),
+    buttons(r))
+  return { row, act }
+}
+
+/** The publish panel for parts waiting to be published. */
+function archivePublishPanel(pending, after) {
+  if (!pending.length) return null
+  const keys = [...new Set(pending.map((r) => (r.body.what === 'item' || r.body.what === 'card' ? r.body.doc : 'archive')))]
+  const canPublish = state.cms?.website?.canPublish
+  return h('section', { class: 'panel publish-panel has' },
+    h('div', { class: 'panel-h' }, h('h3', {}, icon('rocket'), `${pending.length} change${pending.length === 1 ? '' : 's'} waiting to be published`)),
+    h('div', { class: 'pad stack' },
+      h('p', { class: 'fine', text: `Publishing puts live the drafts of: ${keys.map(docTitle).join(', ')}, with any other changes saved in them.` }),
+      canPublish ? h('div', {}, h('button', { class: 'btn btn-primary', type: 'button', onclick: async (e) => {
+        e.currentTarget.disabled = true
+        try {
+          const res = await call('/api/cms/publish', { method: 'POST', body: JSON.stringify({ keys }) })
+          toast(res.deploy?.status === 'started' ? 'Published. The website is being rebuilt.' : 'Published')
+          if (res.deploy?.message && res.deploy.status !== 'started') setTimeout(() => toast(res.deploy.message, res.deploy.status === 'failed'), 1200)
+          notPublishedNote(res)
+          state.cms = null; after()
+        } catch (x) { toast(x.message, true); e.currentTarget.disabled = false }
+      }, text: 'Publish now' })) : h('p', { class: 'fine', text: 'You can’t publish: someone who can will put these changes live.' })))
+}
+
 async function renderArchive() {
   const box = document.getElementById('content')
   let a
   try { [a] = await Promise.all([call('/api/cms/archive'), state.cms ? null : loadCms()]) } catch (e) { if (e.message !== 'signed out') fill(box, emptyCard(e.message)); return }
   if (state.page !== 'archive') return
-  const may = a.canArchive
   let q = state.archiveQ || ''
-
-  // Everything in one list: { kind, name, where, archived, live, at, by, act(archive) }.
-  const pageName = (path) => a.pages.find((p) => p.path === path)?.label || (path === '/' ? 'Home page' : path)
-  const rows = [
-    ...a.pages.map((p) => ({ group: 'Pages', kind: 'Page', name: p.label, where: `${p.path}${p.note ? ` (${p.note})` : ''}`, path: p.path, ...p,
-      warn: `Archive the ${p.label} page? It leaves the website, its menus and the sitemap${p.note ? `, ${p.note}` : ''}, and every link to it goes too: buttons disappear, and links in text become plain words.${(p.linkedFrom || []).length ? `\n\nThe content links to it in ${p.linkedFrom.join(', ')}: check those places still read well without the link.` : ''}`,
-      body: { what: 'page', path: p.path } })),
-    ...a.sections.map((s) => ({ group: `Sections of ${pageName(s.path)}`, kind: 'Section', name: s.label, where: `${pageName(s.path)} (${s.path})`, path: s.path, ...s,
-      warn: `Archive the “${s.label}” section of ${pageName(s.path)}? Its words and photos are kept, and Restore brings it back.`,
-      body: { what: 'section', page: s.page, part: s.part } })),
-    ...a.items.map((i) => ({ group: `${i.kind === 'Industry' ? 'Industries' : `${i.kind}s`}`, kind: i.kind, name: i.title, where: i.path, ...i,
-      warn: `Archive the ${i.kind.toLowerCase()} “${i.title}”? It leaves the website, with the links to it. Restore brings it back.${(i.linkedFrom || []).length ? `\n\nThe content links to it in ${i.linkedFrom.join(', ')}: check those places still read well without the link.` : ''}`,
-      body: { what: 'item', doc: i.doc, key: i.key } })),
-  ]
-  const pending = rows.filter((r) => r.archived !== r.live)
-  const keysOf = (list) => [...new Set(list.map((r) => (r.body.what === 'item' ? r.body.doc : 'archive')))]
-
-  async function act(r, archive) {
-    if (archive && !confirm(r.warn)) return
-    try {
-      const res = await call('/api/cms/archive', { method: 'POST', body: JSON.stringify({ ...r.body, archive }) })
-      toast(res.unchanged ? (archive ? `“${r.name}” was already archived.` : `“${r.name}” was already on the website.`) : archive ? `Archived “${r.name}”. Publish to take it off the website.` : `Restored “${r.name}”. Publish to put it back on the website.`)
-      state.cms = null
-      renderArchive()
-    } catch (x) { toast(x.message, true) }
-  }
-  const when = (r) => { if (!r.at) return 'Archived'; const t = agoLong(r.at); return `Archived ${/ago$/.test(t) ? t : t === 'now' ? 'just now' : `on ${t}`}${r.by ? ` by ${r.by}` : ''}` }
-  const status = (r) => (r.archived === r.live ? null : h('span', { class: 'tag tag-due', text: r.archived ? 'Leaves the site when published' : 'Comes back when published' }))
-  const row = (r) => h('li', { class: 'ar-row' },
-    h('span', { class: 'ar-main' }, h('b', { text: r.name }), h('small', {}, h('span', { class: 'tag', text: r.kind }), ' ', r.where),
-      r.archived && (r.linkedFrom || []).length ? h('small', { class: 'ar-warn', text: `Linked from ${r.linkedFrom.join(', ')}: those links are hidden on the website while this is archived.` }) : null),
-    h('span', { class: 'ar-meta' }, r.archived ? h('small', { class: 'fine', text: when(r) }) : r.hidden ? h('span', { class: 'tag', text: 'Hidden' }) : null, status(r)),
-    may ? h('button', { type: 'button', class: `btn btn-small ${r.archived ? 'btn-primary' : 'btn-quiet'}`, onclick: () => act(r, !r.archived), text: r.archived ? 'Restore' : 'Archive' }) : null)
+  const rows = archiveRows(a)
+  const { row } = archiveKit(a, { after: () => renderArchive() })
+  const pending = rows.filter((r) => r.state !== r.liveState)
 
   const match = (r) => !q || `${r.name} ${r.where} ${r.kind}`.toLowerCase().includes(q)
   const list = h('div', { class: 'stack' })
+  const panel = (title, ic, st, empty) => {
+    const all = rows.filter((r) => r.state === st)
+    const shown = all.filter(match)
+    return h('section', { class: 'panel' },
+      h('div', { class: 'panel-h' }, h('h3', {}, icon(ic), `${title} (${all.length})`)),
+      shown.length ? h('ul', { class: 'ar-list' }, ...shown.map((r) => row(r, false))) : h('p', { class: 'pad fine', text: q ? `Nothing ${title.toLowerCase()} matches.` : empty }))
+  }
   const draw = () => {
-    const archived = rows.filter((r) => r.archived && match(r))
+    const deleted = rows.filter((r) => r.state === 'deleted' && match(r))
     const groups = {}
-    for (const r of rows.filter((x) => !x.archived && match(x))) (groups[r.group] ||= []).push(r)
+    for (const r of rows.filter((x) => x.state === 'on' && match(x))) (groups[r.group] ||= []).push(r)
+    const nDeleted = rows.filter((r) => r.state === 'deleted').length
+    const nHidden = rows.filter((r) => r.state === 'hidden').length
     fill(list,
-      h('section', { class: 'panel' },
-        h('div', { class: 'panel-h' }, h('h3', {}, icon('file'), `Archived (${rows.filter((r) => r.archived).length})`)),
-        archived.length ? h('ul', { class: 'ar-list' }, ...archived.map(row))
-          : h('p', { class: 'pad fine', text: q ? 'Nothing archived matches.' : 'Nothing is archived. Archive a part below to take it off the website without deleting it.' })),
+      nHidden || q ? panel('Hidden', 'eye', 'hidden', 'Nothing is hidden.') : null,
+      panel('Archived', 'file', 'archived', 'Nothing is archived. Archive a part below to take it off the website and keep it here.'),
       h('section', { class: 'panel' },
         h('div', { class: 'panel-h' }, h('h3', {}, icon('globe'), 'On the website'), h('span', { class: 'fine', text: 'Home page and each page’s opening always stay.' })),
         Object.keys(groups).length ? h('div', { class: 'ar-groups' }, ...Object.entries(groups).map(([g, rs]) => h('details', { class: 'ar-group', open: q || rs.length <= 4 ? true : null },
           h('summary', {}, h('b', { text: g }), h('span', { class: 'fine', text: ` ${rs.length}` })),
-          h('ul', { class: 'ar-list' }, ...rs.map(row)))))
-          : h('p', { class: 'pad fine', text: 'Nothing matches.' })))
+          h('ul', { class: 'ar-list' }, ...rs.map((r) => row(r)))))) 
+          : h('p', { class: 'pad fine', text: 'Nothing matches.' })),
+      h('details', { class: 'panel ar-deleted', open: q && deleted.length ? true : null },
+        h('summary', { class: 'panel-h' }, h('h3', {}, icon('trash'), `Recently deleted (${nDeleted})`),
+          h('span', { class: 'fine', text: 'Off the website. A website developer can restore them, or move them to the archive.' })),
+        deleted.length ? h('ul', { class: 'ar-list' }, ...deleted.map((r) => row(r, false)))
+          : h('p', { class: 'pad fine', text: q ? 'Nothing deleted matches.' : 'Nothing has been deleted.' })))
   }
   draw()
 
-  const canPublish = state.cms?.website?.canPublish
-  const keys = keysOf(pending)
   fill(box, h('div', { class: 'page' },
     h('a', { class: 'back-link', href: '#/website' }, icon('back'), 'Website'),
-    pageHead('Archive', 'Take pages, sections and items off the website without deleting them, and bring them back later. Links to them go too.'),
-    may ? null : h('div', { class: 'mode-note' }, icon('lock'), h('span', { text: 'Only website developers can archive or restore. Ask one if something should come off the website, or back on.' })),
-    pending.length ? h('section', { class: 'panel publish-panel has' },
-      h('div', { class: 'panel-h' }, h('h3', {}, icon('rocket'), `${pending.length} change${pending.length === 1 ? '' : 's'} waiting to be published`)),
-      h('div', { class: 'pad stack' },
-        h('p', { class: 'fine', text: `Publishing puts live the drafts of: ${keys.map(docTitle).join(', ')}, with any other changes saved in them.` }),
-        canPublish ? h('div', {}, h('button', { class: 'btn btn-primary', type: 'button', onclick: async (e) => {
-          e.currentTarget.disabled = true
-          try {
-            const res = await call('/api/cms/publish', { method: 'POST', body: JSON.stringify({ keys }) })
-            toast(res.deploy?.status === 'started' ? 'Published. The website is being rebuilt.' : 'Published')
-            if (res.deploy?.message && res.deploy.status !== 'started') setTimeout(() => toast(res.deploy.message, res.deploy.status === 'failed'), 1200)
-            state.cms = null; renderArchive()
-          } catch (x) { toast(x.message, true); e.currentTarget.disabled = false }
-        }, text: 'Publish now' })) : h('p', { class: 'fine', text: 'You can’t publish: someone who can will put these changes live.' }))) : null,
-    h('input', { class: 'mini-search wide', type: 'search', placeholder: `Search ${rows.length} pages, sections and items`, value: q, 'aria-label': 'Search the archive',
+    pageHead('Archive', 'Take pages, sections, parts of sections, items and cards off the website, hidden, archived or deleted, and bring them back later. Links to them go too.'),
+    a.canArchive ? null : h('div', { class: 'mode-note' }, icon('lock'), h('span', { text: a.canHide ? 'You can hide and show parts of the website. Only website developers can archive, delete or restore.' : 'Only website editors can hide parts, and only website developers can archive, delete or restore.' })),
+    archivePublishPanel(pending, () => renderArchive()),
+    h('input', { class: 'mini-search wide', type: 'search', placeholder: `Search ${rows.length} pages, sections, items and cards`, value: q, 'aria-label': 'Search the archive',
       oninput: (e) => { q = state.archiveQ = e.target.value.toLowerCase(); draw() } }),
     list))
+}
+
+/** Which parts belong to a document's editor: the page and sections of copy.<page>, the cards in a document, the items of a list. */
+function partsOfDoc(key, rows) {
+  const page = key.startsWith('copy.') ? key.slice(5) : ''
+  const path = page === 'home' ? '/' : page ? `/${page}` : ''
+  return rows.filter((r) => (r.body.what === 'page' && r.body.path === path)
+    || (r.body.what === 'section' && r.body.page === page)
+    || ((r.body.what === 'card' || r.body.what === 'item') && r.body.doc === key))
+}
+
+/** In a page's editor: its sections, parts of sections, cards or items, each with Hide / Archive / Delete. */
+function docPartsPanel(key, isDirty, reload) {
+  const box = h('details', { class: 'panel ar-doc' })
+  ;(async () => {
+    let a
+    try { a = await call('/api/cms/archive') } catch { return }
+    const rows = partsOfDoc(key, archiveRows(a))
+    if (!rows.length || (!a.canHide && !a.canArchive)) return
+    const { row } = archiveKit(a, {
+      before: () => !isDirty() || (toast('Save or undo your changes first: hiding, archiving or deleting reloads this page.', true), false),
+      after: reload,
+    })
+    const off = rows.filter((r) => r.state !== 'on').length
+    const pending = rows.filter((r) => r.state !== r.liveState)
+    if (off || pending.length) box.open = true
+    fill(box,
+      h('summary', { class: 'panel-h' }, h('h3', {}, icon('eye'), 'Hide, archive or delete parts of this page'),
+        h('span', { class: 'fine', text: `${rows.length} part${rows.length === 1 ? '' : 's'}${off ? ` · ${off} off the website` : ''}` })),
+      h('div', { class: 'pad stack' },
+        h('p', { class: 'fine', text: a.canArchive ? 'Hide is a quick on/off. Archive keeps it in Website → Archive; Delete keeps it in Recently deleted. Each is a draft until published.' : 'Hide takes a part off the website and Show brings it back, as a draft until published. Only website developers archive or delete.' }),
+        archivePublishPanel(pending, reload)),
+      h('ul', { class: 'ar-list' }, ...rows.map((r) => row(r))))
+  })()
+  return box
 }
 
 // ----- one document -----
@@ -4855,6 +4968,7 @@ async function renderDocEditor(key) {
         })
         toast(res.nothing ? 'Nothing new to publish: this is already live.' : res.deploy?.status === 'started' ? 'Published. The website is being rebuilt.' : 'Published')
         if (res.deploy?.message && res.deploy.status !== 'started') setTimeout(() => toast(res.deploy.message, res.deploy.status === 'failed'), 1200)
+        notPublishedNote(res)
       } else toast('Draft saved')
       state.cms = null
       await renderDocEditor(key)
@@ -4886,6 +5000,7 @@ async function renderDocEditor(key) {
       canPublish ? h('button', { class: 'btn btn-primary', type: 'button', onclick: () => review(true), text: 'Save and publish' }) : null),
     h('div', { class: 'row-between doc-status' }, status, more),
     ED.content && key !== 'savings' ? editGuide() : null,
+    key !== 'settings' && key !== 'savings' && key !== 'archive' ? docPartsPanel(key, () => dirty, () => renderDocEditor(key)) : null,
     key === 'pages' && !ED.content ? h('p', { class: 'fine hint-under', text: 'Each page gets its own address, such as /team or /faq. New pages start hidden: tick “Show on the website” when it is ready.' }) : null,
     key === 'sections' && !ED.content ? h('p', { class: 'fine hint-under', text: 'Pick a page, then add the sections to show on it. They appear after the page’s opening, or before the footer.' }) : null,
     pageMode || key === 'savings' ? body : h('div', { class: 'panel pad doc-body' }, body),

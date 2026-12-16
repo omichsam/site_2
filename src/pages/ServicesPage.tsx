@@ -2,6 +2,7 @@ import Link from '../components/SiteLink'
 import styles from '../styles/site.module.css'
 import Layout from '../components/Layout'
 import Archivable from '../components/Archivable'
+import { sectionShown } from '../content/archive'
 import Reveal from '../components/Reveal'
 import PageHero from '../components/PageHero'
 import ServiceGlyph from '../components/ServiceGlyph'
@@ -31,8 +32,9 @@ export default function ServicesPage() {
 
       {/* Three common starting points, then the four pillars */}
       <Archivable page="services" part="startingPoints">
-        <section className={styles.section} style={{ paddingTop: 56 }}>
+        {((entryPoints.length > 0 && sectionShown('services', 'startingPoints.entries')) || sectionShown('services', 'startingPoints.pillars')) && <section className={styles.section} style={{ paddingTop: 56 }}>
           <div className={styles.wrap}>
+            {entryPoints.length > 0 && <Archivable page="services" part="startingPoints.entries">
             <nav className={styles.entryLinks} aria-label="Where to start">
               {entryPoints.map((entry) => (
                 <Link keep key={entry.to} to={entry.to} className={styles.entryLink}>
@@ -45,7 +47,9 @@ export default function ServicesPage() {
                 </Link>
               ))}
             </nav>
+            </Archivable>}
 
+            <Archivable page="services" part="startingPoints.pillars">
             <p className={styles.pillarNote}>{c.pillarNote}</p>
             <div className={styles.serviceIndex}>
               {pillars.map((pillar, i) => (
@@ -59,8 +63,9 @@ export default function ServicesPage() {
                 </Reveal>
               ))}
             </div>
+            </Archivable>
           </div>
-        </section>
+        </section>}
       </Archivable>
 
       {/* Each pillar as an alternating photo and text row */}
