@@ -84,8 +84,41 @@ describe('archive: who may archive, and what it changes', { skip: why || false }
     assert.equal(a.pages.find((p) => p.path === '/contact').linkedFrom.includes('Archive'), false)
     const [s2, r] = await call('/api/cms/archive', editor, 'POST', { what: 'page', path: '/about', archive: true })
     assert.equal(s2, 403, r.error)
+    assert.equal(a.canHide, true, 'an editor may hide and show')
     assert.equal((await call('/api/cms/archive', editor, 'POST', { what: 'page', path: '/about', to: 'deleted' }))[0], 403)
     assert.equal((await call('/api/cms/doc/archive', editor, 'PUT', { value: { pages: [{ path: '/about' }], sections: [] } }))[0], 403)
+  })
+
+  test('an editor hides and shows a part, but can’t archive, delete or bring back an archived one', async () => {
+    let [status, r] = await call('/api/cms/archive', editor, 'POST', { what: 'section', page: 'home', part: 'portals.applicant', to: 'hidden' })
+    assert.equal(status, 200, r.error)
+    let [, a] = await call('/api/cms/archive', editor)
+    assert.equal(a.canHide, true)
+    assert.equal(a.sections.find((s) => s.part === 'portals.applicant').state, 'hidden')
+    assert.equal((await call('/api/cms/archive', editor, 'POST', { what: 'section', page: 'home', part: 'portals.applicant', to: 'archived' }))[0], 403)
+    ;[status, r] = await call('/api/cms/archive', editor, 'POST', { what: 'section', page: 'home', part: 'portals.applicant', to: 'on' })
+    assert.equal(status, 200, r.error)
+    // A card: hidden with a mark the website leaves out.
+    ;[, a] = await call('/api/cms/archive', editor)
+    const card = a.cards.find((c) => c.path === 'values')
+    ;[status, r] = await call('/api/cms/archive', editor, 'POST', { what: 'card', doc: 'company', path: 'values', key: card.key, index: card.index, to: 'hidden' })
+    assert.equal(status, 200, r.error)
+    assert.equal((await call('/api/cms/doc/company', editor))[1].value.values[card.index].archived.hidden, true)
+    ;[status, r] = await call('/api/cms/archive', editor, 'POST', { what: 'card', doc: 'company', path: 'values', key: card.key, index: card.index, to: 'on' })
+    assert.equal(status, 200, r.error)
+    // An article: hidden with its own switch.
+    const art = a.items.find((i) => i.doc === 'articles' && i.state === 'on')
+    ;[status, r] = await call('/api/cms/archive', editor, 'POST', { what: 'item', doc: 'articles', key: art.key, index: art.index, to: 'hidden' })
+    assert.equal(status, 200, r.error)
+    const [, arts] = await call('/api/cms/doc/articles', editor)
+    assert.equal(arts.value[art.index].hidden, true)
+    assert.equal(arts.value[art.index].archived, undefined)
+    await call('/api/cms/archive', editor, 'POST', { what: 'item', doc: 'articles', key: art.key, index: art.index, to: 'on' })
+    // Something archived stays for a developer.
+    await call('/api/cms/archive', admin, 'POST', { what: 'section', page: 'home', part: 'why.photos', to: 'archived' })
+    assert.equal((await call('/api/cms/archive', editor, 'POST', { what: 'section', page: 'home', part: 'why.photos', to: 'on' }))[0], 403)
+    assert.equal((await call('/api/cms/archive', editor, 'POST', { what: 'section', page: 'home', part: 'why.photos', to: 'hidden' }))[0], 403)
+    await call('/api/cms/archive', admin, 'POST', { what: 'section', page: 'home', part: 'why.photos', to: 'on' })
   })
 
   test('a developer archives a page and a section, and restores them', async () => {

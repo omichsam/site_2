@@ -2,9 +2,10 @@
 // Only website developers archive, delete and restore. Each change is a draft of the document it
 // touches, like any other edit, and reaches the website when it is published.
 //
-// A part is in one of three states: on the website, archived, or deleted. Deleted is "recently
-// deleted": off the website like an archived part, but listed apart in the portal, and still brought
-// back (to the website or to the archive) by a developer. Nothing is ever erased here.
+// A part is in one of four states: on the website, hidden, archived, or deleted. Hidden is the quick
+// off-switch: anyone who edits the website hides and shows. Archiving and deleting are for website
+// developers. Deleted is "recently deleted": off the website like an archived part, but listed apart
+// in the portal, and still brought back (to the website or to the archive). Nothing is erased here.
 //
 // - Built-in pages, their sections and subsections: listed in the "archive" document ({ pages,
 //   sections }; an entry is { path | page, part, at, by, deleted? }). What may be archived comes
@@ -17,7 +18,7 @@ import type { User } from './auth'
 import { logActivity } from './activity'
 import { can, denied } from './permissions'
 import { type Env, clean, fail, json, nowIso } from './util'
-import { ITEM_DOCS, cardKey, findIn, isObj, itemKey, markId, stateOf, twinOf, type Catalogue, type Obj, type State } from './archive-rules'
+import { ITEM_DOCS, cardKey, editorMove, findIn, isObj, itemKey, itemState, markId, stateOf, twinOf, type Catalogue, type Obj, type State } from './archive-rules'
 
 export { ITEM_DOCS, archivedKeys, withoutArchiveDetails } from './archive-rules'
 
@@ -54,8 +55,8 @@ const listAt = (value: unknown, path: string): unknown[] | null => {
 
 /** The state asked for: { to: 'on' | 'archived' | 'deleted' }, or the older { archive: true | false }. */
 const wanted = (b: Obj): State | null =>
-  b.to === 'on' || b.to === 'archived' || b.to === 'deleted' ? b.to : typeof b.archive === 'boolean' ? (b.archive ? 'archived' : 'on') : null
-const VERB: Record<State, string> = { on: 'restored', archived: 'archived', deleted: 'deleted' }
+  b.to === 'on' || b.to === 'hidden' || b.to === 'archived' || b.to === 'deleted' ? b.to : typeof b.archive === 'boolean' ? (b.archive ? 'archived' : 'on') : null
+const VERB: Record<State, string> = { on: 'restored', hidden: 'hid', archived: 'archived', deleted: 'deleted' }
 
 /** GET and POST /api/cms/archive. */
 export async function archiveRoute(req: Request, env: Env, me: User, deps: ArchiveDeps): Promise<Response> {
@@ -91,8 +92,8 @@ export async function archiveRoute(req: Request, env: Env, me: User, deps: Archi
         const twin = near && (doc !== 'sections' || near.page === item.page) ? near : undefined
         const path = itemPath(doc, item)
         items.push({
-          doc, kind: ITEM_DOCS[doc], index, key, title: itemTitle(doc, item), path, hidden: item.hidden === true,
-          state: stateOf(item.archived), liveState: isObj(twin) ? stateOf(twin.archived) : 'on', linkedFrom: doc === 'sections' ? [] : linkedFrom(path), ...(stamp(item.archived) ?? {}),
+          doc, kind: ITEM_DOCS[doc], index, key, title: itemTitle(doc, item), path,
+          state: itemState(item), liveState: isObj(twin) ? itemState(twin) : 'on', linkedFrom: doc === 'sections' ? [] : linkedFrom(path), ...(stamp(item.archived) ?? {}),
         })
       }
     }
@@ -109,7 +110,7 @@ export async function archiveRoute(req: Request, env: Env, me: User, deps: Archi
       }
     }
     return json({
-      ok: true, canArchive: developer,
+      ok: true, canArchive: developer, canHide: developer || can(me, 'website.edit'),
       pages: ARCHIVABLE.pages.map((p) => { const a = pageIn(cur.pages, p.path); return { ...p, state: stateOf(a), liveState: stateOf(pageIn(live.pages, p.path)), linkedFrom: linkedFrom(p.path), ...(stamp(a) ?? {}) } }),
       sections: ARCHIVABLE.sections.map((s) => { const a = secIn(cur.sections, s.page, s.part); return { ...s, state: stateOf(a), liveState: stateOf(secIn(live.sections, s.page, s.part)), ...(stamp(a) ?? {}) } }),
       items, cards,
@@ -117,12 +118,15 @@ export async function archiveRoute(req: Request, env: Env, me: User, deps: Archi
   }
 
   if (req.method !== 'POST') return fail('Not found', 404)
-  if (!developer) return denied('archive, delete or restore parts of the website (it needs “Website developer”)')
+  if (!developer && !can(me, 'website.edit')) return denied('change the website')
   const b = (await req.json().catch(() => ({}))) as Obj
   const to = wanted(b)
-  if (!to) return fail('Say whether to archive, delete or restore.')
-  const mark: Obj = { at: nowIso(), by: me.name, ...(to === 'deleted' ? { deleted: true } : {}) }
-  const verb = VERB[to]
+  if (!to) return fail('Say whether to hide, show, archive, delete or restore.')
+  // Hiding and showing are for everyone who edits the website; archiving, deleting and bringing back from them need a developer.
+  const mayMove = (from: State) => developer || editorMove(from, to)
+  const noMove = () => denied('archive, delete or restore parts of the website (it needs “Website developer”); you can hide and show them')
+  const mark: Obj = { at: nowIso(), by: me.name, ...(to === 'deleted' ? { deleted: true } : to === 'hidden' ? { hidden: true } : {}) }
+  let verb = VERB[to]
   const note = to === 'deleted' ? ' (kept in Recently deleted; a draft until published)' : ' (a draft until published)'
   // Asking again for what is already so changes nothing (and keeps who did it, and when).
   const already = () => json({ ok: true, keys: [], unchanged: true })
@@ -137,14 +141,20 @@ export async function archiveRoute(req: Request, env: Env, me: User, deps: Archi
     if (b.what === 'page') {
       const p = ARCHIVABLE.pages.find((x) => x.path === b.path)
       if (!p) return fail('That page can’t be archived.')
-      if (stateOf(value.pages.find((x) => x.path === p.path)) === to) return already()
+      const from = stateOf(value.pages.find((x) => x.path === p.path))
+      if (from === to) return already()
+      if (!mayMove(from)) return noMove()
+      if (to === 'on' && from === 'hidden') verb = 'showed'
       value.pages = value.pages.filter((x) => x.path !== p.path)
       if (to !== 'on') value.pages.push({ path: p.path, ...mark })
       what = `the ${p.label} page (${p.path})`
     } else {
       const s = ARCHIVABLE.sections.find((x) => x.page === b.page && x.part === b.part)
       if (!s) return fail('That section can’t be archived.')
-      if (stateOf(value.sections.find((x) => x.page === s.page && x.part === s.part)) === to) return already()
+      const from = stateOf(value.sections.find((x) => x.page === s.page && x.part === s.part))
+      if (from === to) return already()
+      if (!mayMove(from)) return noMove()
+      if (to === 'on' && from === 'hidden') verb = 'showed'
       value.sections = value.sections.filter((x) => !(x.page === s.page && x.part === s.part))
       if (to !== 'on') value.sections.push({ page: s.page, part: s.part, ...mark })
       const parent = s.part.includes('.') ? ARCHIVABLE.sections.find((x) => x.page === s.page && x.part === s.part.split('.')[0]) : null
@@ -169,9 +179,14 @@ export async function archiveRoute(req: Request, env: Env, me: User, deps: Archi
     const index = want && list ? findIn(list, (x) => (l ? cardKey(x) : itemKey(doc, x)), want, b.index) : -1
     const item = list?.[index]
     if (!isObj(item)) return fail('This list has changed since the page was opened. Reload and try again.', 409)
-    if (stateOf(item.archived) === to) return already()
-    if (to === 'on') delete item.archived
-    // A mark keeps its id from archived to deleted and back, so the part stays the same one however its words change.
+    const from = l ? stateOf(item.archived) : itemState(item)
+    if (from === to) return already()
+    if (!mayMove(from)) return noMove()
+    if (to === 'on' && from === 'hidden') verb = 'showed'
+    // An article, service, custom page… is hidden with its own switch; a card with a mark.
+    if (!l && (to === 'hidden' || 'hidden' in item)) item.hidden = to === 'hidden'
+    if (to === 'on' || (!l && to === 'hidden')) delete item.archived
+    // A mark keeps its id from hidden to archived to deleted and back, so the part stays the same one however its words change.
     else item.archived = { ...mark, id: markId(item) || crypto.randomUUID().slice(0, 8) }
     const problem = await deps.save(doc, st.row, value)
     if (problem === STALE) return stale()

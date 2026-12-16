@@ -6,15 +6,21 @@ export interface Catalogue {
   pages: { path: string; label: string; note?: string }[]
   /** Subsections too: their part is the section's, a dot and their own ('portals.client'). */
   sections: { page: string; path: string; part: string; label: string }[]
-  /** Lists of cards in the page wording, each card archived or deleted on its own. */
+  /** Lists of cards in the page wording, each card hidden, archived or deleted on its own. */
   lists?: { doc: string; path: string; label: string; where: string }[]
 }
 
 export type Obj = Record<string, unknown>
-export type State = 'on' | 'archived' | 'deleted'
+export type State = 'on' | 'hidden' | 'archived' | 'deleted'
 export const isObj = (v: unknown): v is Obj => !!v && typeof v === 'object' && !Array.isArray(v)
-/** The state an archive entry or an item's mark gives: on the website, archived or deleted. */
-export const stateOf = (mark: unknown): State => (!mark ? 'on' : isObj(mark) && mark.deleted === true ? 'deleted' : 'archived')
+/** The state an archive entry or a card's mark gives: on the website, hidden, archived or deleted.
+ *  Hidden is the quick off-switch every website editor has; archived and deleted are for developers. */
+export const stateOf = (mark: unknown): State =>
+  !mark ? 'on' : isObj(mark) && mark.deleted === true ? 'deleted' : isObj(mark) && mark.hidden === true ? 'hidden' : 'archived'
+/** An article, service, custom page…: its archive mark, else its own "hidden" switch. */
+export const itemState = (item: unknown): State => (!isObj(item) ? 'on' : item.archived ? stateOf(item.archived) : item.hidden === true ? 'hidden' : 'on')
+/** Moves anyone who edits the website may make: hiding and showing. The rest needs "Website developer". */
+export const editorMove = (from: State, to: State) => (from === 'on' || from === 'hidden') && (to === 'on' || to === 'hidden')
 
 /** The lists whose items can be archived, with a name for one item. */
 export const ITEM_DOCS: Record<string, string> = {
@@ -42,14 +48,14 @@ export function archiveProblem(value: unknown, ARCHIVABLE: Catalogue): string | 
   for (const p of value.pages) {
     if (!isObj(p) || typeof p.path !== 'string' || !paths.has(p.path)) return `The page ${isObj(p) ? String(p.path) : ''} can’t be archived.`
     if (seen.has(p.path)) return `${p.path} is archived twice.`
-    if ('deleted' in p && typeof p.deleted !== 'boolean') return `${p.path}: deleted must be true or false.`
+    for (const f of ['deleted', 'hidden']) if (f in p && typeof p[f] !== 'boolean') return `${p.path}: ${f} must be true or false.`
     seen.add(p.path)
   }
   for (const s of value.sections) {
     const k = isObj(s) ? `${s.page}.${s.part}` : ''
     if (!parts.has(k)) return `The section ${k} can’t be archived.`
     if (seen.has(k)) return `${k} is archived twice.`
-    if (isObj(s) && 'deleted' in s && typeof s.deleted !== 'boolean') return `${k}: deleted must be true or false.`
+    for (const f of ['deleted', 'hidden']) if (isObj(s) && f in s && typeof s[f] !== 'boolean') return `${k}: ${f} must be true or false.`
     seen.add(k)
   }
   return null

@@ -3392,6 +3392,10 @@ b.pv-title { font-size: 14.5px; }
 .ar-row.ar-sub .ar-main b { font-weight: 600; }
 .ar-deleted > summary { cursor: pointer; list-style-position: inside; }
 .ar-deleted > summary h3 { display: inline-flex; }
+.ar-doc { margin-bottom: 16px; }
+.ar-doc > summary { cursor: pointer; list-style-position: inside; }
+.ar-doc > summary h3 { display: inline-flex; }
+.ar-doc .publish-panel { margin: 0; }
 @media (max-width: 720px) {
   .ar-row { grid-template-columns: minmax(0, 1fr) auto; }
   .ar-meta { grid-column: 1 / -1; justify-content: flex-start; text-align: left; }
