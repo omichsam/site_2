@@ -53,7 +53,12 @@ jobs:
           test -f dist/.htaccess
           echo "Pages built: $(find dist -name index.html | wc -l)"
 
+      # The upload is tried up to three times: cPanel's FTP sometimes doesn't answer GitHub's servers for a
+      # few minutes ("Timeout (control socket)"). Each try sends only what the last one didn't, so a retry
+      # after a half-finished upload finishes it. The job fails only if all three fail.
       - name: Upload to cPanel
+        id: upload1
+        continue-on-error: true
         uses: SamKirkland/FTP-Deploy-Action@v4.3.5
         with:
           server: ${{ secrets.CPANEL_FTP_SERVER }}
@@ -66,6 +71,62 @@ jobs:
           server-dir: ${{ vars.CPANEL_DIR || 'public_html/' }}
           # Only changed files are sent; files removed from the site are removed from the server.
           dangerous-clean-slate: false
+          # Wait up to a minute for the server to answer (the default is 30 seconds).
+          timeout: 60000
+          exclude: |
+            **/.git*
+            **/.git*/**
+
+      - name: Wait before trying the upload again
+        if: steps.upload1.outcome == 'failure'
+        run: |
+          echo "::warning::The cPanel upload failed; trying again in 2 minutes."
+          sleep 120
+
+      - name: Upload to cPanel (second try)
+        id: upload2
+        if: steps.upload1.outcome == 'failure'
+        continue-on-error: true
+        uses: SamKirkland/FTP-Deploy-Action@v4.3.5
+        with:
+          server: ${{ secrets.CPANEL_FTP_SERVER }}
+          username: ${{ secrets.CPANEL_FTP_USERNAME }}
+          password: ${{ secrets.CPANEL_FTP_PASSWORD }}
+          protocol: ftps
+          port: 21
+          local-dir: ./dist/
+          # Folder on the server, relative to the FTP account's home. Default: public_html/
+          server-dir: ${{ vars.CPANEL_DIR || 'public_html/' }}
+          # Only changed files are sent; files removed from the site are removed from the server.
+          dangerous-clean-slate: false
+          # Wait up to a minute for the server to answer (the default is 30 seconds).
+          timeout: 60000
+          exclude: |
+            **/.git*
+            **/.git*/**
+
+      - name: Wait before the last try
+        if: steps.upload1.outcome == 'failure' && steps.upload2.outcome == 'failure'
+        run: |
+          echo "::warning::The cPanel upload failed twice; last try in 4 minutes."
+          sleep 240
+
+      - name: Upload to cPanel (last try)
+        if: steps.upload1.outcome == 'failure' && steps.upload2.outcome == 'failure'
+        uses: SamKirkland/FTP-Deploy-Action@v4.3.5
+        with:
+          server: ${{ secrets.CPANEL_FTP_SERVER }}
+          username: ${{ secrets.CPANEL_FTP_USERNAME }}
+          password: ${{ secrets.CPANEL_FTP_PASSWORD }}
+          protocol: ftps
+          port: 21
+          local-dir: ./dist/
+          # Folder on the server, relative to the FTP account's home. Default: public_html/
+          server-dir: ${{ vars.CPANEL_DIR || 'public_html/' }}
+          # Only changed files are sent; files removed from the site are removed from the server.
+          dangerous-clean-slate: false
+          # Wait up to a minute for the server to answer (the default is 30 seconds).
+          timeout: 60000
           exclude: |
             **/.git*
             **/.git*/**
