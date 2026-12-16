@@ -138,16 +138,33 @@ describe('archive: who may archive, and what it changes', { skip: why || false }
     let [, a] = await call('/api/cms/archive', admin)
     const card = a.cards.find((c) => c.doc === 'company' && c.path === 'values')
     assert.ok(card, 'the company’s values are listed')
-    let [status, r] = await call('/api/cms/archive', admin, 'POST', { what: 'card', doc: 'company', path: 'values', key: card.key, to: 'deleted' })
+    const [, opened] = await call('/api/cms/doc/company', editor) // an editor has the page open
+    let [status, r] = await call('/api/cms/archive', admin, 'POST', { what: 'card', doc: 'company', path: 'values', key: card.key, index: card.index, to: 'deleted' })
+    assert.equal(status, 200, r.error)
+    // Saving what was open before the delete would bring the card back: refused, to reload.
+    const stale = structuredClone(opened.value)
+    stale.values[card.index === 0 ? 1 : 0].text += ' Now.'
+    assert.equal((await call('/api/cms/doc/company', editor, 'PUT', { value: stale }))[0], 409)
+    // After reloading, the editor can still change the words, of the deleted card too: it stays the same card.
+    const [, fresh] = await call('/api/cms/doc/company', editor)
+    fresh.value.values[card.index].text += ' Always.'
+    ;[status, r] = await call('/api/cms/doc/company', editor, 'PUT', { value: fresh.value })
+    assert.equal(status, 200, r.error)
+    ;[, a] = await call('/api/cms/archive', admin)
+    const moved = a.cards.find((c) => c.path === 'values' && c.index === card.index)
+    assert.equal(moved.state, 'deleted')
+    ;[status, r] = await call('/api/cms/archive', admin, 'POST', { what: 'card', doc: 'company', path: 'values', key: moved.key, index: moved.index, to: 'archived' })
+    assert.equal(status, 200, r.error)
+    ;[status, r] = await call('/api/cms/archive', admin, 'POST', { what: 'card', doc: 'company', path: 'values', key: moved.key, index: moved.index, to: 'deleted' })
     assert.equal(status, 200, r.error)
     const [, doc] = await call('/api/cms/doc/company', admin)
     assert.equal(doc.value.values[card.index].archived.deleted, true)
     assert.equal(doc.value.values.length, a.cards.filter((c) => c.doc === 'company' && c.path === 'values').length, 'the card is kept, only marked')
     ;[, a] = await call('/api/cms/archive', admin)
-    assert.equal(a.cards.find((c) => c.key === card.key && c.path === 'values').state, 'deleted')
+    assert.equal(a.cards.find((c) => c.index === card.index && c.path === 'values').state, 'deleted')
     assert.equal((await call('/api/cms/doc/company/discard', editor, 'POST', {}))[0], 403, 'an editor can’t undo it by discarding')
-    assert.equal((await call('/api/cms/archive', admin, 'POST', { what: 'card', doc: 'company', path: 'nowhere', key: card.key, to: 'on' }))[0], 400)
-    ;[status, r] = await call('/api/cms/archive', admin, 'POST', { what: 'card', doc: 'company', path: 'values', key: card.key, to: 'on' })
+    assert.equal((await call('/api/cms/archive', admin, 'POST', { what: 'card', doc: 'company', path: 'nowhere', key: moved.key, to: 'on' }))[0], 400)
+    ;[status, r] = await call('/api/cms/archive', admin, 'POST', { what: 'card', doc: 'company', path: 'values', key: moved.key, index: moved.index, to: 'on' })
     assert.equal(status, 200, r.error)
     assert.equal((await call('/api/cms/doc/company', admin))[1].value.values[card.index].archived, undefined)
   })
@@ -165,7 +182,7 @@ describe('archive: who may archive, and what it changes', { skip: why || false }
     assert.equal(Object.keys(doc.limits).some((p) => p.includes('archived')), false, 'the mark is not wording')
     delete doc.value[art.index].archived
     ;[status, r] = await call('/api/cms/doc/articles', editor, 'PUT', { value: doc.value })
-    assert.equal(status, 400)
+    assert.equal(status, 409, 'marks change only in Website → Archive')
     // A stale page: the item shown is no longer in the list.
     assert.equal((await call('/api/cms/archive', admin, 'POST', { what: 'item', doc: 'articles', key: 'not-this-one', archive: false }))[0], 409)
   })

@@ -8,6 +8,8 @@ import { services } from './services'
 import { pillars } from './pillars'
 import { articles } from './insights'
 import { industries } from './industries'
+import { copy } from './copy'
+import { CRM_API } from '../lib/portal'
 import { customPages, anchorsOn, anchorsWritten } from './blocks'
 
 /** Jumps to a section that can be archived: '<path>#<id>' → [page, part] (src/content/archive.ts). */
@@ -27,8 +29,10 @@ const BUILT_IN = new Set(['/', '/about', '/services', '/industries', '/careers',
 /** Whether a jump target on a page is still there. */
 function hashLive(path: string, hash: string): boolean {
   const section = ANCHORS[`${path}#${hash}`]
-  // The sign-in section shows only while one of its cards is left.
-  if (path === '/' && hash === 'portals') return sectionShown('home', 'portals') && ['applicant', 'client', 'recruiter'].some((p) => sectionShown('home', `portals.${p}`))
+  // Sections the home page leaves out when they would be empty (src/pages/HomePage.tsx): sign in, with
+  // no portal address or no card left, and Why Kenya, switched off or with no reason left.
+  if (path === '/' && hash === 'portals') return !!CRM_API && sectionShown('home', 'portals') && ['applicant', 'client', 'recruiter'].some((p) => sectionShown('home', `portals.${p}`))
+  if (path === '/' && hash === 'why-kenya') return sectionShown('home', 'whyKenya') && copy.home.whyKenya.show && copy.home.whyKenya.items.length > 0
   if (section) return sectionShown(...section)
   if (anchorsOn(path).has(hash)) return true
   // Every industry and pillar has its own place on these pages; only those still shown can be jumped to.

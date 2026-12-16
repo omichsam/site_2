@@ -17,7 +17,7 @@ import type { User } from './auth'
 import { logActivity } from './activity'
 import { can, denied } from './permissions'
 import { type Env, clean, fail, json, nowIso } from './util'
-import { ITEM_DOCS, cardKey, isObj, itemKey, stateOf, type Catalogue, type Obj, type State } from './archive-rules'
+import { ITEM_DOCS, cardKey, findIn, isObj, itemKey, markId, stateOf, twinOf, type Catalogue, type Obj, type State } from './archive-rules'
 
 export { ITEM_DOCS, archivedKeys, withoutArchiveDetails } from './archive-rules'
 
@@ -87,8 +87,8 @@ export async function archiveRoute(req: Request, env: Env, me: User, deps: Archi
         const key = itemKey(doc, item)
         // What is live for this item: the published one with the same address (extra sections: the same
         // content, else the one in the same place on the same page).
-        const twin = (liveList.find((x) => itemKey(doc, x) === key)
-          ?? (doc === 'sections' && isObj(liveList[index]) && (liveList[index] as Obj).page === item.page ? liveList[index] : undefined)) as Obj | undefined
+        const near = twinOf(liveList, item, index, (x) => itemKey(doc, x), doc === 'sections')
+        const twin = near && (doc !== 'sections' || near.page === item.page) ? near : undefined
         const path = itemPath(doc, item)
         items.push({
           doc, kind: ITEM_DOCS[doc], index, key, title: itemTitle(doc, item), path, hidden: item.hidden === true,
@@ -104,7 +104,7 @@ export async function archiveRoute(req: Request, env: Env, me: User, deps: Archi
       for (const [index, card] of list.entries()) {
         if (!isObj(card)) continue
         const key = cardKey(card)
-        const twin = liveList.find((x) => cardKey(x) === key) as Obj | undefined
+        const twin = twinOf(liveList, card, index, cardKey)
         cards.push({ doc: l.doc, path: l.path, list: l.label, where: l.where, index, key, title: cardTitle(card, index), state: stateOf(card.archived), liveState: isObj(twin) ? stateOf(twin.archived) : 'on', ...(stamp(card.archived) ?? {}) })
       }
     }
@@ -121,7 +121,7 @@ export async function archiveRoute(req: Request, env: Env, me: User, deps: Archi
   const b = (await req.json().catch(() => ({}))) as Obj
   const to = wanted(b)
   if (!to) return fail('Say whether to archive, delete or restore.')
-  const mark = { at: nowIso(), by: me.name, ...(to === 'deleted' ? { deleted: true } : {}) }
+  const mark: Obj = { at: nowIso(), by: me.name, ...(to === 'deleted' ? { deleted: true } : {}) }
   const verb = VERB[to]
   const note = to === 'deleted' ? ' (kept in Recently deleted; a draft until published)' : ' (a draft until published)'
   // Asking again for what is already so changes nothing (and keeps who did it, and when).
@@ -166,12 +166,13 @@ export async function archiveRoute(req: Request, env: Env, me: User, deps: Archi
     const list = l ? listAt(value, l.path) : Array.isArray(value) ? value : null
     // The item shown on the Archive page: found by its address (or content), wherever it now is in the list.
     const want = typeof b.key === 'string' ? b.key : ''
-    const index = want && list ? list.findIndex((x) => (l ? cardKey(x) : itemKey(doc, x)) === want) : -1
+    const index = want && list ? findIn(list, (x) => (l ? cardKey(x) : itemKey(doc, x)), want, b.index) : -1
     const item = list?.[index]
     if (!isObj(item)) return fail('This list has changed since the page was opened. Reload and try again.', 409)
     if (stateOf(item.archived) === to) return already()
     if (to === 'on') delete item.archived
-    else item.archived = mark
+    // A mark keeps its id from archived to deleted and back, so the part stays the same one however its words change.
+    else item.archived = { ...mark, id: markId(item) || crypto.randomUUID().slice(0, 8) }
     const problem = await deps.save(doc, st.row, value)
     if (problem === STALE) return stale()
     if (problem) return fail(problem)

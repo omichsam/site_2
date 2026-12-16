@@ -4532,6 +4532,7 @@ async function renderWebsite() {
               const res = await call('/api/cms/publish', { method: 'POST', body: JSON.stringify({ keys: [...picked] }) })
               toast(res.deploy?.status === 'started' ? 'Published. The website is being rebuilt.' : 'Published')
               if (res.deploy?.message) setTimeout(() => toast(res.deploy.message, res.deploy.status === 'failed'), 1200)
+              notPublishedNote(res)
               renderWebsite()
             } catch (x) { toast(x.message, true); e.currentTarget.disabled = false }
           }, text: picked.size === drafts.length ? 'Publish all' : 'Publish selected' }) : null,
@@ -4560,6 +4561,11 @@ async function renderWebsite() {
         h('span', { class: 'doc-t' }, h('b', { text: t }), d ? h('small', { text: d }) : null),
         docBadge(k))))))),
   )
+}
+
+/** After a publish: say which drafts changed while it ran and were left to publish again. */
+function notPublishedNote(res) {
+  if ((res.notPublished || []).length) setTimeout(() => toast(`Not published, because it changed while publishing: ${res.notPublished.map(docTitle).join(', ')}. Publish it again.`, true), 2400)
 }
 
 // ----- Website → Archive: take parts of the website off it, archived or deleted, and bring them back -----
@@ -4592,10 +4598,10 @@ async function renderArchive() {
     }),
     ...a.items.map((i) => ({ group: `${i.kind === 'Industry' ? 'Industries' : `${i.kind}s`}`, kind: i.kind, name: i.title, where: i.path, ...i,
       off: `It leaves the website, with the links to it.${links(i)}`,
-      body: { what: 'item', doc: i.doc, key: i.key } })),
+      body: { what: 'item', doc: i.doc, key: i.key, index: i.index } })),
     ...(a.cards || []).map((c) => ({ group: `Cards: ${c.list}`, kind: 'Card', name: c.title, where: `${c.list} · ${c.where}`, ...c,
       off: `It leaves ${c.list} (${c.where}); the other cards stay.`,
-      body: { what: 'card', doc: c.doc, path: c.path, key: c.key } })),
+      body: { what: 'card', doc: c.doc, path: c.path, key: c.key, index: c.index } })),
   ]
   const pending = rows.filter((r) => r.state !== r.liveState)
   const keysOf = (list) => [...new Set(list.map((r) => (r.body.what === 'item' || r.body.what === 'card' ? r.body.doc : 'archive')))]
@@ -4686,6 +4692,7 @@ async function renderArchive() {
             const res = await call('/api/cms/publish', { method: 'POST', body: JSON.stringify({ keys }) })
             toast(res.deploy?.status === 'started' ? 'Published. The website is being rebuilt.' : 'Published')
             if (res.deploy?.message && res.deploy.status !== 'started') setTimeout(() => toast(res.deploy.message, res.deploy.status === 'failed'), 1200)
+            notPublishedNote(res)
             state.cms = null; renderArchive()
           } catch (x) { toast(x.message, true); e.currentTarget.disabled = false }
         }, text: 'Publish now' })) : h('p', { class: 'fine', text: 'You can’t publish: someone who can will put these changes live.' }))) : null,
@@ -4899,6 +4906,7 @@ async function renderDocEditor(key) {
         })
         toast(res.nothing ? 'Nothing new to publish: this is already live.' : res.deploy?.status === 'started' ? 'Published. The website is being rebuilt.' : 'Published')
         if (res.deploy?.message && res.deploy.status !== 'started') setTimeout(() => toast(res.deploy.message, res.deploy.status === 'failed'), 1200)
+        notPublishedNote(res)
       } else toast('Draft saved')
       state.cms = null
       await renderDocEditor(key)

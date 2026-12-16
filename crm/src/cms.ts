@@ -282,6 +282,10 @@ export async function cmsRoute(req: Request, env: Env, path: string, url: URL, m
       const body = (await req.json().catch(() => ({}))) as { value?: unknown }
       const problem = checkDoc(key, body.value)
       if (problem) return fail(problem)
+      // Archive marks change only in Website → Archive: an editor opened before something was archived,
+      // deleted or restored must not undo it by saving (the editor doesn't show the marks).
+      const current = parse(row?.draft ?? null) ?? parse(row?.published ?? null) ?? DEFAULTS[key]
+      if (key !== 'archive' && archivedKeys(key, current) !== archivedKeys(key, body.value)) return fail('Something in this part was archived, deleted or restored since you opened it. Reload it to get the change, then make your edit again.', 409)
       // Content editors change words and photos only, within the word limits (content-rules.ts).
       if (!can(me, 'website.developer')) {
         if (key === 'settings') return denied('the site settings (they need “Website developer”)')
@@ -293,28 +297,33 @@ export async function cmsRoute(req: Request, env: Env, path: string, url: URL, m
           : simpleEditProblem(base, body.value, limits)
         if (why) return fail(why)
       }
-      const saved = await saveDraft(env, key, row, body.value, who)
+      const saved = await saveDraft(env, key, row, body.value, who, true)
+      if (saved.stale) return fail(STALE_DOC, 409)
       if (saved.unchanged) return json({ ok: true, hasDraft: true, unchanged: true })
       await logActivity(env, who, 'saved', 'content', key, `Saved a draft of ${labelFor(key)}`)
       return json({ ok: true, hasDraft: saved.hasDraft })
     }
     if (action === '/discard' && req.method === 'POST') {
       if (!row?.draft) return json({ ok: true })
-      await env.DB.batch([
-        env.DB.prepare('UPDATE content_docs SET draft = NULL, draft_updated_at = ?, draft_updated_by = ? WHERE key = ?').bind(nowIso(), who, key),
-        env.DB.prepare(`INSERT INTO content_revisions (key, action, data, author) VALUES (?, 'discard', ?, ?)`).bind(key, row.draft, who),
+      // Only the draft that was checked above: one saved in between (an archive change, say) is kept.
+      const [res] = await env.DB.batch([
+        env.DB.prepare('UPDATE content_docs SET draft = NULL, draft_updated_at = ?, draft_updated_by = ? WHERE key = ? AND draft = ?').bind(nowIso(), who, key, row.draft),
+        ifChanged(env, key, 'discard', row.draft, who),
       ])
+      if (!res.meta.changes) return fail(STALE_DOC, 409)
       await logActivity(env, who, 'discarded', 'content', key, `Discarded the draft of ${labelFor(key)}`)
       return json({ ok: true })
     }
     if (action === '/reset' && req.method === 'POST') {
       const s = await websiteSettings(env)
       if (!canPublish(s, me)) return fail('You don’t have access to change what is live on the website. Ask an admin.', 403)
-      await env.DB.batch([
-        env.DB.prepare(`INSERT INTO content_docs (key, draft, published, published_at, published_by) VALUES (?, NULL, NULL, ?, ?)
-          ON CONFLICT(key) DO UPDATE SET draft = NULL, published = NULL, published_at = excluded.published_at, published_by = excluded.published_by`).bind(key, nowIso(), who),
-        env.DB.prepare(`INSERT INTO content_revisions (key, action, data, author) VALUES (?, 'reset', ?, ?)`).bind(key, row?.published ?? null, who),
+      if (!row) return json({ ok: true }) // already the built-in version
+      // Only the versions that were checked above.
+      const [res] = await env.DB.batch([
+        env.DB.prepare('UPDATE content_docs SET draft = NULL, published = NULL, published_at = ?, published_by = ? WHERE key = ? AND draft IS ? AND published IS ?').bind(nowIso(), who, key, row.draft, row.published),
+        ifChanged(env, key, 'reset', row.published ?? null, who),
       ])
+      if (!res.meta.changes) return fail(STALE_DOC, 409)
       await logActivity(env, who, 'reset', 'content', key, `Reset ${labelFor(key)} to the website’s built-in text`)
       return json({ ok: true })
     }
@@ -353,16 +362,21 @@ export async function cmsRoute(req: Request, env: Env, path: string, url: URL, m
       .filter((r) => !wanted || wanted.includes(r.key))
     if (!rows.length && !body.deploy) return fail('There are no drafts to publish.')
     const at = nowIso()
+    let done: DocRow[] = []
     if (rows.length) {
-      await env.DB.batch(rows.flatMap((r) => [
-        // Only the draft read here: if another publish took it in between, nothing changes (and nothing is lost).
+      const results = await env.DB.batch(rows.flatMap((r) => [
+        // Only the draft read here: if it changed in between (another publish, an archive change), that
+        // document is left as it is, to publish again, and isn't reported as published.
         env.DB.prepare('UPDATE content_docs SET published = draft, draft = NULL, published_at = ?, published_by = ? WHERE key = ? AND draft = ?').bind(at, who, r.key, r.draft),
-        env.DB.prepare(`INSERT INTO content_revisions (key, action, data, author) VALUES (?, 'publish', ?, ?)`).bind(r.key, r.draft, who),
+        ifChanged(env, r.key, 'publish', r.draft, who),
       ]))
-      await logActivity(env, who, 'published', 'website', null, `Published ${rows.map((r) => labelFor(r.key)).join(', ')}`, { changes: rows.map((r) => ({ field: labelFor(r.key), from: 'Draft', to: 'Live on the website' })) })
+      done = rows.filter((_, i) => results[i * 2].meta.changes > 0)
+      if (done.length) await logActivity(env, who, 'published', 'website', null, `Published ${done.map((r) => labelFor(r.key)).join(', ')}`, { changes: done.map((r) => ({ field: labelFor(r.key), from: 'Draft', to: 'Live on the website' })) })
     }
-    const deploy = (body.deploy ?? s.autoDeploy) ? await startDeploy(env, s, who, rows.map((r) => r.key)) : null
-    return json({ ok: true, published: rows.map((r) => r.key), deploy })
+    const missed = rows.filter((r) => !done.includes(r)).map((r) => r.key)
+    if (rows.length && !done.length && !body.deploy) return fail('These drafts changed while publishing. Reload and publish again.', 409)
+    const deploy = (body.deploy ?? s.autoDeploy) ? await startDeploy(env, s, who, done.map((r) => r.key)) : null
+    return json({ ok: true, published: done.map((r) => r.key), ...(missed.length ? { notPublished: missed } : {}), deploy })
   }
 
   if (path === '/api/cms/deploy' && req.method === 'POST') {
@@ -536,12 +550,15 @@ async function saveDraft(env: Env, key: string, row: { draft: string | null; pub
   if (row?.draft && text === row.draft) return { unchanged: true, hasDraft: true, stale: false }
   const draft = text === (row?.published ?? JSON.stringify(DEFAULTS[key])) ? null : text
   if (onlyIfUnchanged) {
-    // Only if the document is still as it was read (Website → Archive), so a change saved in between isn't lost.
-    const res = row
-      ? await env.DB.prepare('UPDATE content_docs SET draft = ?, draft_updated_at = ?, draft_updated_by = ? WHERE key = ? AND draft IS ? AND published IS ?').bind(draft, nowIso(), who, key, row.draft, row.published).run()
-      : await env.DB.prepare('INSERT INTO content_docs (key, draft, draft_updated_at, draft_updated_by) VALUES (?, ?, ?, ?) ON CONFLICT(key) DO NOTHING').bind(key, draft, nowIso(), who).run()
+    // Only if the document is still as it was read, so a change saved in between isn't lost; the
+    // revision is written in the same transaction, and only when the draft was.
+    const [res] = await env.DB.batch([
+      row
+        ? env.DB.prepare('UPDATE content_docs SET draft = ?, draft_updated_at = ?, draft_updated_by = ? WHERE key = ? AND draft IS ? AND published IS ?').bind(draft, nowIso(), who, key, row.draft, row.published)
+        : env.DB.prepare('INSERT INTO content_docs (key, draft, draft_updated_at, draft_updated_by) VALUES (?, ?, ?, ?) ON CONFLICT(key) DO NOTHING').bind(key, draft, nowIso(), who),
+      ifChanged(env, key, 'save', text, who),
+    ])
     if (!res.meta.changes) return { unchanged: false, hasDraft: false, stale: true }
-    await env.DB.prepare(`INSERT INTO content_revisions (key, action, data, author) VALUES (?, 'save', ?, ?)`).bind(key, text, who).run()
   } else {
     await env.DB.batch([
       env.DB.prepare(`INSERT INTO content_docs (key, draft, draft_updated_at, draft_updated_by) VALUES (?, ?, ?, ?)
@@ -552,6 +569,13 @@ async function saveDraft(env: Env, key: string, row: { draft: string | null; pub
   await pruneRevisions(env, key)
   return { unchanged: false, hasDraft: draft !== null, stale: false }
 }
+
+/** A revision, written only if the statement before it in the batch changed a row. */
+const ifChanged = (env: Env, key: string, action: string, data: string | null, who: string) =>
+  env.DB.prepare(`INSERT INTO content_revisions (key, action, data, author) SELECT ?, ?, ?, ? WHERE changes() > 0`).bind(key, action, data, who)
+
+/** What a save, discard or reset answers when the part changed after it was read. */
+const STALE_DOC = 'This part was changed by someone else just now (something may have been archived, deleted or restored). Reload it and try again.'
 
 async function pruneRevisions(env: Env, key: string) {
   // Keep the latest 100 versions of each part.

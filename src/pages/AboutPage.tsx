@@ -52,7 +52,7 @@ export default function AboutPage() {
 
       {/* Vision and mission */}
       <Archivable page="about" part="vision">
-        <section className={`${styles.section} ${styles.sectionAlt}`}>
+        {(sectionShown('about', 'vision.vision') || sectionShown('about', 'vision.mission')) && <section className={`${styles.section} ${styles.sectionAlt}`}>
           <div className={`${styles.wrap} ${styles.twoCards} ${sectionShown('about', 'vision.vision') && sectionShown('about', 'vision.mission') ? '' : styles.oneCol}`}>
             <Archivable page="about" part="vision.vision">
             <Reveal className={`${styles.infoCard} ${styles.infoCardPhoto}`}>
@@ -71,7 +71,7 @@ export default function AboutPage() {
             </Reveal>
             </Archivable>
           </div>
-        </section>
+        </section>}
       </Archivable>
 
       {/* Values */}

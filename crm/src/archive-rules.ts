@@ -78,13 +78,31 @@ export function archivedKeys(key: string, value: unknown) {
   if (key === 'archive') {
     return isObj(value) ? JSON.stringify([value.pages, value.sections].map((l) => (Array.isArray(l) ? l.map((x) => (isObj(x) ? `${x.path ?? ''}${x.page ?? ''}.${x.part ?? ''}:${stateOf(x)}` : '')).sort() : []))) : ''
   }
-  if (ITEM_DOCS[key]) return Array.isArray(value) ? value.filter((x) => isObj(x) && x.archived).map((x) => `${itemKey(key, x)}:${stateOf((x as Obj).archived)}`).sort().join('|') : ''
-  // Cards anywhere in the document (the lists in the page wording).
+  // A marked item or card is known by its mark's id, so changing its words doesn't count. Older marks
+  // have none: an article, service… by its address, anything else by its place in the list.
+  const who = (x: Obj, index: number) => {
+    const id = isObj(x.archived) && typeof x.archived.id === 'string' ? x.archived.id : ''
+    return id ? `id:${id}` : ITEM_DOCS[key] && key !== 'sections' ? itemKey(key, x) : `#${index}`
+  }
   const out: string[] = []
   const walk = (v: unknown, path: string) => {
-    if (Array.isArray(v)) for (const x of v) { if (isObj(x) && x.archived) out.push(`${path}~${cardKey(x)}:${stateOf(x.archived)}`); walk(x, path) }
+    if (Array.isArray(v)) v.forEach((x, i) => { if (isObj(x) && x.archived) out.push(`${path}~${who(x, i)}:${stateOf(x.archived)}`); if (!ITEM_DOCS[key]) walk(x, path) })
     else if (isObj(v)) for (const [k, x] of Object.entries(v)) walk(x, path ? `${path}.${k}` : k)
   }
   walk(value, '')
   return out.sort().join('|')
 }
+
+/** The id of an item's or card's mark, if it has one. */
+export const markId = (x: unknown) => (isObj(x) && isObj(x.archived) && typeof x.archived.id === 'string' ? x.archived.id : '')
+
+/** The live twin of an item or card: the one with the same mark, else the same content, else in the same place. */
+export function twinOf(list: unknown[], x: Obj, index: number, key: (v: unknown) => string, samePlace = true): Obj | undefined {
+  const id = markId(x)
+  const found = (id ? list.find((y) => markId(y) === id) : undefined) ?? list.find((y) => key(y) === key(x)) ?? (samePlace ? list[index] : undefined)
+  return isObj(found) ? found : undefined
+}
+
+/** Where an item or card is in a list: at the place the page showed it if it is still there, else wherever it now is. */
+export const findIn = (list: unknown[], key: (v: unknown) => string, want: string, hint: unknown) =>
+  typeof hint === 'number' && key(list[hint]) === want ? hint : list.findIndex((x) => key(x) === want)
