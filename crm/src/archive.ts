@@ -123,7 +123,10 @@ export async function archiveRoute(req: Request, env: Env, me: User, deps: Archi
   const to = wanted(b)
   if (!to) return fail('Say whether to hide, show, archive, delete or restore.')
   // Hiding and showing are for everyone who edits the website; archiving, deleting and bringing back from them need a developer.
+  // The state the page showed: if the part has changed since (someone else hid, archived or deleted it), ask to reload.
+  const shown = b.from === 'on' || b.from === 'hidden' || b.from === 'archived' || b.from === 'deleted' ? b.from : null
   const mayMove = (from: State) => developer || editorMove(from, to)
+  const moved = (from: State) => shown !== null && shown !== from && from !== to
   const noMove = () => denied('archive, delete or restore parts of the website (it needs “Website developer”); you can hide and show them')
   const mark: Obj = { at: nowIso(), by: me.name, ...(to === 'deleted' ? { deleted: true } : to === 'hidden' ? { hidden: true } : {}) }
   let verb = VERB[to]
@@ -143,6 +146,7 @@ export async function archiveRoute(req: Request, env: Env, me: User, deps: Archi
       if (!p) return fail('That page can’t be archived.')
       const from = stateOf(value.pages.find((x) => x.path === p.path))
       if (from === to) return already()
+      if (moved(from)) return stale()
       if (!mayMove(from)) return noMove()
       if (to === 'on' && from === 'hidden') verb = 'showed'
       value.pages = value.pages.filter((x) => x.path !== p.path)
@@ -153,6 +157,7 @@ export async function archiveRoute(req: Request, env: Env, me: User, deps: Archi
       if (!s) return fail('That section can’t be archived.')
       const from = stateOf(value.sections.find((x) => x.page === s.page && x.part === s.part))
       if (from === to) return already()
+      if (moved(from)) return stale()
       if (!mayMove(from)) return noMove()
       if (to === 'on' && from === 'hidden') verb = 'showed'
       value.sections = value.sections.filter((x) => !(x.page === s.page && x.part === s.part))
@@ -181,6 +186,7 @@ export async function archiveRoute(req: Request, env: Env, me: User, deps: Archi
     if (!isObj(item)) return fail('This list has changed since the page was opened. Reload and try again.', 409)
     const from = l ? stateOf(item.archived) : itemState(item)
     if (from === to) return already()
+    if (moved(from)) return stale()
     if (!mayMove(from)) return noMove()
     if (to === 'on' && from === 'hidden') verb = 'showed'
     // An article, service, custom page… is hidden with its own switch; a card with a mark.

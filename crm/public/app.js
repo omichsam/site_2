@@ -4621,24 +4621,26 @@ function archiveRows(a) {
 
 /** The buttons and the row for one part. `opts.before()` may stop an action (unsaved changes); `opts.after()` runs once it is done. */
 function archiveKit(a, opts = {}) {
-  // What each confirmation says: [verb, where it is kept, button].
-  const ASK = {
-    archived: ['Archive', 'It is kept in Website → Archive. Restore brings it back, just as it was.', 'Archive'],
-    deleted: ['Delete', 'It is kept in Recently deleted, where a website developer can restore it or move it to the archive. Nothing is erased.', 'Delete'],
+  // What each confirmation says, by where the part is now and where it goes.
+  const KEPT = {
+    archived: 'It is kept in Website → Archive. Restore brings it back, just as it was.',
+    deleted: 'It is kept in Recently deleted, where a website developer can restore it or move it to the archive. Nothing is erased.',
   }
   const ask = (r, to) => {
-    const [verb, kept, okText] = ASK[to]
-    const fromArchive = r.state === 'archived'
+    const move = r.state === 'archived' || r.state === 'deleted' // already off the website, moving between lists
+    const first = r.state === 'archived' ? 'It moves from the archive to Recently deleted. It stays off the website.'
+      : r.state === 'deleted' ? 'It moves from Recently deleted to Website → Archive. It stays off the website.' : r.off
     return confirmDialog({
-      title: `${verb} “${r.name}”?`,
+      title: r.state === 'deleted' ? `Move “${r.name}” to the archive?` : `${to === 'deleted' ? 'Delete' : 'Archive'} “${r.name}”?`,
       tag: r.kind, where: r.where,
       points: [
-        fromArchive ? 'It is already off the website; it moves from the archive to Recently deleted.' : r.off,
-        fromArchive ? null : r.liveState === 'on' ? 'This happens when you publish. Until then it is a draft, and the live website doesn’t change.' : 'It is already off the live website.',
-        kept,
+        first,
+        // What the live website shows now, not what the draft says.
+        r.liveState === 'on' ? `It leaves the live website when you publish. Until then it is a draft, and the live website doesn’t change.` : move ? 'This takes effect when you publish.' : 'It is already off the live website.',
+        KEPT[to],
       ],
-      warn: (r.linkedFrom || []).length && !fromArchive ? `The content links to it in ${r.linkedFrom.join(', ')}. Those links are hidden while it is off the website: check those places still read well.` : '',
-      ok: `${okText}${r.kind === 'Page' ? ' page' : r.kind === 'Section' ? ' section' : ''}`,
+      warn: (r.linkedFrom || []).length ? `The content links to it in ${r.linkedFrom.join(', ')}. Those links are hidden while it is off the website: check those places still read well.` : '',
+      ok: r.state === 'deleted' ? 'Move to archive' : `${to === 'deleted' ? 'Delete' : 'Archive'}${r.kind === 'Page' ? ' page' : r.kind === 'Section' ? ' section' : ''}`,
       danger: to === 'deleted',
     })
   }
@@ -4651,9 +4653,11 @@ function archiveKit(a, opts = {}) {
   const SAME = { on: 'is already on the website', hidden: 'is already hidden', archived: 'is already archived', deleted: 'is already deleted' }
   async function act(r, to) {
     if (opts.before && !opts.before()) return
-    if (ASK[to] && r.state !== 'deleted' && !(await ask(r, to))) return
+    if (KEPT[to] && !(await ask(r, to))) return
     try {
-      const res = await call('/api/cms/archive', { method: 'POST', body: JSON.stringify({ ...r.body, to }) })
+      // `from`: the state the page showed, so a change someone else made meanwhile isn't overridden.
+      // Confirmed here already, so the general "check before sending" question isn't asked again.
+      const res = await call('/api/cms/archive', { method: 'POST', body: JSON.stringify({ ...r.body, to, from: r.state }), checked: KEPT[to] ? true : undefined })
       toast(res.unchanged ? `“${r.name}” ${SAME[to]}.` : DONE[to](r, r.state))
       state.cms = null
       opts.after?.()
