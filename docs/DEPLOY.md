@@ -4,7 +4,7 @@ Every push to `main` runs the **Deploy** workflow (`.github/workflows/deploy.yml
 
 | Part | Where it goes | How |
 |---|---|---|
-| Website | cPanel on Host Pinnacle, folder `public_html` | Built on GitHub, then uploaded over FTPS. Only changed files are sent. |
+| Website | cPanel on Host Pinnacle, folder `public_html` | Built on GitHub, then uploaded over SFTP (rsync over SSH) when the `CPANEL_SSH_*` secrets are set, otherwise over FTPS. Only changed files are sent. |
 | Portal (`crm/`) | Cloudflare Workers, at `crm.avenyraglobal.com` | Database updates, then deploy. Skipped until a Cloudflare token is added. |
 
 You can also run it by hand: **Actions → Deploy → Run workflow**.
@@ -56,7 +56,7 @@ In the repository on GitHub, open **Settings → Secrets and variables → Actio
 | `CPANEL_SSH_USER` | optional, for SFTP. The main cPanel username (not `deploy@…`). |
 | `CPANEL_SSH_PORT` | optional, for SFTP. The SSH port. The default is 22. |
 | `CPANEL_SSH_KEY` | optional, for SFTP. The whole contents of the private key file `avenyra_deploy`. |
-| `CPANEL_SSH_KNOWN_HOSTS` | optional, for SFTP, recommended. The lines from `ssh-keyscan`, so the deploy talks only to your server. |
+| `CPANEL_SSH_KNOWN_HOSTS` | needed for SFTP. The lines from `ssh-keyscan`, so the deploy talks only to your server; without it the SFTP upload stops. |
 | `CLOUDFLARE_API_TOKEN` | optional, for the portal. Create it in Cloudflare under **My Profile → API Tokens**, using the "Edit Cloudflare Workers" template plus **D1: Edit**. |
 | `CLOUDFLARE_ACCOUNT_ID` | optional, for the portal. Shown on the Cloudflare dashboard's Workers page. |
 
