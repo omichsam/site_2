@@ -4,7 +4,7 @@ Every push to `main` runs the **Deploy** workflow (`.github/workflows/deploy.yml
 
 | Part | Where it goes | How |
 |---|---|---|
-| Website | cPanel on Host Pinnacle, folder `public_html` | Built on GitHub, then uploaded over FTPS. Only changed files are sent. |
+| Website | cPanel on Host Pinnacle, folder `public_html` | Built on GitHub, then uploaded over SFTP (rsync over SSH) when the `CPANEL_SSH_*` secrets are set, otherwise over FTPS. Only changed files are sent. |
 | Portal (`crm/`) | Cloudflare Workers, at `crm.avenyraglobal.com` | Database updates, then deploy. Skipped until a Cloudflare token is added. |
 
 You can also run it by hand: **Actions → Deploy → Run workflow**.
@@ -30,6 +30,17 @@ The live site updates about two minutes after the merge.
 
 Port 21 with explicit TLS (FTPS) is used. Host Pinnacle's cPanel supports it, so passwords never travel in plain text.
 
+### 1b. Optional, recommended: upload over SFTP instead
+
+FTPS sometimes times out from GitHub's servers, mostly when two deploys follow each other. SFTP (over SSH) avoids that. The deploy uses SFTP as soon as the `CPANEL_SSH_*` secrets below are set, and FTPS until then.
+
+1. **SSH access.** In cPanel, open **Security → SSH Access**. If it isn't there, ask Host Pinnacle support to turn on SSH for the account, and ask which **port** it uses (often 22, sometimes 2222 or 21098). SFTP uses the main cPanel account; FTP accounts such as `deploy@…` can't use it.
+2. **A key for the deploy.** On your computer, run `ssh-keygen -t ed25519 -f avenyra_deploy -N ""`. That makes two files: `avenyra_deploy` (private) and `avenyra_deploy.pub` (public).
+3. **Allow the key.** In cPanel, go to **SSH Access → Manage SSH Keys → Import Key**. Paste the contents of `avenyra_deploy.pub`, then **Manage → Authorize**.
+4. **Try it:** `ssh -i avenyra_deploy -p <port> <cpanel-user>@<server> "rsync --version"`. It should print a version. If `rsync` isn't found, tell your developer: the upload uses it.
+5. **The server's key:** `ssh-keyscan -p <port> <server>`. Copy the lines it prints, for `CPANEL_SSH_KNOWN_HOSTS`.
+6. Add the secrets below. Then delete `avenyra_deploy` from your computer, or keep it in a password manager.
+
 ### 2. Add the secrets and variables in GitHub
 
 In the repository on GitHub, open **Settings → Secrets and variables → Actions**.
@@ -41,6 +52,11 @@ In the repository on GitHub, open **Settings → Secrets and variables → Actio
 | `CPANEL_FTP_SERVER` | `ftp.avenyraglobal.com`, or the server hostname |
 | `CPANEL_FTP_USERNAME` | `deploy@avenyraglobal.com` |
 | `CPANEL_FTP_PASSWORD` | the FTP account password |
+| `CPANEL_SSH_HOST` | optional, for SFTP. The server name, for example `avenyraglobal.com` or the server hostname. |
+| `CPANEL_SSH_USER` | optional, for SFTP. The main cPanel username (not `deploy@…`). |
+| `CPANEL_SSH_PORT` | optional, for SFTP. The SSH port. The default is 22. |
+| `CPANEL_SSH_KEY` | optional, for SFTP. The whole contents of the private key file `avenyra_deploy`. |
+| `CPANEL_SSH_KNOWN_HOSTS` | needed for SFTP. The lines from `ssh-keyscan`, so the deploy talks only to your server; without it the SFTP upload stops. |
 | `CLOUDFLARE_API_TOKEN` | optional, for the portal. Create it in Cloudflare under **My Profile → API Tokens**, using the "Edit Cloudflare Workers" template plus **D1: Edit**. |
 | `CLOUDFLARE_ACCOUNT_ID` | optional, for the portal. Shown on the Cloudflare dashboard's Workers page. |
 

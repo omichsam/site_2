@@ -26,6 +26,9 @@ jobs:
     name: Website → cPanel
     runs-on: ubuntu-latest
     environment: production
+    env:
+      # With the SSH secrets set, the website goes up over SFTP (rsync over SSH); without them, over FTPS.
+      HAS_SSH: ${{ secrets.CPANEL_SSH_KEY != '' && secrets.CPANEL_SSH_HOST != '' && secrets.CPANEL_SSH_USER != '' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -54,12 +57,67 @@ jobs:
           test -f dist/.htaccess
           echo "Pages built: $(find dist -name index.html | wc -l)"
 
-      # The upload is tried up to three times: cPanel's FTP sometimes doesn't answer GitHub's servers for a
+      # SFTP: rsync over SSH with the cPanel account's key.
+      # - Sends only files whose contents changed (--checksum), never symlinks (--safe-links, and the build
+      #   has none), and puts them in place together at the end of the transfer (--delay-updates), so a
+      #   failed upload doesn't leave half a new site.
+      # - Afterwards removes the files an earlier SFTP upload sent that are no longer in the build (listed in
+      #   .deploy-manifest on the server). Nothing else in public_html is touched.
+      # - Removes the FTPS upload's record (.ftp-deploy-sync-state.json), so a later FTPS fallback checks
+      #   every file again instead of trusting an old list.
+      # - The server's key must match CPANEL_SSH_KNOWN_HOSTS: without it, the upload stops.
+      # Tried up to three times, 2 and 4 minutes apart.
+      - name: Upload to cPanel over SFTP
+        if: env.HAS_SSH == 'true'
+        env:
+          SSH_KEY: ${{ secrets.CPANEL_SSH_KEY }}
+          SSH_HOST: ${{ secrets.CPANEL_SSH_HOST }}
+          SSH_USER: ${{ secrets.CPANEL_SSH_USER }}
+          SSH_PORT: ${{ secrets.CPANEL_SSH_PORT || '22' }}
+          # The server's public host key line(s), from `ssh-keyscan -p <port> <host>` (docs/DEPLOY.md).
+          KNOWN_HOSTS: ${{ secrets.CPANEL_SSH_KNOWN_HOSTS }}
+          REMOTE_DIR: ${{ vars.CPANEL_DIR || 'public_html/' }}
+        run: |
+          set -euo pipefail
+          if [ -z "${KNOWN_HOSTS}" ]; then
+            echo "::error::Set CPANEL_SSH_KNOWN_HOSTS (the lines from ssh-keyscan, see docs/DEPLOY.md) so the upload goes only to your server."; exit 1
+          fi
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key && chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          DIR="${REMOTE_DIR%/}"
+          SSH="ssh -i $HOME/.ssh/deploy_key -p $SSH_PORT -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$HOME/.ssh/known_hosts -o ConnectTimeout=60 -o ServerAliveInterval=30 -o BatchMode=yes"
+          remote() { $SSH "$SSH_USER@$SSH_HOST" "$@"; }
+
+          uploaded=no
+          for try in 1 2 3; do
+            if rsync -rz --checksum --safe-links --delay-updates --itemize-changes --exclude='.git*' -e "$SSH" ./dist/ "$SSH_USER@$SSH_HOST:$DIR/"; then
+              echo "Uploaded on try $try."; uploaded=yes; break
+            fi
+            [ "$try" = 3 ] && break
+            wait=$(( try * 120 )); echo "::warning::The SFTP upload failed (try $try); trying again in $(( wait / 60 )) minutes."; sleep "$wait"
+          done
+          [ "$uploaded" = yes ] || { echo "::error::The SFTP upload failed three times."; exit 1; }
+
+          # Files the last SFTP upload sent that this build no longer has: remove them. Only plain relative
+          # paths from the list are used (no "..", nothing starting with "/").
+          (cd dist && find . -type f ! -name '.git*' | sed 's|^\./||' | LC_ALL=C sort) > new-manifest
+          remote "cat '$DIR/.deploy-manifest' 2>/dev/null || true" | grep -v -e '^/' -e '\(^\|/\)\.\.\(/\|$\)' -e '^$' | LC_ALL=C sort > old-manifest || true
+          LC_ALL=C comm -23 old-manifest new-manifest > removed
+          if [ -s removed ]; then
+            echo "Removing $(wc -l < removed) file(s) no longer in the build:"; cat removed
+            remote "cd '$DIR' && xargs -d '\n' rm -f --" < removed
+          fi
+          rsync -z -e "$SSH" new-manifest "$SSH_USER@$SSH_HOST:$DIR/.deploy-manifest"
+          remote "rm -f '$DIR/.ftp-deploy-sync-state.json'"
+
+      # FTPS, while the SSH secrets aren't set. The upload is tried up to three times: cPanel's FTP sometimes doesn't answer GitHub's servers for a
       # few minutes ("Timeout (control socket)"). The action records what is on the server only after an
       # upload succeeds, so a retry sends all of the changed files again (usually a few hundred KB: only
       # files that differ from the last successful upload). The job fails only if all three tries fail.
       - name: Upload to cPanel
         id: upload1
+        if: env.HAS_SSH != 'true'
         continue-on-error: true
         uses: SamKirkland/FTP-Deploy-Action@v4.3.5
         with:
@@ -80,14 +138,14 @@ jobs:
             **/.git*/**
 
       - name: Wait before trying the upload again
-        if: steps.upload1.outcome == 'failure'
+        if: env.HAS_SSH != 'true' && steps.upload1.outcome == 'failure'
         run: |
           echo "::warning::The cPanel upload failed; trying again in 2 minutes."
           sleep 120
 
       - name: Upload to cPanel (second try)
         id: upload2
-        if: steps.upload1.outcome == 'failure'
+        if: env.HAS_SSH != 'true' && steps.upload1.outcome == 'failure'
         continue-on-error: true
         uses: SamKirkland/FTP-Deploy-Action@v4.3.5
         with:
@@ -108,13 +166,13 @@ jobs:
             **/.git*/**
 
       - name: Wait before the last try
-        if: steps.upload1.outcome == 'failure' && steps.upload2.outcome == 'failure'
+        if: env.HAS_SSH != 'true' && steps.upload1.outcome == 'failure' && steps.upload2.outcome == 'failure'
         run: |
           echo "::warning::The cPanel upload failed twice; last try in 4 minutes."
           sleep 240
 
       - name: Upload to cPanel (last try)
-        if: steps.upload1.outcome == 'failure' && steps.upload2.outcome == 'failure'
+        if: env.HAS_SSH != 'true' && steps.upload1.outcome == 'failure' && steps.upload2.outcome == 'failure'
         uses: SamKirkland/FTP-Deploy-Action@v4.3.5
         with:
           server: ${{ secrets.CPANEL_FTP_SERVER }}
