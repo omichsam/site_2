@@ -77,7 +77,12 @@ export default function HomePage() {
         <div className={styles.strip}>
           <div className={styles.wrap}>
             <span className={styles.stripLabel}>{company.tagline}</span>
-            <div className={styles.stripItems}>
+            {/* Wider screens: one row with dots between, while the names fit (today's six are about 125 letters);
+                longer lists wrap without dots. Tablets and phones: rows of chips, a short last row centred. */}
+            <div
+              className={c.strip.length <= 6 && c.strip.join('').length <= 130 ? styles.stripItems : `${styles.stripItems} ${styles.stripNoDots}`}
+              style={{ '--cols': c.strip.length % 2 === 0 && c.strip.length % 3 !== 0 ? 2 : 3 } as CSSProperties}
+            >
               {c.strip.map((item) => (
                 <span key={item}>{item}</span>
               ))}
