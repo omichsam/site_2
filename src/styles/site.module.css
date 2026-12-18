@@ -410,6 +410,9 @@
 .strip .wrap { display: flex; align-items: center; gap: 26px; flex-wrap: wrap; justify-content: center; }
 .stripLabel { font-family: var(--label); font-weight: 600; font-size: 12.5px; letter-spacing: .1em; text-transform: uppercase; color: var(--inkSoft); }
 .stripItems { display: flex; gap: 14px; flex-wrap: wrap; justify-content: center; }
+/* Names too long for one row (HomePage.tsx): they wrap, so no dots, which would start a line. */
+.stripItems.stripNoDots { gap: 8px 28px; }
+.stripNoDots span + span::before { content: none; }
 .stripItems span { font-family: var(--display); font-weight: 600; font-size: 14px; color: var(--indigo); opacity: .9; }
 .stripItems span + span::before { content: "·"; padding-right: 14px; color: var(--orange); font-style: normal; }
 
@@ -1179,7 +1182,9 @@
 .page .audienceBody h3 { font-size: var(--fs-card); line-height: var(--lh-card); }
 
 /* ---------- Services page ---------- */
-.serviceIndex { display: grid; grid-template-columns: repeat(var(--cols, 4), minmax(0, 1fr)); gap: 16px; }
+/* Flex, not grid, so a short last row sits in the middle. --cols comes from ServicesPage.tsx. */
+.serviceIndex { --c: var(--cols, 4); display: flex; flex-wrap: wrap; justify-content: center; gap: 16px; }
+.serviceIndex > div { flex: 0 0 calc((100% - (var(--c) - 1) * 16px) / var(--c)); min-width: 0; }
 /* Three starting points above the pillars on Our Services. */
 .entryLinks { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-bottom: 36px; }
 .page a.entryLink { display: flex; align-items: center; gap: 14px; padding: 18px 20px; border-radius: 14px; background: var(--indigo); color: var(--white); transition: background .2s ease, transform .2s ease; }
@@ -1198,7 +1203,6 @@
 .page .pillarServices a:hover { border-color: var(--periwinkle); color: var(--periwinkle); }
 .infoCardDark p { color: rgba(255,255,255,.82); line-height: 1.7; margin: 0 0 16px; }
 .page .infoCardDark .checkList a { color: var(--white); text-decoration: underline; text-decoration-color: rgba(255,255,255,.35); text-underline-offset: 3px; }
-.serviceIndex > div { height: 100%; }
 .page a.serviceIndexCard { position: relative; display: flex; flex-direction: column; height: 100%; padding: 22px; border-radius: 18px; background: var(--white); border: 1px solid var(--line); transition: transform .3s ease, box-shadow .3s ease, border-color .3s ease; }
 .page a.serviceIndexCard:hover { transform: translateY(-4px); border-color: rgba(113, 73, 204, .4); box-shadow: 0 24px 44px -28px rgba(39, 30, 96, .45); }
 .serviceIndexIcon { display: inline-flex; align-items: center; justify-content: center; width: 46px; height: 46px; margin-bottom: 16px; border-radius: 13px; background: rgba(113, 73, 204, .1); color: var(--periwinkle); transition: background .3s ease, color .3s ease; }
@@ -1478,7 +1482,7 @@
 /* ---------- Responsive for the additions ---------- */
 @media (max-width: 1080px) {
   .sectorJump { grid-template-columns: repeat(4, 1fr); }
-  .serviceIndex { grid-template-columns: repeat(2, 1fr); }
+  .serviceIndex { --c: 2; }
   .entryLinks { grid-template-columns: 1fr; }
 }
 @media (max-width: 980px) {
@@ -1505,7 +1509,7 @@
   .contactHero { padding: 64px 0 56px; }
 }
 @media (max-width: 560px) {
-  .serviceIndex { grid-template-columns: 1fr; }
+  .serviceIndex { --c: 1; }
   .sectorJump { grid-template-columns: repeat(2, 1fr); }
   .zigzagMedia, .zigzagFlip .zigzagMedia { padding: 0 20px 28px 0; }
   .zigzagFlip .zigzagInset { left: auto; right: 0; }
@@ -1846,16 +1850,17 @@
   .strip { padding: 18px 0; background: linear-gradient(180deg, var(--white), var(--offwhite)); }
   .strip .wrap { flex-direction: column; gap: 12px; }
   .stripLabel { font-size: 11.5px; letter-spacing: .16em; color: var(--orangeText); }
-  .stripItems { display: grid; grid-template-columns: repeat(var(--cols, 2), minmax(0, 1fr)); gap: 8px; width: 100%; }
+  .stripItems, .stripItems.stripNoDots { --c: var(--cols, 2); display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; width: 100%; }
   .stripItems span + span::before { content: none; }
   .stripItems span {
+    flex: 0 0 calc((100% - (var(--c) - 1) * 8px) / var(--c)); min-width: 0;
     display: flex; align-items: center; justify-content: center; min-height: 40px; padding: 8px 10px;
     border-radius: 12px; background: var(--white); border: 1px solid var(--line);
     font-size: 14px; line-height: 1.2; text-align: center; opacity: 1;
   }
 }
 @media (max-width: 720px) {
-  .stripItems { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .stripItems, .stripItems.stripNoDots { --c: 2; }
 }
 @media (max-width: 360px) {
   .stripItems span { font-size: 13px; padding: 8px 6px; }
