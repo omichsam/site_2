@@ -1,3 +1,4 @@
+import type { CSSProperties } from 'react'
 import Link from '../components/SiteLink'
 import styles from '../styles/site.module.css'
 import Layout from '../components/Layout'
@@ -51,7 +52,8 @@ export default function ServicesPage() {
 
             <Archivable page="services" part="startingPoints.pillars">
             <p className={styles.pillarNote}>{c.pillarNote}</p>
-            <div className={styles.serviceIndex}>
+            {/* Even rows: four across for 4 or 8 groups, otherwise three. */}
+            <div className={styles.serviceIndex} style={{ '--cols': pillars.length < 3 ? pillars.length : pillars.length % 4 === 0 ? 4 : 3 } as CSSProperties}>
               {pillars.map((pillar, i) => (
                 <Reveal key={pillar.slug} delay={i * 80}>
                   <Link keep to={`#${pillar.slug}`} className={styles.serviceIndexCard}>

@@ -409,9 +409,9 @@
 .strip { border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); background: var(--white); padding: 20px 0; }
 .strip .wrap { display: flex; align-items: center; gap: 26px; flex-wrap: wrap; justify-content: center; }
 .stripLabel { font-family: var(--label); font-weight: 600; font-size: 12.5px; letter-spacing: .1em; text-transform: uppercase; color: var(--inkSoft); }
-.stripItems { display: flex; gap: 30px; flex-wrap: wrap; justify-content: center; }
-.stripItems span { font-family: var(--display); font-weight: 600; font-size: 15px; color: var(--indigo); opacity: .9; }
-.stripItems span + span::before { content: "·"; padding-right: 30px; color: var(--orange); font-style: normal; }
+.stripItems { display: flex; gap: 14px; flex-wrap: wrap; justify-content: center; }
+.stripItems span { font-family: var(--display); font-weight: 600; font-size: 14px; color: var(--indigo); opacity: .9; }
+.stripItems span + span::before { content: "·"; padding-right: 14px; color: var(--orange); font-style: normal; }
 
 /* ---------- SECTIONS ---------- */
 .section { padding: 80px 0; position: relative; }
@@ -445,10 +445,12 @@
   font-size: 10.5px;
   letter-spacing: .1em;
   text-transform: uppercase;
-  white-space: nowrap;
+  /* A long label wraps inside the photo instead of running past its edge. */
+  max-width: 100%;
+  line-height: 1.35;
   color: var(--white);
 }
-.whyVisualTag svg { color: var(--periwinkle); }
+.whyVisualTag svg { color: var(--periwinkle); flex: none; }
 .whyList { display: flex; flex-direction: column; gap: 0; margin-top: 20px; }
 .whyItem { display: flex; gap: 18px; align-items: flex-start; padding: 22px 0; border-bottom: 1px solid var(--line); }
 .whyItem:last-child { border-bottom: 0; }
@@ -1177,7 +1179,7 @@
 .page .audienceBody h3 { font-size: var(--fs-card); line-height: var(--lh-card); }
 
 /* ---------- Services page ---------- */
-.serviceIndex { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
+.serviceIndex { display: grid; grid-template-columns: repeat(var(--cols, 4), minmax(0, 1fr)); gap: 16px; }
 /* Three starting points above the pillars on Our Services. */
 .entryLinks { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-bottom: 36px; }
 .page a.entryLink { display: flex; align-items: center; gap: 14px; padding: 18px 20px; border-radius: 14px; background: var(--indigo); color: var(--white); transition: background .2s ease, transform .2s ease; }
@@ -1839,18 +1841,21 @@
   .page a.moreLink:hover svg { transform: translateX(3px); }
 }
 
-/* ---------- Tagline strip on phones: the four areas as a tidy 2 x 2 set of chips ---------- */
-@media (max-width: 720px) {
+/* ---------- Tagline strip below desktop width: even rows of chips (no line starting with a dot) ---------- */
+@media (max-width: 1180px) {
   .strip { padding: 18px 0; background: linear-gradient(180deg, var(--white), var(--offwhite)); }
   .strip .wrap { flex-direction: column; gap: 12px; }
   .stripLabel { font-size: 11.5px; letter-spacing: .16em; color: var(--orangeText); }
-  .stripItems { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; width: 100%; }
+  .stripItems { display: grid; grid-template-columns: repeat(var(--cols, 2), minmax(0, 1fr)); gap: 8px; width: 100%; }
   .stripItems span + span::before { content: none; }
   .stripItems span {
     display: flex; align-items: center; justify-content: center; min-height: 40px; padding: 8px 10px;
     border-radius: 12px; background: var(--white); border: 1px solid var(--line);
     font-size: 14px; line-height: 1.2; text-align: center; opacity: 1;
   }
+}
+@media (max-width: 720px) {
+  .stripItems { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 360px) {
   .stripItems span { font-size: 13px; padding: 8px 6px; }

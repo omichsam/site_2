@@ -77,7 +77,8 @@ export default function HomePage() {
         <div className={styles.strip}>
           <div className={styles.wrap}>
             <span className={styles.stripLabel}>{company.tagline}</span>
-            <div className={styles.stripItems}>
+            {/* Wider screens: one row with dots between. Tablets and phones: even rows of chips. */}
+            <div className={styles.stripItems} style={{ '--cols': c.strip.length % 3 === 0 ? 3 : 2 } as CSSProperties}>
               {c.strip.map((item) => (
                 <span key={item}>{item}</span>
               ))}
