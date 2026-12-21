@@ -721,7 +721,7 @@ export function demoEmployer(s: Settings, a: Account) {
     return {
       id, ref: `DEMO-J${id}`, slug: null, title, field: 'Operations', location: 'Nairobi', workMode: 'On site', type: 'Permanent', salary: 'KES 120,000 – 150,000', openings: 2,
       summary: 'A sample vacancy for the demo.', description: 'Made-up description.', responsibilities: null, qualifications: null, skills: null, benefits: null,
-      status, statusLabel: JOB_STATUS[status], published: status === 'open' ? ago(30) : null, closing: status === 'open' ? ago(-14).slice(0, 10) : null, created: ago(32), byClient: true, editable: false,
+      status, statusLabel: JOB_STATUS[status], published: status === 'open' ? ago(30) : null, closing: status === 'open' ? ago(-14).slice(0, 10) : null, created: ago(32), byClient: true, editable: status !== 'closed', pendingChanges: null, pendingSince: null,
       applications: mine.length, visible: mine.length, week: mine.filter((x) => x.applied >= ago(7)).length, byStage: byStage(mine),
     }
   }
