@@ -193,7 +193,10 @@ button.switch:disabled { opacity: .5; cursor: not-allowed; }
 .jp-apply { display: grid; gap: 10px; padding: 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--bg); }
 .jp-ways { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .jp-way { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: #fff; text-align: left; cursor: pointer; font: inherit; color: inherit; }
-.jp-way:hover:not(:disabled) { border-color: var(--peri); }
+/* Like the Post a job options: a light tint, never the dark fill of a plain button (applicant.css). */
+.jp-way:hover { background: #fff; color: inherit; }
+.jp-way:hover:not(:disabled), .jp-way:focus-visible { background: #F8F6FD; border-color: var(--peri); }
+.jp-way .jp-opt-tx .jp-fine { font-size: 12.5px; }
 .jp-way[aria-checked="true"] { border-color: var(--indigo); box-shadow: 0 0 0 1px var(--indigo) inset; }
 .jp-way b { font-size: 13.5px; }
 .jp-way-dot { flex: none; width: 16px; height: 16px; margin-top: 2px; border-radius: 50%; border: 2px solid var(--lineStrong); background: #fff; }
