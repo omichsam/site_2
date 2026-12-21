@@ -6496,8 +6496,19 @@ async function renderJobs() {
   const pending = jobs.filter((j) => j.status === 'pending')
   const quick = (j, to, text, cls = 'btn-quiet') => h('button', { class: `btn ${cls} btn-small`, type: 'button', onclick: async (e) => {
     e.stopPropagation()
-    try { const r = await call(`/api/portal/jobs/${j.id}/status`, { method: 'POST', body: JSON.stringify({ status: to }) }); toast(r.status === 'pending' ? 'Sent for approval' : `${j.title}: ${JOB_STATUS[r.status]}`); renderJobs() } catch (x) { toast(x.message, true) }
+    try { const r = await call(`/api/portal/jobs/${j.id}/status`, { method: 'POST', body: JSON.stringify({ status: to }) }); toast(r.status === 'pending' ? 'Sent for approval' : `${j.title}: ${JOB_STATUS[r.status]}`); state.jobsAt = 0; renderJobs() } catch (x) { toast(x.message, true) }
   }, text })
+  // A draft nobody has applied to can be deleted from the list (the editor has the same button).
+  const removeDraft = (j) => h('button', { class: 'btn btn-quiet danger btn-small', type: 'button', onclick: async (e) => {
+    e.stopPropagation()
+    const ok = await confirmDialog({
+      title: `Delete the draft “${j.title}”?`, tag: 'Draft', where: j.ref || '',
+      points: ['It isn’t on the Careers page, and nobody has applied to it.', 'Its wording, questions and settings are removed.'],
+      warn: 'This can’t be undone. To keep a copy, open it and choose Save as vacancy template first.', ok: 'Delete draft', danger: true,
+    })
+    if (!ok) return
+    try { await call(`/api/portal/jobs/${j.id}`, { method: 'DELETE', checked: true }); toast(`Draft deleted: ${j.title}`); state.jobsAt = 0; renderJobs() } catch (x) { toast(x.message, true) }
+  }, text: 'Delete' })
   fill(box, h('div', { class: 'page' },
     pageHead('Vacancies', 'Write a vacancy, publish it to the Careers page, and follow every applicant through the stages.',
       can('inbox.cv') ? h('a', { class: 'btn btn-quiet', href: '#/talent' }, icon('users'), 'Candidates') : null,
@@ -6541,6 +6552,7 @@ async function renderJobs() {
           j.status === 'pending' && can('jobs.publish') ? quick(j, 'approved', 'Approve', 'btn-primary') : null,
           j.status === 'approved' && canManageJobs() ? quick(j, 'open', 'Publish', 'btn-primary') : null,
           j.status === 'draft' && canManageJobs() ? quick(j, 'open', canPublishJobs() ? 'Publish' : 'Send for approval') : null,
+          j.status === 'draft' && canManageJobs() && !j.applications ? removeDraft(j) : null,
           j.status === 'open' && canPublishJobs() ? quick(j, 'paused', 'Pause') : null,
           j.status === 'paused' && canPublishJobs() ? quick(j, 'open', 'Resume') : null),
       ),
