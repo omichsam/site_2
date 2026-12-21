@@ -316,7 +316,8 @@ export const JOB_LABELS: Record<string, string> = { ref: 'Reference', title: 'Jo
   certifications: 'Certifications', skills: 'Skills', benefits: 'Benefits', reporting_line: 'Reports to', experience: 'Experience', competencies: 'Competencies',
   criteria: 'Interview scorecard', screening: 'Screening criteria', required_docs: 'Required documents', questions: 'Application questions', form_fields: 'Application form',
   hiring_manager: 'Hiring manager', recruiter: 'Recruitment officer', opening_date: 'Opening date', closing_date: 'Closing date', interview_from: 'Interviews from',
-  interview_to: 'Interviews to', requested_by: 'Requested by', request_reason: 'Reason for the vacancy', budget: 'Budget', approver: 'Approver', client_company_id: 'Client company' }
+  interview_to: 'Interviews to', requested_by: 'Requested by', request_reason: 'Reason for the vacancy', budget: 'Budget', approver: 'Approver', client_company_id: 'Client company',
+  apply_method: 'How to apply', apply_url: 'Application page', apply_email: 'Application email', apply_cv: 'CV', apply_forward: 'Forward applications to', apply_hook: 'Application webhook' }
 
 /** Saves a new vacancy (from the editor, a quick post or an import). Returns what was made, or a message. */
 async function createJob(env: Env, s: Settings, me: User, v: { cols: JobCols; status: JobStatus }, imported = false) {
@@ -458,20 +459,24 @@ export async function jobsRoute(req: Request, env: Env, path: string, me: User) 
     const b = (await req.json().catch(() => ({}))) as Record<string, unknown>
     const list = pendingChanges(job)
     if (!list) return fail('There are no changes waiting on this vacancy.', 409)
-    // The list the person reviewed: if the employer changed it since, show them the new one first.
-    if (b.at && b.at !== job.pending_changes_at) return fail('The employer changed this request since you opened it. Reload the vacancy to see it.', 409)
+    // The request the person reviewed (required): if the employer changed it since, show them the new one first.
+    if (!b.at || b.at !== job.pending_changes_at) return fail('The employer changed this request since you opened it. Reload the vacancy to see it.', 409)
     const note = clean(b.note, 300)
     const now = nowIso()
     if (b.action === 'apply') {
       // Checked when the employer saved them (employer.ts jobInput), so written as they are.
-      await env.DB.prepare(`UPDATE jobs SET ${list.map((x) => `${x.key} = ?`).join(', ')}, pending_changes = NULL, pending_changes_at = NULL, pending_changes_by = NULL, updated_at = ? WHERE id = ?`)
-        .bind(...list.map((x) => x.to ?? null), now, job.id).run()
+      // Clearing the salary text keeps the salary private: without this, a range set by our team would show instead.
+      const hideSalary = list.some((x) => x.key === 'salary' && !String(x.to ?? '').trim())
+      const r = await env.DB.prepare(`UPDATE jobs SET ${list.map((x) => `${x.key} = ?`).join(', ')}${hideSalary ? ', show_salary = 0' : ''}, pending_changes = NULL, pending_changes_at = NULL, pending_changes_by = NULL, updated_at = ?
+          WHERE id = ? AND pending_changes_at = ?`).bind(...list.map((x) => x.to ?? null), now, job.id, b.at).run()
+      if (!r.meta.changes) return fail('The employer changed this request since you opened it. Reload the vacancy to see it.', 409)
       await logActivity(env, me.name, 'updated', 'job', job.id, `Applied ${job.pending_changes_by ?? 'the employer'}’s changes to ${job.title}${note ? ` (${note})` : ''}`,
         { ref: job.ref, changes: list.map((x) => ({ field: x.label, from: x.from, to: x.to })) })
       return json({ ok: true, applied: list.length })
     }
     if (b.action === 'decline') {
-      await env.DB.prepare('UPDATE jobs SET pending_changes = NULL, pending_changes_at = NULL, pending_changes_by = NULL, updated_at = ? WHERE id = ?').bind(now, job.id).run()
+      const r = await env.DB.prepare('UPDATE jobs SET pending_changes = NULL, pending_changes_at = NULL, pending_changes_by = NULL, updated_at = ? WHERE id = ? AND pending_changes_at = ?').bind(now, job.id, b.at).run()
+      if (!r.meta.changes) return fail('The employer changed this request since you opened it. Reload the vacancy to see it.', 409)
       await logActivity(env, me.name, 'updated', 'job', job.id, `Declined ${job.pending_changes_by ?? 'the employer'}’s changes to ${job.title}: ${list.map((x) => x.label).join(', ')}${note ? ` (${note})` : ''}`, { ref: job.ref })
       return json({ ok: true, declined: list.length })
     }

@@ -80,13 +80,46 @@ describe('employer changes to a live vacancy', { skip: why || false }, () => {
 
   test('declined changes leave the vacancy as it was', async () => {
     await send({ description: 'Something else entirely.' })
-    const [st] = await call(`/api/portal/jobs/${JOB}/changes`, s.staff, 'POST', { action: 'decline', note: 'Not agreed' })
+    // A decision must name the request it is about.
+    const [none] = await call(`/api/portal/jobs/${JOB}/changes`, s.staff, 'POST', { action: 'decline' })
+    assert.equal(none, 409)
+    const [st] = await call(`/api/portal/jobs/${JOB}/changes`, s.staff, 'POST', { action: 'decline', note: 'Not agreed', at: row().pending_changes_at })
     assert.equal(st, 200)
     const r = row()
     assert.equal(r.description, 'You will keep the books.')
     assert.equal(r.pending_changes, null)
     const [again] = await call(`/api/portal/jobs/${JOB}/changes`, s.staff, 'POST', { action: 'apply' })
     assert.equal(again, 409)
+  })
+
+  test('a webhook or forwarding address waits for review; empty positions stay empty', async () => {
+    db(`UPDATE jobs SET openings = NULL WHERE id = ${JOB}`)
+    const [st, d] = await send({ openings: '', applyForward: 'someone@example.invalid' })
+    assert.equal(st, 200, d.error)
+    assert.deepEqual(d.liveEdit.now, [])
+    assert.deepEqual(d.liveEdit.review, ['Forward applications to'])
+    const r = row()
+    assert.equal(r.openings, null)
+    assert.equal(r.apply_forward, null)
+  })
+
+  test('sending the same request again keeps its time, so a review in progress stays valid', async () => {
+    const before = row().pending_changes_at
+    const [st, d] = await send({ openings: 2, applyForward: 'someone@example.invalid' })
+    assert.equal(st, 200, d.error)
+    assert.equal(row().pending_changes_at, before)
+    assert.equal(row().openings, 2)
+    const [ok] = await call(`/api/portal/jobs/${JOB}/changes`, s.staff, 'POST', { action: 'decline', at: before })
+    assert.equal(ok, 200)
+  })
+
+  test('a past closing date already on the vacancy does not block other changes', async () => {
+    db(`UPDATE jobs SET closing_date = '2020-01-01' WHERE id = ${JOB}`)
+    const [st, d] = await send({ summary: 'Still keeps the books.' })
+    assert.equal(st, 200, d.error)
+    const [bad] = await send({ closingDate: '2020-02-01' })
+    assert.equal(bad, 400)
+    db(`UPDATE jobs SET closing_date = ${q(future(30))}, pending_changes = NULL, pending_changes_at = NULL WHERE id = ${JOB}`)
   })
 
   test('a closed vacancy cannot be changed', async () => {

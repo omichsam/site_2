@@ -221,7 +221,7 @@ export function openQuickPost(cfg, p = {}, o = {}) {
     err.hidden = true
     const full = kind === 'send' // drafts (and "the full builder") need only a title
     const problem = !d.title.trim() ? 'Enter the job title.' : full && !d.summary.trim() ? 'Add a short summary: it is shown on the job card.'
-      : full && !d.description.trim() ? 'Add the “About the role” text.' : full && d.closingDate && d.closingDate < today(0) ? 'The closing date has already passed.' : full ? applyProblem((k) => d[k]) : ''
+      : full && !d.description.trim() ? 'Add the “About the role” text.' : full && d.closingDate && d.closingDate < today(0) && d.closingDate !== p.closingDate ? 'The closing date has already passed.' : full ? applyProblem((k) => d[k]) : ''
     if (problem) { err.textContent = problem; err.hidden = false; return }
     working = true
     try {

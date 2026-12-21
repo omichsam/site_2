@@ -304,7 +304,7 @@ const COLS = ['title', 'field', 'department', 'location', 'work_mode', 'employme
 type JobVals = Record<(typeof COLS)[number], string | number | null>
 
 /** An employer's vacancy, checked; or what's wrong with it. */
-function jobInput(b: Record<string, unknown>, needText = true): JobVals | string {
+function jobInput(b: Record<string, unknown>, needText = true, savedClosing: unknown = null): JobVals | string {
   const input: Record<string, unknown> = {}
   for (const k of CLIENT_JOB_KEYS) {
     let v = b[k] ?? b[SNAKE[k] ?? k]
@@ -315,7 +315,8 @@ function jobInput(b: Record<string, unknown>, needText = true): JobVals | string
   input.openings = Math.min(Math.max(Math.trunc(Number(input.openings) || 1), 1), 999)
   const r = readJob(input)
   if (typeof r === 'string') return r
-  if (r.cols.closing_date && String(r.cols.closing_date) < today()) return 'The closing date has already passed.'
+  // A date already on the vacancy may have passed; a new one may not.
+  if (r.cols.closing_date && String(r.cols.closing_date) < today() && r.cols.closing_date !== savedClosing) return 'The closing date has already passed.'
   if (needText && (!r.cols.description || !r.cols.summary)) return 'Add a short summary and the “About the role” text.'
   return Object.fromEntries(COLS.map((k) => [k, r.cols[k] ?? null])) as JobVals
 }
@@ -325,7 +326,8 @@ function jobInput(b: Record<string, unknown>, needText = true): JobVals | string
  * for our team's review (recruitment.ts applies or declines it), and the advert keeps its current
  * wording until then.
  */
-export const LIVE_NOW = ['closing_date', 'openings', 'location', 'apply_method', 'apply_url', 'apply_email', 'apply_cv', 'apply_forward', 'apply_hook'] as const
+// Forwarding and the webhook send candidates' details somewhere nobody sees, so they wait for review like the wording.
+export const LIVE_NOW = ['closing_date', 'openings', 'location', 'apply_method', 'apply_url', 'apply_email', 'apply_cv'] as const
 const LIVE_STATUSES = ['open', 'paused']
 const CAMEL: Record<string, string> = Object.fromEntries(Object.entries(SNAKE).map(([camel, snake]) => [snake, camel]))
 /** An employer may change their own vacancy in review, and any of their company's live ones. */
@@ -624,26 +626,36 @@ ${sign}
   }
   const job = sub.match(/^\/jobs\/(\d+)(\/close)?$/)
   if (job) {
-    const j = await env.DB.prepare(`SELECT id, title, status, created_by, pending_changes, ${COLS.join(', ')} FROM jobs WHERE id = ? AND client_company_id = ?`).bind(Number(job[1]), company.id).first<Record<string, string | number | null> & { id: number; title: string; status: string; created_by: string | null }>()
+    const j = await env.DB.prepare(`SELECT id, title, status, created_by, pending_changes, pending_changes_at, opening_date, ${COLS.join(', ')} FROM jobs WHERE id = ? AND client_company_id = ?`).bind(Number(job[1]), company.id).first<Record<string, string | number | null> & { id: number; title: string; status: string; created_by: string | null }>()
     if (!j) return fail('Vacancy not found', 404)
     if (!job[2] && req.method === 'PUT' && LIVE_STATUSES.includes(j.status)) {
-      const v = jobInput(await body())
+      const b = await body()
+      const v = jobInput(b, true, j.closing_date)
       if (typeof v === 'string') return fail(v)
+      // Positions left empty stay as they are (jobInput would make them 1).
+      if (j.openings == null && !String(b.openings ?? '').trim()) v.openings = null
+      if (v.closing_date && j.opening_date && String(v.closing_date) < String(j.opening_date)) return fail(`The closing date is before the opening date (${j.opening_date}).`)
       const now = (LIVE_NOW as readonly string[]).filter((k) => !same(v[k as keyof JobVals], j[k]))
       // The wording asked for, against the live advert: what differs waits; what matches it again drops out.
       const waiting: Record<string, unknown> = {}
       for (const k of COLS) if (!(LIVE_NOW as readonly string[]).includes(k) && !same(v[k], j[k])) waiting[k] = v[k]
       const hadWaiting = !!j.pending_changes
+      const asked = Object.keys(waiting).length ? JSON.stringify(waiting) : null
+      // The same request again (a retry, or only practical details changed) keeps its time, so a review in progress stays valid.
+      const changedAsk = asked !== (j.pending_changes ?? null)
       const stamp = nowIso()
-      await env.DB.prepare(`UPDATE jobs SET ${[...now.map((k) => `${k} = ?`), 'pending_changes = ?', 'pending_changes_at = ?', 'pending_changes_by = ?', 'updated_at = ?'].join(', ')} WHERE id = ?`)
-        .bind(...now.map((k) => v[k as keyof JobVals]), Object.keys(waiting).length ? JSON.stringify(waiting) : null, Object.keys(waiting).length ? stamp : null,
-          Object.keys(waiting).length ? `${a.name || a.email} (client)` : null, stamp, j.id).run()
+      // Only while it is still live, and only if the request wasn't changed or decided meanwhile.
+      const r = await env.DB.prepare(`UPDATE jobs SET ${[...now.map((k) => `${k} = ?`), ...(changedAsk ? ['pending_changes = ?', 'pending_changes_at = ?', 'pending_changes_by = ?'] : []), 'updated_at = ?'].join(', ')}
+          WHERE id = ? AND status IN ('open', 'paused') AND COALESCE(pending_changes_at, '') = ?`)
+        .bind(...now.map((k) => v[k as keyof JobVals]), ...(changedAsk ? [asked, asked ? stamp : null, asked ? `${a.name || a.email} (client)` : null] : []), stamp, j.id, j.pending_changes_at ?? '').run()
+      if (!r.meta.changes) return fail('This vacancy changed while you were editing it. Reload the page and try again.', 409)
       const label = (k: string) => JOB_LABELS[k] ?? k
       if (now.length) await logActivity(env, c.who, 'updated', 'job', j.id, `${company.name} changed their live vacancy ${j.title}: ${now.map(label).join(', ')}`, { source: 'website', category: 'recruitment' })
-      if (Object.keys(waiting).length) {
+      // Our team hears only of a new or changed request, not a retry of the same one.
+      if (changedAsk && asked) {
         await logActivity(env, c.who, 'updated', 'job', j.id, `${company.name} asked to change the wording of ${j.title}: ${Object.keys(waiting).map(label).join(', ')}`, { source: 'website', category: 'recruitment' })
         await notify(env, { perm: 'jobs.manage' }, { kind: 'approval', title: `${company.name} changed a live vacancy: ${j.title}`, body: `${Object.keys(waiting).map(label).join(', ')} · waiting for your review`, link: `#/jobs/${j.id}` })
-      } else if (hadWaiting) await logActivity(env, c.who, 'updated', 'job', j.id, `${company.name} withdrew their wording changes to ${j.title}`, { source: 'website', category: 'recruitment' })
+      } else if (changedAsk && hadWaiting) await logActivity(env, c.who, 'updated', 'job', j.id, `${company.name} withdrew their wording changes to ${j.title}`, { source: 'website', category: 'recruitment' })
       const data = await dashboard(c)
       return json({ ok: true, ...data, liveEdit: { now: now.map(label), review: Object.keys(waiting).map(label) } })
     }

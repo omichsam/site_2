@@ -361,7 +361,7 @@ function openJobRoute(arg) {
     // A live vacancy: start from the wording still waiting for review, if any, so nothing typed is lost.
     const waiting = j.pendingChanges || {}
     return openQuickPost(jobPosting(), { ...asPost(j), ...waiting }, { id: j.id, updateLabel: 'Save changes',
-      note: `The closing date, positions, location and how to apply change on the live vacancy at once. Other changes go to ${data.agency} for review first${Object.keys(waiting).length ? ' (your earlier changes, still waiting, are filled in below)' : ''}.` })
+      note: `The closing date, positions, location and how candidates apply change on the live vacancy at once. Other changes, including forwarding applications or a webhook, go to ${data.agency} for review first${Object.keys(waiting).length ? ' (your earlier changes, still waiting, are filled in below)' : ''}.` })
   }
   openQuickPost(jobPosting(), asPost(j), { id: j.id, note: j.status === 'draft' ? `${data.agency} sent this back with questions. Change it, then send it again.` : '' })
 }
