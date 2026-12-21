@@ -17,6 +17,7 @@ import Photo from '../components/Photo'
 import JumpTabs from '../components/JumpTabs'
 import Extra from '../components/Extra'
 import { copy } from '../content/copy'
+import JobText from '../components/JobText'
 
 const c = copy.careers
 
@@ -252,7 +253,7 @@ function JobDetails({ job }: { job: LiveJob }) {
   return (
     <details className={styles.jobDetails}>
       <summary>Read the full description</summary>
-      {job.description && job.description.split(/\n{2,}/).map((para, i) => <p key={i}>{para}</p>)}
+      {job.description && <JobText text={job.description} />}
       {lists.slice(0, 2).map(([title, items]) => items?.length ? (
         <div key={title}>
           <h4>{title}</h4>

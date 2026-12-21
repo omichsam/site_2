@@ -11,6 +11,7 @@ import { jobs as builtInJobs } from '../content/jobs'
 import { CRM_API, externalApply, useLiveCareers, type LiveJob } from '../lib/portal'
 import { longDate } from '../lib/format'
 import { copy } from '../content/copy'
+import JobText from '../components/JobText'
 
 const c = copy.jobs
 
@@ -197,7 +198,7 @@ function JobView({ job }: { job: LiveJob }) {
             {job.description && (
               <div className={styles.jobViewBlock}>
                 <h2>About the role</h2>
-                {job.description.split(/\n{2,}/).map((para, i) => <p key={i}>{para}</p>)}
+                <JobText text={job.description} />
               </div>
             )}
             {lists.slice(0, 2).map(([title, items]) => items?.length ? (
