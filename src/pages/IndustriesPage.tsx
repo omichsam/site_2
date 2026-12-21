@@ -7,13 +7,15 @@ import PageHero from '../components/PageHero'
 import { ArrowRightIcon, CheckIcon, PinIcon } from '../components/icons'
 import { industries } from '../content/industries'
 import { services } from '../content/services'
+import { pillars } from '../content/pillars'
 import Photo from '../components/Photo'
 import Extra from '../components/Extra'
 import { copy } from '../content/copy'
 
 const c = copy.industries
 
-const serviceSlug = (title: string) => services.find((s) => s.title === title)?.slug
+// A chip names a service group or a single service: either has its own page at /services/<slug>.
+const serviceSlug = (title: string) => [...pillars, ...services].find((s) => s.title === title)?.slug
 
 export default function IndustriesPage() {
 

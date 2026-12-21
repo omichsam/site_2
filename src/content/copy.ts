@@ -377,7 +377,7 @@ const defaults = {
   meta: {
     about: { title: 'About Us', description: 'Avenyra Global is a people-centred human resource outsourcing, recruitment and workforce solutions company based in Nairobi.' },
     services: { title: 'Our Services', description: 'Four workforce solutions for hiring in Kenya: global workforce and partner-enabled EOR support, remote staffing, human capital and HR, and workforce technology.' },
-    industries: { title: 'Industries', description: 'Workforce support for government, NGOs, financial services, healthcare, construction, manufacturing, hospitality, SMEs and corporates.' },
+    industries: { title: 'Who We Support – Global Workforce Solutions', description: 'Kenyan talent and teams for international and Kenya-based businesses, startups, BPOs, tech firms, professional services, workforce partners and NGOs.' },
     jobs: { title: 'Jobs', description: 'Open vacancies approved for publication by Avenyra Global. Read the full details and apply through your applicant account.' },
     talentPool: { title: 'Talent Pool', description: 'Join the Avenyra Global talent pool: share your details and CV once and we will contact you when a suitable role opens.' },
     careers: { title: 'Careers', description: 'View vacancies approved for publication by Avenyra Global, or register your CV for future opportunities in Kenya.' },
