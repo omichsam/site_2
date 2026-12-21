@@ -106,11 +106,14 @@ button.switch:disabled { opacity: .5; cursor: not-allowed; }
 .jp-status.ok { background: var(--okBg); color: var(--ok); }
 .jp-opts { display: grid; gap: 10px; }
 .jp-opt { display: flex; align-items: flex-start; gap: 14px; width: 100%; padding: 13px 15px; border: 1px solid var(--line); border-radius: 14px; background: #fff; text-align: left; cursor: pointer; font: inherit; color: var(--ink); transition: border-color .15s, box-shadow .15s, transform .15s; }
-.jp-opt:hover, .jp-opt:focus-visible { border-color: var(--peri); box-shadow: 0 8px 24px -16px rgba(28, 24, 48, .5); transform: translateY(-1px); }
+/* A light tint on hover, never the dark fill of a plain button (applicant.css), which hid the title. */
+.jp-opt:hover, .jp-opt:focus-visible { background: #F8F6FD; color: var(--ink); border-color: var(--peri); box-shadow: 0 8px 24px -16px rgba(28, 24, 48, .5); transform: translateY(-1px); }
+.jp-opt:hover .jp-opt-ic, .jp-opt:focus-visible .jp-opt-ic { background: var(--indigo); color: #fff; }
 .jp-opt-ic { display: grid; place-items: center; flex: none; width: 38px; height: 38px; border-radius: 11px; background: #EFEAFB; color: var(--indigo); }
 .jp-opt-ic svg { width: 20px; height: 20px; }
 .jp-opt-tx { display: grid; gap: 2px; }
-.jp-opt-tx b { font-size: 14.5px; color: var(--indigo); }
+.jp-opt-tx b { font-size: 15px; color: var(--indigo); }
+.jp-opt-tx .jp-fine { font-size: 13.5px; line-height: 1.5; color: #3F3A55; }
 .jp-assist { display: grid; gap: 4px; padding: 10px 12px; border-radius: 12px; background: #EFEAFB; }
 .jp-more { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; }
 .jp-more[open] > summary { margin-bottom: 10px; }
@@ -190,7 +193,10 @@ button.switch:disabled { opacity: .5; cursor: not-allowed; }
 .jp-apply { display: grid; gap: 10px; padding: 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--bg); }
 .jp-ways { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .jp-way { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: #fff; text-align: left; cursor: pointer; font: inherit; color: inherit; }
-.jp-way:hover:not(:disabled) { border-color: var(--peri); }
+/* Like the Post a job options: a light tint, never the dark fill of a plain button (applicant.css). */
+.jp-way:hover { background: #fff; color: inherit; }
+.jp-way:hover:not(:disabled), .jp-way:focus-visible { background: #F8F6FD; border-color: var(--peri); }
+.jp-way .jp-opt-tx .jp-fine { font-size: 12.5px; }
 .jp-way[aria-checked="true"] { border-color: var(--indigo); box-shadow: 0 0 0 1px var(--indigo) inset; }
 .jp-way b { font-size: 13.5px; }
 .jp-way-dot { flex: none; width: 16px; height: 16px; margin-top: 2px; border-radius: 50%; border: 2px solid var(--lineStrong); background: #fff; }
