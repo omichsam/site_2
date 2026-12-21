@@ -3419,3 +3419,14 @@ b.pv-title { font-size: 14.5px; }
 .cf-warn { display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 9px; margin: 0; padding: 10px 12px; border-radius: 12px; background: #FFF6E8; color: var(--orangeText); font-size: 13.5px; line-height: 1.45; }
 .cf-warn svg { width: 16px; height: 16px; margin-top: 2px; }
 .cf-acts { justify-content: flex-end; margin-top: 4px; }
+
+/* An employer's wording changes to a live vacancy, waiting for review. */
+.chg-panel { border-left: 4px solid #C98A00; }
+.chg-list { display: grid; gap: 6px 16px; margin: 0; }
+.chg-list dt { font-weight: 600; margin-top: 6px; }
+.chg-list dd { margin: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.chg-list dd > div { border-radius: 8px; padding: 8px 10px; min-width: 0; }
+.chg-list dd p { margin: 2px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 14em; overflow: auto; }
+.chg-old { background: #F6F5F8; }
+.chg-new { background: #EEF7F1; }
+@media (max-width: 700px) { .chg-list dd { grid-template-columns: 1fr; } }

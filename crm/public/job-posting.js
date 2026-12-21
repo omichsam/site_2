@@ -221,7 +221,7 @@ export function openQuickPost(cfg, p = {}, o = {}) {
     err.hidden = true
     const full = kind === 'send' // drafts (and "the full builder") need only a title
     const problem = !d.title.trim() ? 'Enter the job title.' : full && !d.summary.trim() ? 'Add a short summary: it is shown on the job card.'
-      : full && !d.description.trim() ? 'Add the “About the role” text.' : full && d.closingDate && d.closingDate < today(0) ? 'The closing date has already passed.' : full ? applyProblem((k) => d[k]) : ''
+      : full && !d.description.trim() ? 'Add the “About the role” text.' : full && d.closingDate && d.closingDate < today(0) && d.closingDate !== p.closingDate ? 'The closing date has already passed.' : full ? applyProblem((k) => d[k]) : ''
     if (problem) { err.textContent = problem; err.hidden = false; return }
     working = true
     try {
@@ -234,7 +234,7 @@ export function openQuickPost(cfg, p = {}, o = {}) {
       cfg.after(kind === 'send' ? (o.id ? 'updated' : 'created') : kind, out)
     } catch (x) { err.textContent = x.message; err.hidden = false } finally { working = false }
   }
-  const sendLabel = o.id ? (cfg.updateLabel || 'Save changes') : cfg.canPublish ? 'Publish now' : (cfg.sendLabel || 'Send for approval')
+  const sendLabel = o.id ? (o.updateLabel || cfg.updateLabel || 'Save changes') : cfg.canPublish ? 'Publish now' : (cfg.sendLabel || 'Send for approval')
   const close = openDialog(o.title || (o.id ? `Change: ${d.title}` : 'Quick post'), h('div', { class: 'jp jp-stack jp-quick' },
     o.note ? h('p', { class: 'jp-status ok', text: o.note }) : p.title && !o.id && !draftId ? h('p', { class: 'jp-status ok', text: 'Filled in for you. Check each box before sending.' }) : null,
     box, err,

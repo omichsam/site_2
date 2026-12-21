@@ -17,6 +17,7 @@ export interface JobRow {
   responsibilities: string | null; qualifications: string | null; education: string | null; certifications: string | null; skills: string | null; benefits: string | null
   reporting_line: string | null; experience: string | null; competencies: string | null; criteria: string | null; screening: string | null; required_docs: string | null
   form_std: number; form_version: number; questions: string | null; form_fields: string | null
+  pending_changes?: string | null; pending_changes_at?: string | null; pending_changes_by?: string | null
   hiring_manager: string | null; recruiter: string | null; opening_date: string | null; closing_date: string | null; interview_from: string | null; interview_to: string | null
   requested_by: string | null; request_reason: string | null; budget: string | null; approver: string | null; approval_note: string | null
   apply_method: string | null; apply_url: string | null; apply_email: string | null; apply_cv: string | null; apply_forward: string | null; apply_hook: string | null
@@ -309,13 +310,14 @@ async function afterStatus(env: Env, me: User, job: { id: number; title: string;
 
 const IMPORT_MAX = 100
 /** Names for the activity log's before-and-after view. */
-const JOB_LABELS: Record<string, string> = { ref: 'Reference', title: 'Job title', field: 'Career field', department: 'Department', location: 'Location', work_mode: 'Work arrangement',
+export const JOB_LABELS: Record<string, string> = { ref: 'Reference', title: 'Job title', field: 'Career field', department: 'Department', location: 'Location', work_mode: 'Work arrangement',
   employment_type: 'Employment type', salary: 'Salary', currency: 'Currency', salary_min: 'Salary from', salary_max: 'Salary to', salary_period: 'Salary period', show_salary: 'Salary shown',
   openings: 'Positions', summary: 'Summary', description: 'Description', responsibilities: 'Responsibilities', qualifications: 'Qualifications', education: 'Education',
   certifications: 'Certifications', skills: 'Skills', benefits: 'Benefits', reporting_line: 'Reports to', experience: 'Experience', competencies: 'Competencies',
   criteria: 'Interview scorecard', screening: 'Screening criteria', required_docs: 'Required documents', questions: 'Application questions', form_fields: 'Application form',
   hiring_manager: 'Hiring manager', recruiter: 'Recruitment officer', opening_date: 'Opening date', closing_date: 'Closing date', interview_from: 'Interviews from',
-  interview_to: 'Interviews to', requested_by: 'Requested by', request_reason: 'Reason for the vacancy', budget: 'Budget', approver: 'Approver', client_company_id: 'Client company' }
+  interview_to: 'Interviews to', requested_by: 'Requested by', request_reason: 'Reason for the vacancy', budget: 'Budget', approver: 'Approver', client_company_id: 'Client company',
+  apply_method: 'How to apply', apply_url: 'Application page', apply_email: 'Application email', apply_cv: 'CV', apply_forward: 'Forward applications to', apply_hook: 'Application webhook' }
 
 /** Saves a new vacancy (from the editor, a quick post or an import). Returns what was made, or a message. */
 async function createJob(env: Env, s: Settings, me: User, v: { cols: JobCols; status: JobStatus }, imported = false) {
@@ -335,6 +337,16 @@ async function createJob(env: Env, s: Settings, me: User, v: { cols: JobCols; st
   await logActivity(env, me.name, 'created', 'job', id, `${imported ? 'Imported' : 'Created'} vacancy ${c.title} (${c.ref}, ${STATUS_NAME[st]})`)
   await afterStatus(env, me, { id, title: String(c.title), created_by: me.name, approver: c.approver as string | null }, null, st)
   return { id, slug, status: st, ref: c.ref }
+}
+
+/** An employer's wording changes to a live vacancy, against what the advert says now. */
+function pendingChanges(job: JobRow): { key: string; label: string; from: unknown; to: unknown }[] | null {
+  const raw = (job as unknown as Record<string, unknown>).pending_changes
+  if (!raw) return null
+  const o = parse<Record<string, unknown>>(String(raw), {})
+  const cur = job as unknown as Record<string, unknown>
+  const list = Object.entries(o).filter(([k]) => EDIT_COLS.includes(k as (typeof EDIT_COLS)[number])).map(([key, to]) => ({ key, label: JOB_LABELS[key] ?? key, from: cur[key] ?? null, to }))
+  return list.length ? list : null
 }
 
 export async function jobsRoute(req: Request, env: Env, path: string, me: User) {
@@ -392,7 +404,7 @@ export async function jobsRoute(req: Request, env: Env, path: string, me: User) 
     if (made.length) await logActivity(env, me.name, 'created', 'job', made[0].id!, `Imported ${made.length} ${made.length === 1 ? 'vacancy' : 'vacancies'} from a spreadsheet`)
     return json({ ok: true, rows, created: made.length, failed: rows.filter((r) => !r.ok).length })
   }
-  const m = path.match(/^\/api\/portal\/jobs\/(\d+)(\/status|\/duplicate|\/close)?$/)
+  const m = path.match(/^\/api\/portal\/jobs\/(\d+)(\/status|\/duplicate|\/close|\/changes)?$/)
   if (!m) return fail('Not found', 404)
   const job = await env.DB.prepare('SELECT * FROM jobs WHERE id = ?').bind(Number(m[1])).first<JobRow>()
   if (!job) return fail('Job not found', 404)
@@ -434,7 +446,7 @@ export async function jobsRoute(req: Request, env: Env, path: string, me: User) 
     return json({
       ok: true, job: { ...job, questions: job.questions != null ? parse(job.questions, []) : null, form_fields: job.form_fields ? parse(job.form_fields, null) : null, criteria: job.criteria ? parse(job.criteria, null) : null,
         screening: job.screening ? parse(job.screening, null) : null, required_docs: job.required_docs ? parse(job.required_docs, null) : null },
-      form: jobForm(s, job), criteria, screening: screeningOf(s, job), versions: versions.results, history: history.results,
+      pendingChanges: pendingChanges(job), form: jobForm(s, job), criteria, screening: screeningOf(s, job), versions: versions.results, history: history.results,
       applications: apps.results.map((a) => ({ ...a, stage: stageOf(s, { form: 'cv', stage: a.stage, status: a.status }), ...summary(String((a as { ref?: string }).ref)) })),
       tasks: tasks.results,
       canPublish: can(me, 'jobs.publish') || !s.recruitment.requireApproval,
@@ -442,6 +454,34 @@ export async function jobsRoute(req: Request, env: Env, path: string, me: User) 
   }
   if (!can(me, 'jobs.manage') && !((m[2] === '/status' || m[2] === '/close') && can(me, 'jobs.publish'))) return denied('change vacancies')
 
+  // The employer's wording changes to their live vacancy: put them on the advert, or decline them.
+  if (m[2] === '/changes' && req.method === 'POST') {
+    const b = (await req.json().catch(() => ({}))) as Record<string, unknown>
+    const list = pendingChanges(job)
+    if (!list) return fail('There are no changes waiting on this vacancy.', 409)
+    // The request the person reviewed (required): if the employer changed it since, show them the new one first.
+    if (!b.at || b.at !== job.pending_changes_at) return fail('The employer changed this request since you opened it. Reload the vacancy to see it.', 409)
+    const note = clean(b.note, 300)
+    const now = nowIso()
+    if (b.action === 'apply') {
+      // Checked when the employer saved them (employer.ts jobInput), so written as they are.
+      // Clearing the salary text keeps the salary private: without this, a range set by our team would show instead.
+      const hideSalary = list.some((x) => x.key === 'salary' && !String(x.to ?? '').trim())
+      const r = await env.DB.prepare(`UPDATE jobs SET ${list.map((x) => `${x.key} = ?`).join(', ')}${hideSalary ? ', show_salary = 0' : ''}, pending_changes = NULL, pending_changes_at = NULL, pending_changes_by = NULL, updated_at = ?
+          WHERE id = ? AND pending_changes_at = ?`).bind(...list.map((x) => x.to ?? null), now, job.id, b.at).run()
+      if (!r.meta.changes) return fail('The employer changed this request since you opened it. Reload the vacancy to see it.', 409)
+      await logActivity(env, me.name, 'updated', 'job', job.id, `Applied ${job.pending_changes_by ?? 'the employer'}’s changes to ${job.title}${note ? ` (${note})` : ''}`,
+        { ref: job.ref, changes: list.map((x) => ({ field: x.label, from: x.from, to: x.to })) })
+      return json({ ok: true, applied: list.length })
+    }
+    if (b.action === 'decline') {
+      const r = await env.DB.prepare('UPDATE jobs SET pending_changes = NULL, pending_changes_at = NULL, pending_changes_by = NULL, updated_at = ? WHERE id = ? AND pending_changes_at = ?').bind(now, job.id, b.at).run()
+      if (!r.meta.changes) return fail('The employer changed this request since you opened it. Reload the vacancy to see it.', 409)
+      await logActivity(env, me.name, 'updated', 'job', job.id, `Declined ${job.pending_changes_by ?? 'the employer'}’s changes to ${job.title}: ${list.map((x) => x.label).join(', ')}${note ? ` (${note})` : ''}`, { ref: job.ref })
+      return json({ ok: true, declined: list.length })
+    }
+    return fail('Choose apply or decline.')
+  }
   if (m[2] === '/duplicate' && req.method === 'POST') {
     const slug = slugify(job.title)
     const copy = EDIT_COLS.filter((k) => !['ref', 'title', 'requested_by', 'approver', 'opening_date', 'closing_date', 'interview_from', 'interview_to'].includes(k))

@@ -269,6 +269,7 @@ function jobCard(j) {
       h('span', { class: `pill ${JOB_TONE[j.status] ?? ''}`, text: j.statusLabel })),
     j.status === 'draft' ? h('p', { class: 'note warn', text: `${data.agency} sent this back with questions. We’ll be in touch; change it and send it again when you’re ready.` }) : null,
     j.status === 'pending' ? h('p', { class: 'note', text: `${data.agency} is reviewing this vacancy. You can still change it until it’s published.` }) : null,
+    j.pendingChanges ? h('p', { class: 'note', text: `${data.agency} is reviewing your changes to the wording (sent ${ago(j.pendingSince)}). The live vacancy keeps its current wording until then.` }) : null,
     h('div', { class: 'job-stats' },
       h('span', {}, h('b', { text: String(j.applications) }), ' applied'),
       ...st.filter(([s]) => s.key !== 'new' && s.key !== 'declined').map(([s, n]) => h('span', {}, h('b', { text: String(n) }), ` ${s.label.toLowerCase()}`))),
@@ -322,16 +323,26 @@ function jobPosting() {
     after: (kind, out) => {
       history.replaceState(null, '', '#jobs')
       if (kind === 'created') take(out, `Thank you. The vacancy is with ${data.agency} for review.`)
-      else if (kind === 'updated') take(out, 'Saved. It’s with our team for review.')
+      else if (kind === 'updated') take(out, liveEditNote(out.liveEdit))
       else if (kind === 'draft') reload('Draft saved. Only your company can see it.')
       else reload(`Imported ${out.created} ${out.created === 1 ? 'vacancy' : 'vacancies'}.`)
     },
   }
 }
-/** A vacancy in the dialogs' terms (for changing or copying it). */
+/** What happened when a vacancy was changed: on a live one, some changes show at once and the wording waits. */
+function liveEditNote(e) {
+  if (!e) return 'Saved. It’s with our team for review.'
+  const list = (x) => x.join(', ').toLowerCase()
+  if (e.now.length && e.review.length) return `Saved. ${list(e.now)} changed on the live vacancy; ${data.agency} will review the new ${list(e.review)}.`
+  if (e.now.length) return `Saved. The live vacancy now shows the new ${list(e.now)}.`
+  if (e.review.length) return `Saved. ${data.agency} will review the new ${list(e.review)}; the vacancy keeps its current wording until then.`
+  return 'Saved. Nothing had changed.'
+}
+/** A vacancy in the dialogs' terms (for changing or copying it). How to apply goes too, so a change doesn't reset it. */
 const asPost = (j) => ({ title: j.title, field: j.field, department: j.department, location: j.location, workMode: j.workMode, employmentType: j.type, salary: j.salary,
   openings: j.openings, closingDate: j.closing, reportingLine: j.reportingLine, summary: j.summary, description: j.description, responsibilities: j.responsibilities,
-  qualifications: j.qualifications, education: j.education, experience: j.experience, skills: j.skills, competencies: j.competencies, certifications: j.certifications, benefits: j.benefits })
+  qualifications: j.qualifications, education: j.education, experience: j.experience, skills: j.skills, competencies: j.competencies, certifications: j.certifications, benefits: j.benefits,
+  applyMethod: j.applyMethod, applyUrl: j.applyUrl || '', applyEmail: j.applyEmail || '', applyCv: j.applyCv, applyForward: j.applyForward || '', applyHook: j.applyHook || '' })
 const copyJob = (j) => openQuickPost(jobPosting(), { ...asPost(j), closingDate: '' }, { title: `Copy of ${j.title}`, note: 'A copy of an earlier vacancy. Change what’s different, then send it.' })
 const openDraft = (d) => openQuickPost(jobPosting(), d.data, { draftId: d.id, title: d.title ? `Draft: ${d.title}` : 'Draft vacancy' })
 
@@ -345,7 +356,13 @@ function openJobRoute(arg) {
   if (d) { const x = (data.drafts || []).find((y) => String(y.id) === d[1]); return x ? openDraft(x) : flash('That draft no longer exists.', true) }
   const j = data.jobs.find((x) => String(x.id) === arg)
   if (!j) return flash('That vacancy wasn’t found.', true)
-  if (!j.editable) return flash(`“${j.title}” is published. Ask ${data.agency} for any change.`, true)
+  if (!j.editable) return flash(`“${j.title}” is closed. Ask ${data.agency} for any change.`, true)
+  if (['open', 'paused'].includes(j.status)) {
+    // A live vacancy: start from the wording still waiting for review, if any, so nothing typed is lost.
+    const waiting = j.pendingChanges || {}
+    return openQuickPost(jobPosting(), { ...asPost(j), ...waiting }, { id: j.id, updateLabel: 'Save changes',
+      note: `The closing date, positions, location and how candidates apply change on the live vacancy at once. Other changes, including forwarding applications or a webhook, go to ${data.agency} for review first${Object.keys(waiting).length ? ' (your earlier changes, still waiting, are filled in below)' : ''}.` })
+  }
   openQuickPost(jobPosting(), asPost(j), { id: j.id, note: j.status === 'draft' ? `${data.agency} sent this back with questions. Change it, then send it again.` : '' })
 }
 
