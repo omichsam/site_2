@@ -19,7 +19,7 @@ export const defaultSettings = {
     wordmarkAccent: 'Global',
     tagline: 'New Avenues. Shared Growth.',
     /** One line under the logo in the footer. */
-    footerBlurb: 'Human resource outsourcing, recruitment and workforce solutions.',
+    footerBlurb: 'Kenyan talent for businesses worldwide.',
     themeColor: '#271e60',
   },
   contact: {
@@ -85,21 +85,21 @@ export const defaultSettings = {
     ctaEnabled: true,
     ctaEyebrow: 'Let’s talk',
     ctaTitle: 'Ready to build your team in Kenya?',
-    ctaText:
-      'Tell us which roles you need, how your team will work and where you need support. We will help you shape the right recruitment, staffing and workforce management approach.',
+    ctaText: 'Talent, remote teams, payroll and HR in Kenya, handled for you.',
     ctaButton: 'Request a Solution',
     ctaHref: '/contact?enquiry=consultation',
     /** Shown after © year. */
     copyright: 'Avenyra Global. All rights reserved.',
     showVersion: true,
     companyLinks: [
-      { label: 'About Us', href: '/about', visible: true },
+      { label: 'About', href: '/about', visible: true },
       { label: 'Industries', href: '/industries', visible: true },
       { label: 'Careers', href: '/careers', visible: true },
       { label: 'Jobs', href: '/jobs', visible: true },
-      { label: 'Talent Pool', href: '/talent-pool', visible: true },
+      // Careers leads to the talent pool; the footer keeps to the main pages.
+      { label: 'Talent Pool', href: '/talent-pool', visible: false },
       { label: 'Insights', href: '/insights', visible: true },
-      { label: 'Contact Us', href: '/contact', visible: true },
+      { label: 'Contact', href: '/contact', visible: true },
     ] as NavItem[],
   },
   seo: {

@@ -6,7 +6,7 @@
     "wordmarkLead": "Avenyra",
     "wordmarkAccent": "Global",
     "tagline": "New Avenues. Shared Growth.",
-    "footerBlurb": "Human resource outsourcing, recruitment and workforce solutions.",
+    "footerBlurb": "Kenyan talent for businesses worldwide.",
     "themeColor": "#271e60"
    },
    "contact": {
@@ -104,14 +104,14 @@
     "ctaEnabled": true,
     "ctaEyebrow": "Let’s talk",
     "ctaTitle": "Ready to build your team in Kenya?",
-    "ctaText": "Tell us which roles you need, how your team will work and where you need support. We will help you shape the right recruitment, staffing and workforce management approach.",
+    "ctaText": "Talent, remote teams, payroll and HR in Kenya, handled for you.",
     "ctaButton": "Request a Solution",
     "ctaHref": "/contact?enquiry=consultation",
     "copyright": "Avenyra Global. All rights reserved.",
     "showVersion": true,
     "companyLinks": [
      {
-      "label": "About Us",
+      "label": "About",
       "href": "/about",
       "visible": true
      },
@@ -133,7 +133,7 @@
      {
       "label": "Talent Pool",
       "href": "/talent-pool",
-      "visible": true
+      "visible": false
      },
      {
       "label": "Insights",
@@ -141,7 +141,7 @@
       "visible": true
      },
      {
-      "label": "Contact Us",
+      "label": "Contact",
       "href": "/contact",
       "visible": true
      }

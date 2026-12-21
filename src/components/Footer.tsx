@@ -36,9 +36,6 @@ export default function Footer() {
             <Link to={f.ctaHref} className={`${styles.btn} ${styles.btnPrimary}`}>
               {f.ctaButton} <ArrowRightIcon />
             </Link>
-            <a href={`mailto:${CONTACT.email}`} className={styles.footCtaMail}>
-              <EnvelopeIcon /> {CONTACT.email}
-            </a>
           </div>
         </div>}
 
@@ -60,7 +57,6 @@ export default function Footer() {
                 {pillars.filter((pillar) => linkLive(`/services/${pillar.slug}`)).map((pillar) => (
                   <li key={pillar.slug}><Link to={`/services/${pillar.slug}`}>{pillar.title}</Link></li>
                 ))}
-                {linkLive('/services/recruitment-talent-acquisition') && <li><Link to="/services/recruitment-talent-acquisition">Recruitment</Link></li>}
                 {linkLive('/services') && <li><Link to="/services">All services</Link></li>}
               </ul>
             </MobileCollapse>

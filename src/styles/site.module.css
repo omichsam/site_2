@@ -561,8 +561,6 @@
 .footCta h2 { margin: 8px 0 6px; font-size: var(--fs-h2-sm); line-height: var(--lh-heading); color: var(--white); }
 .footCta p { margin: 0; color: rgba(255,255,255,.7); font-size: 15px; }
 .footCtaActions { display: flex; flex-direction: column; align-items: flex-end; gap: 12px; flex-shrink: 0; }
-.footCtaMail { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; color: rgba(255,255,255,.75); transition: color .2s; }
-.footCtaMail:hover { color: var(--white); }
 
 .footTop { display: grid; grid-template-columns: 1.3fr 1.1fr .8fr 1.1fr; gap: 40px; padding-bottom: 44px; border-bottom: 1px solid rgba(255,255,255,.12); }
 .footBrand .brand { margin-bottom: 18px; color: var(--white); }
@@ -1020,7 +1018,6 @@
   .footTop { grid-template-columns: 1fr; }
   .footCta { padding: 28px 22px; margin-bottom: 44px; border-radius: 18px; }
   .footCtaActions, .footCtaActions .btn { width: 100%; justify-content: center; }
-  .footCtaMail { justify-content: center; width: 100%; }
   .footTopBtn { margin-left: auto; }
   .section { padding: 64px 0; }
 }
