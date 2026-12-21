@@ -67,6 +67,7 @@ const SYSTEM = `You help a recruitment team in Nairobi, Kenya write job adverts 
 Write in plain, friendly British English. Use Kenyan context where it matters (for example KES salaries, PAYE, NSSF, SHIF, the Housing Levy, professional bodies such as ICPAK, IHRM, KISM, EBK, NCK).
 Everything you write is a draft that a recruiter reviews before anything is published.
 Application questions must be job-related, fair and lawful. Never ask about age, date of birth, gender, marital or family status, pregnancy, religion, tribe or ethnicity, nationality beyond the legal right to work, health or disability (except whether they can perform essential duties with or without adjustments), or political views.
+Follow the vacancy as drafted: the job, its field and its level come from the title and what is already written. Never turn it into a different kind of job (for example an HR role because the text mentions recruitment or an HR email address), and keep the employer's own requirements and wording where they are given.
 Do not repeat what the standard form already asks: name, email, phone, CV, location, highest qualification, total years of experience, LinkedIn, salary expectation, notice period and cover letter.`
 
 type Job = Record<string, string>
@@ -133,7 +134,7 @@ export async function assistRoute(req: Request, env: Env, me: User) {
   const raw = (b.job ?? {}) as Record<string, unknown>
   const job: Job = {}
   for (const k of ['title', 'field', 'department', 'location', 'workMode', 'employmentType', 'seniority', 'summary', 'description', 'responsibilities', 'qualifications', 'experience', 'skills', 'competencies'])
-    job[k] = clean(raw[k], k === 'description' ? 4000 : 1500, true)
+    job[k] = clean(raw[k], k === 'description' ? 8000 : 1500, true)
   if (!job.title) return fail('Enter the job title first.')
   const lists = (b.lists ?? {}) as Record<string, unknown>
   const fields = cleanList(lists.fields, 30, 80), employmentTypes = cleanList(lists.employmentTypes, 20, 80), workModes = cleanList(lists.workModes, 10, 80)
@@ -166,9 +167,9 @@ export async function assistRoute(req: Request, env: Env, me: User) {
   } else if (task === 'describe') {
     const r = await run(
       () => askClaude(ai!.key, DescribeSchema, `Write the job description for this vacancy. Keep what is already written in mind and improve on it; do not invent a salary, benefits or a company name.\n\n${jobText(job)}${focus ? `\n\nNotes from the recruiter: ${focus}` : ''}`, 'medium'),
-      () => libraryDescribe(job.title, text))
+      () => libraryDescribe(job, focus))
     result = {
-      summary: clean(r.summary, 400), description: clean(r.description, 4000, true), responsibilities: cleanList(r.responsibilities, 10), qualifications: cleanList(r.qualifications, 8),
+      summary: clean(r.summary, 400), description: clean(r.description, 8000, true), responsibilities: cleanList(r.responsibilities, 15), qualifications: cleanList(r.qualifications, 15),
       experience: clean(r.experience, 400), skills: cleanList(r.skills, 10, 120), competencies: cleanList(r.competencies, 8, 120),
     }
   } else if (task === 'questions') {

@@ -1,6 +1,9 @@
 // The built-in role library: suggestions for common jobs, used when no AI key is set up
-// (and whenever the AI can't be reached). Matching is by words in the job title.
+// (and whenever the AI can't be reached). Matching is by words in the job title; the vacancy's text
+// counts only when it clearly points at one kind of job. What the draft already says comes first:
+// suggestions fill in what it doesn't have (libraryDescribe).
 import type { QuestionType } from './settings'
+import { parseJobText } from './job-parse'
 
 export type Level = 'entry' | 'intermediate' | 'senior'
 export interface SuggestedQuestion {
@@ -17,6 +20,25 @@ const q = (label: string, type: QuestionType, why: string, options: string[] = [
   ({ label, type, options, required: true, preferred: '', why, ...extra })
 
 const FAMILIES: Family[] = [
+  {
+    // Graduate, trainee and intern posts. With a profession in the title too ("Accounts Graduate
+    // Trainee"), familyOf takes the profession's content with this family's experience and questions.
+    // No employment type: a graduate post may be permanent, a contract or an internship.
+    key: 'trainee', match: /\b(graduate|trainee|intern|internship|apprentice(ship)?|attach(é|e|ment)|fresh graduate)s?\b/i, field: 'General', department: '', employmentType: '',
+    summary: 'A structured programme for recent graduates: learn on the job, with mentoring and real responsibility from the start.',
+    skills: ['Written and spoken communication', 'Microsoft Office or Google Workspace', 'Teamwork', 'Problem solving', 'Time management'],
+    responsibilities: ['Learn the business through placements across teams', 'Contribute to real projects with guidance from a mentor', 'Complete the programme’s training and development activities', 'Prepare short reports and presentations on your work', 'Take part in regular performance check-ins'],
+    qualifications: ['A recently completed diploma or degree', 'Good written and spoken English', 'Good computer skills'],
+    experience: 'No prior full-time work experience is needed.',
+    competencies: ['Eagerness to learn', 'Initiative', 'Communication', 'Integrity'],
+    questions: [
+      q('When did you complete your studies?', 'date', 'Checks the programme’s graduation window.'),
+      q('What did you study, and at which institution?', 'text', 'Shows the background they bring.'),
+      q('Why do you want to join this programme?', 'long', 'Motivation is the best signal for a trainee.'),
+      q('Tell us about a project, attachment or activity you are proud of.', 'long', 'Evidence of initiative without work experience.'),
+      q('Can you work from either of the programme’s locations?', 'yesno', 'Placements may be in more than one place.', [], { required: false }),
+    ],
+  },
   {
     key: 'payroll', match: /payroll|salar(y|ies) admin/i, field: 'Finance & Payroll', department: 'Finance', employmentType: 'Permanent',
     summary: 'Run accurate, on-time payroll and keep every statutory deduction compliant.',
@@ -249,8 +271,24 @@ const GENERIC: Omit<Family, 'key' | 'match'> = {
   ],
 }
 
-/** The family a job title belongs to, or null. */
-export const familyOf = (title: string, text = '') => FAMILIES.find((f) => f.match.test(title)) ?? FAMILIES.find((f) => f.match.test(text)) ?? null
+/**
+ * The family a job belongs to, or null. The title decides. The text decides only when one family is
+ * clearly named in it at least twice, and more than any other: a single word such as "recruitment"
+ * in an email address must not turn a graduate programme into an HR job.
+ */
+export function familyOf(title: string, text = ''): Family | null {
+  const trainee = FAMILIES.find((f) => f.key === 'trainee')!
+  const profession = FAMILIES.find((f) => f.key !== 'trainee' && f.match.test(title))
+  if (profession && trainee.match.test(title)) {
+    // "HR Graduate Trainee": the profession's work, at a trainee's level.
+    return { ...profession, experience: trainee.experience, questions: [...trainee.questions.slice(0, 2), ...profession.questions] }
+  }
+  const byTitle = profession ?? (trainee.match.test(title) ? trainee : undefined)
+  if (byTitle || !text) return byTitle ?? null
+  const plain = text.replace(/\S+@\S+|https?:\/\/\S+|www\.\S+/gi, ' ')
+  const scored = FAMILIES.map((f) => ({ f, n: (plain.match(new RegExp(f.match.source, 'gi')) || []).length })).sort((a, b) => b.n - a.n)
+  return scored[0].n >= 2 && scored[0].n > (scored[1]?.n ?? 0) ? scored[0].f : null
+}
 
 /** Years of experience answers that fit the level. */
 export function yearsOptions(level: Level) {
@@ -271,11 +309,37 @@ export function librarySuggest(title: string) {
   return { field: f.field, department: f.department, employmentType: f.employmentType, skills: f.skills, matched: 'key' in f ? f.key : null }
 }
 
-export function libraryDescribe(title: string, text: string) {
+const lines = (v: string | undefined) => (v || '').split('\n').map((x) => x.trim()).filter(Boolean)
+const lower = (x: string) => x.charAt(0).toLowerCase() + x.slice(1)
+
+/**
+ * A description for the vacancy as drafted. Whatever the draft already has is kept and tidied: lists
+ * written into "About the role" ("Trainees will:", "To qualify, you must:") become the
+ * responsibilities and qualifications, and its own opening stays the description. The library fills
+ * only what is missing, from the matching kind of job, or general wording when none matches.
+ */
+export function libraryDescribe(job: Record<string, string>, notes = '') {
+  const title = job.title || ''
+  const draft = parseJobText(`Job title: ${title}\n${job.description || ''}`)
+  const text = [job.description, job.responsibilities, job.qualifications, job.skills, notes].join('\n')
   const f = familyOf(title, text) ?? GENERIC
+  // What the vacancy already lists, then what its text adds (once each); the library only when neither has any.
+  const pick = (own: string | undefined, found: string, fallback: string[]) => {
+    const seen = new Set<string>()
+    const mine = [...lines(own), ...lines(found)].filter((x) => { const k = x.toLowerCase().replace(/[.;,\s]+$/, ''); if (seen.has(k)) return false; seen.add(k); return true })
+    return mine.length ? mine : fallback
+  }
+  const responsibilities = pick(job.responsibilities, draft.responsibilities, f.responsibilities)
+  const own = draft.description.trim()
+  const description = own || `In this role you will ${lower(responsibilities[0])}${responsibilities[1] ? ` and ${lower(responsibilities[1])}` : ''}. ${f.summary}`
   return {
-    summary: f.summary, description: `As ${/^[aeiou]/i.test(title) ? 'an' : 'a'} ${title || 'team member'}, you will ${f.responsibilities[0].charAt(0).toLowerCase()}${f.responsibilities[0].slice(1)} and ${f.responsibilities[1].charAt(0).toLowerCase()}${f.responsibilities[1].slice(1)}. ${f.summary}`,
-    responsibilities: f.responsibilities, qualifications: f.qualifications, experience: f.experience, skills: f.skills, competencies: f.competencies,
+    summary: job.summary || (own ? draft.summary : '') || f.summary,
+    description,
+    responsibilities,
+    qualifications: pick(job.qualifications, [draft.qualifications, draft.education].filter(Boolean).join('\n'), f.qualifications),
+    experience: job.experience || draft.experience || f.experience,
+    skills: pick(job.skills, draft.skills, f.skills),
+    competencies: pick(job.competencies, draft.competencies, f.competencies),
     matched: 'key' in f ? f.key : null,
   }
 }

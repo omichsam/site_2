@@ -10,7 +10,7 @@
     "deploy": "wrangler deploy",
     "typecheck": "tsc --noEmit",
     "test": "node --test --test-concurrency=1 \"tests/*.test.mjs\"",
-    "test:unit": "node --test tests/calc.test.mjs tests/check-first.test.mjs"
+    "test:unit": "node --test tests/calc.test.mjs tests/check-first.test.mjs tests/role-library.test.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.17.0",
