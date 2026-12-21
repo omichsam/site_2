@@ -19,6 +19,23 @@ ErrorDocument 404 /404.html
 
   # Never serve the deploy tool's state file.
   RewriteRule (^|/)\.ftp-deploy-sync-state\.json$ - [F,L]
+
+  # Old single-service pages, archived in the portal on 2026-12-20, go to the service group that now
+  # covers them (permanent, so search engines move them over). Only while the page is not built:
+  # restore a service in Website → Archive and its own page is served again.
+  # recruitment-talent-acquisition and payroll-management need nothing: a group has the same address.
+  RewriteCond %{DOCUMENT_ROOT}/services/$1/index.html !-f
+  RewriteRule ^services/(hr-outsourcing)/?$ /services/hr-solutions-advisory/ [L,R=301]
+  RewriteCond %{DOCUMENT_ROOT}/services/$1/index.html !-f
+  RewriteRule ^services/(hr-advisory-compliance)/?$ /services/hr-solutions-advisory/ [L,R=301]
+  RewriteCond %{DOCUMENT_ROOT}/services/$1/index.html !-f
+  RewriteRule ^services/(training-development)/?$ /services/hr-solutions-advisory/ [L,R=301]
+  RewriteCond %{DOCUMENT_ROOT}/services/$1/index.html !-f
+  RewriteRule ^services/(contract-workforce-management)/?$ /services/managed-teams/ [L,R=301]
+  RewriteCond %{DOCUMENT_ROOT}/services/$1/index.html !-f
+  RewriteRule ^services/(temporary-staffing)/?$ /services/recruitment-talent-acquisition/ [L,R=301]
+  RewriteCond %{DOCUMENT_ROOT}/services/$1/index.html !-f
+  RewriteRule ^services/(employee-benefits-administration)/?$ /services/payroll-management/ [L,R=301]
 </IfModule>
 
 # Every page is a prerendered folder with an index.html, so /about becomes /about/
