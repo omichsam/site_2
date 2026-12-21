@@ -18,7 +18,7 @@ import { imageData, meSettings, servePicture, type Account } from './portals'
 import { extractJob } from './assist'
 import { planInterviews, readPlan } from './ats'
 import { dueReports, readSchedule } from './scheduling'
-import { nextRef, readJob, slugify } from './recruitment'
+import { JOB_LABELS, nextRef, readJob, slugify } from './recruitment'
 import { employerPolicy, PLAN_FEATURES, settings, type EmployerPlan, type PlanFeature, type Settings } from './settings'
 import { type Env, clean, fail, isEmail, json, nowIso, overLimit, randomHex } from './util'
 
@@ -187,7 +187,7 @@ async function dashboard(c: Ctx) {
   const { env, s, a, company } = c
   const jobs = (await env.DB.prepare(`SELECT id, ref, slug, title, field, department, location, work_mode, employment_type, salary, openings, summary, description, responsibilities, qualifications, skills, benefits,
       education, experience, competencies, certifications, reporting_line, apply_method, apply_url, apply_email, apply_cv, apply_forward, apply_hook,
-      status, published_at, closing_date, created_at, created_by FROM jobs WHERE client_company_id = ? ORDER BY CASE status WHEN 'open' THEN 0 WHEN 'pending' THEN 1 WHEN 'draft' THEN 2 WHEN 'paused' THEN 3 ELSE 4 END, created_at DESC LIMIT 200`)
+      status, published_at, closing_date, created_at, created_by, pending_changes, pending_changes_at FROM jobs WHERE client_company_id = ? ORDER BY CASE status WHEN 'open' THEN 0 WHEN 'pending' THEN 1 WHEN 'draft' THEN 2 WHEN 'paused' THEN 3 ELSE 4 END, created_at DESC LIMIT 200`)
     .bind(company.id).all<Record<string, string | number | null>>()).results
   const totals = (await env.DB.prepare(`SELECT e.job_id, COUNT(*) AS n FROM enquiries e JOIN jobs j ON j.id = e.job_id WHERE j.client_company_id = ? AND e.form = 'cv' AND e.withdrawn_at IS NULL
       AND COALESCE(e.mail_folder, '') NOT IN ('spam', 'trash') GROUP BY e.job_id`).bind(company.id).all<{ job_id: number; n: number }>()).results
@@ -242,7 +242,9 @@ async function dashboard(c: Ctx) {
       department: j.department, education: j.education, experience: j.experience, competencies: j.competencies, certifications: j.certifications, reportingLine: j.reporting_line,
       applyMethod: j.apply_method || 'portal', applyUrl: j.apply_url, applyEmail: j.apply_email, applyCv: j.apply_cv || 'upload', applyForward: j.apply_forward, applyHook: j.apply_hook,
       status: j.status, statusLabel: JOB_STATUS[String(j.status)] ?? String(j.status), published: j.published_at, closing: j.closing_date, created: j.created_at,
-      byClient: String(j.created_by ?? '').endsWith('(client)'), editable: ['pending', 'draft'].includes(String(j.status)) && String(j.created_by ?? '').endsWith('(client)'),
+      byClient: String(j.created_by ?? '').endsWith('(client)'), editable: editableJob(j),
+      // A live vacancy's wording changes waiting for our team: { field: new value } (camelCase), and when.
+      pendingChanges: pendingOf(j), pendingSince: j.pending_changes ? j.pending_changes_at : null,
       applications: totals.find((t) => t.job_id === j.id)?.n ?? 0,
       visible: grid.filter((g) => g.job_id === j.id).reduce((n, g) => n + g.n, 0),
       week: grid.filter((g) => g.job_id === j.id).reduce((n, g) => n + (g.wk || 0), 0),
@@ -317,6 +319,23 @@ function jobInput(b: Record<string, unknown>, needText = true): JobVals | string
   if (needText && (!r.cols.description || !r.cols.summary)) return 'Add a short summary and the “About the role” text.'
   return Object.fromEntries(COLS.map((k) => [k, r.cols[k] ?? null])) as JobVals
 }
+
+/**
+ * Changes to a live vacancy. Practical details change on the live advert at once; the wording waits
+ * for our team's review (recruitment.ts applies or declines it), and the advert keeps its current
+ * wording until then.
+ */
+export const LIVE_NOW = ['closing_date', 'openings', 'location', 'apply_method', 'apply_url', 'apply_email', 'apply_cv', 'apply_forward', 'apply_hook'] as const
+const LIVE_STATUSES = ['open', 'paused']
+const CAMEL: Record<string, string> = Object.fromEntries(Object.entries(SNAKE).map(([camel, snake]) => [snake, camel]))
+/** An employer may change their own vacancy in review, and any of their company's live ones. */
+const editableJob = (j: Record<string, unknown>) =>
+  LIVE_STATUSES.includes(String(j.status)) || (['pending', 'draft'].includes(String(j.status)) && String(j.created_by ?? '').endsWith('(client)'))
+const pendingOf = (j: Record<string, unknown>): Record<string, unknown> | null => {
+  if (!j.pending_changes) return null
+  try { const o = JSON.parse(String(j.pending_changes)) as Record<string, unknown>; return Object.fromEntries(Object.entries(o).map(([k, v]) => [CAMEL[k] ?? k, v])) } catch { return null }
+}
+const same = (a: unknown, b: unknown) => String(a ?? '').trim() === String(b ?? '').trim()
 
 /** Adds an employer's vacancy for our team to review. Returns its id. */
 async function createJob(c: Ctx, v: JobVals, how = 'in the employer portal') {
@@ -605,10 +624,31 @@ ${sign}
   }
   const job = sub.match(/^\/jobs\/(\d+)(\/close)?$/)
   if (job) {
-    const j = await env.DB.prepare('SELECT id, title, status, created_by FROM jobs WHERE id = ? AND client_company_id = ?').bind(Number(job[1]), company.id).first<{ id: number; title: string; status: string; created_by: string | null }>()
+    const j = await env.DB.prepare(`SELECT id, title, status, created_by, pending_changes, ${COLS.join(', ')} FROM jobs WHERE id = ? AND client_company_id = ?`).bind(Number(job[1]), company.id).first<Record<string, string | number | null> & { id: number; title: string; status: string; created_by: string | null }>()
     if (!j) return fail('Vacancy not found', 404)
+    if (!job[2] && req.method === 'PUT' && LIVE_STATUSES.includes(j.status)) {
+      const v = jobInput(await body())
+      if (typeof v === 'string') return fail(v)
+      const now = (LIVE_NOW as readonly string[]).filter((k) => !same(v[k as keyof JobVals], j[k]))
+      // The wording asked for, against the live advert: what differs waits; what matches it again drops out.
+      const waiting: Record<string, unknown> = {}
+      for (const k of COLS) if (!(LIVE_NOW as readonly string[]).includes(k) && !same(v[k], j[k])) waiting[k] = v[k]
+      const hadWaiting = !!j.pending_changes
+      const stamp = nowIso()
+      await env.DB.prepare(`UPDATE jobs SET ${[...now.map((k) => `${k} = ?`), 'pending_changes = ?', 'pending_changes_at = ?', 'pending_changes_by = ?', 'updated_at = ?'].join(', ')} WHERE id = ?`)
+        .bind(...now.map((k) => v[k as keyof JobVals]), Object.keys(waiting).length ? JSON.stringify(waiting) : null, Object.keys(waiting).length ? stamp : null,
+          Object.keys(waiting).length ? `${a.name || a.email} (client)` : null, stamp, j.id).run()
+      const label = (k: string) => JOB_LABELS[k] ?? k
+      if (now.length) await logActivity(env, c.who, 'updated', 'job', j.id, `${company.name} changed their live vacancy ${j.title}: ${now.map(label).join(', ')}`, { source: 'website', category: 'recruitment' })
+      if (Object.keys(waiting).length) {
+        await logActivity(env, c.who, 'updated', 'job', j.id, `${company.name} asked to change the wording of ${j.title}: ${Object.keys(waiting).map(label).join(', ')}`, { source: 'website', category: 'recruitment' })
+        await notify(env, { perm: 'jobs.manage' }, { kind: 'approval', title: `${company.name} changed a live vacancy: ${j.title}`, body: `${Object.keys(waiting).map(label).join(', ')} · waiting for your review`, link: `#/jobs/${j.id}` })
+      } else if (hadWaiting) await logActivity(env, c.who, 'updated', 'job', j.id, `${company.name} withdrew their wording changes to ${j.title}`, { source: 'website', category: 'recruitment' })
+      const data = await dashboard(c)
+      return json({ ok: true, ...data, liveEdit: { now: now.map(label), review: Object.keys(waiting).map(label) } })
+    }
     if (!job[2] && req.method === 'PUT') {
-      if (!['pending', 'draft'].includes(j.status) || !j.created_by?.endsWith('(client)')) return fail('This vacancy is already published. Ask our team for any change.')
+      if (!['pending', 'draft'].includes(j.status) || !j.created_by?.endsWith('(client)')) return fail('This vacancy is closed. Ask our team for any change.')
       const v = jobInput(await body())
       if (typeof v === 'string') return fail(v)
       await env.DB.prepare(`UPDATE jobs SET ${COLS.map((k) => `${k} = ?`).join(', ')}, status = 'pending', updated_at = ? WHERE id = ?`).bind(...COLS.map((k) => v[k]), nowIso(), j.id).run()

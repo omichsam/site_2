@@ -234,7 +234,7 @@ export function openQuickPost(cfg, p = {}, o = {}) {
       cfg.after(kind === 'send' ? (o.id ? 'updated' : 'created') : kind, out)
     } catch (x) { err.textContent = x.message; err.hidden = false } finally { working = false }
   }
-  const sendLabel = o.id ? (cfg.updateLabel || 'Save changes') : cfg.canPublish ? 'Publish now' : (cfg.sendLabel || 'Send for approval')
+  const sendLabel = o.id ? (o.updateLabel || cfg.updateLabel || 'Save changes') : cfg.canPublish ? 'Publish now' : (cfg.sendLabel || 'Send for approval')
   const close = openDialog(o.title || (o.id ? `Change: ${d.title}` : 'Quick post'), h('div', { class: 'jp jp-stack jp-quick' },
     o.note ? h('p', { class: 'jp-status ok', text: o.note }) : p.title && !o.id && !draftId ? h('p', { class: 'jp-status ok', text: 'Filled in for you. Check each box before sending.' }) : null,
     box, err,

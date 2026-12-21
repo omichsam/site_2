@@ -6541,7 +6541,8 @@ async function renderJobs() {
           h('span', { class: `st job-${expired(j) ? 'closed' : j.status}`, text: expired(j) ? 'Closing date passed' : JOB_STATUS[j.status] }),
           j.ref ? h('span', { class: 'muted mono', text: j.ref }) : null,
           j.department ? h('span', { class: 'muted', text: j.department }) : j.field ? h('span', { class: 'muted', text: j.field }) : null,
-          j.status === 'closed' && j.outcome ? h('span', { class: 'muted', text: JOB_OUTCOME[j.outcome] }) : null),
+          j.status === 'closed' && j.outcome ? h('span', { class: 'muted', text: JOB_OUTCOME[j.outcome] }) : null,
+          j.pending_changes ? h('span', { class: 'tag tag-due', text: 'Employer changes to review' }) : null),
         h('b', { text: j.title }),
         h('span', { class: 'muted', text: [j.location, j.work_mode, j.employment_type, j.recruiter ? `Officer: ${j.recruiter}` : null, j.closing_date ? `Closes ${shortDate(j.closing_date)}` : 'No closing date'].filter(Boolean).join(' · ') }),
       ),
@@ -7268,6 +7269,35 @@ async function renderJobEditor(id) {
     h('button', { class: 'btn btn-quiet btn-small', type: 'button', onclick: () => { dirty = false; renderJobEditor(String(currentId)) } }, 'Discard'),
     h('button', { class: 'btn btn-primary btn-small', type: 'button', onclick: async () => { const out = await persist(); if (out) { toast('Saved'); reopen() } else if (saveError) toast(saveError, true) } }, 'Save changes'))
 
+  // The employer asked to change the wording of their live vacancy: what it says now, what they want, and Apply / Decline.
+  const pendingPanel = () => {
+    const list = res?.pendingChanges
+    if (!list?.length) return null
+    const show = (v) => (v == null || String(v).trim() === '' ? '(empty)' : String(v))
+    const decide = (action) => async (e) => {
+      if (dirty) { toast('Save or undo your own changes to this vacancy first.', true); return }
+      const note = action === 'decline' ? prompt('Decline these changes? Add a note for the record (optional):') : ''
+      if (note === null) return
+      e.currentTarget.disabled = true
+      try {
+        await call(`/api/portal/jobs/${currentId}/changes`, { method: 'POST', body: JSON.stringify({ action, note, at: job.pending_changes_at }) })
+        toast(action === 'apply' ? 'The changes are on the live vacancy.' : 'Changes declined. The vacancy is unchanged.')
+      } catch (x) { toast(x.message, true) }
+      reopen()
+    }
+    return h('section', { class: 'panel pad stack-sm chg-panel' },
+      h('div', {},
+        h('h3', { text: 'Employer changes waiting for review' }),
+        h('p', { class: 'fine', text: `${(job.pending_changes_by || 'The employer').replace(/ \(client\)$/, ' at the employer')} sent these on ${full(job.pending_changes_at)}. The live vacancy keeps its current wording until you apply them.` })),
+      h('dl', { class: 'chg-list' }, ...list.flatMap((c) => [
+        h('dt', { text: c.label }),
+        h('dd', {}, h('div', { class: 'chg-old' }, h('span', { class: 'fine', text: 'Now' }), h('p', { text: show(c.from) })),
+          h('div', { class: 'chg-new' }, h('span', { class: 'fine', text: 'Asked for' }), h('p', { text: show(c.to) }))),
+      ])),
+      canManageJobs() ? h('div', { class: 'btn-row' },
+        h('button', { class: 'btn btn-primary btn-small', type: 'button', onclick: decide('apply') }, 'Apply the changes'),
+        h('button', { class: 'btn btn-quiet btn-small', type: 'button', onclick: decide('decline') }, 'Decline')) : null)
+  }
   const builder = h('div', { class: 'stack' }, stepNav, h('div', { class: 'job-edit' }, stepEl, sideEl))
   drawStep()
   if (prefilled) { touch(); toast('Filled in from your import. Check each step before publishing.') }
@@ -7287,6 +7317,7 @@ async function renderJobEditor(id) {
       !isNew() && res.applications.length && (can('analytics.view') || can('jobs.manage') || can('jobs.publish')) ? h('a', { class: 'btn btn-quiet btn-small', href: `#/recruit-reports?job=${currentId}` }, icon('chart'), 'Analytics') : null,
       !isNew() && editable ? h('button', { class: 'btn btn-quiet btn-small', type: 'button', onclick: () => openApplicationModal({ job_id: currentId, onDone: (ref) => { location.hash = `#/${ref}` } }) }, '+ Application') : null,
       !isNew() && editable ? h('button', { class: 'btn btn-quiet btn-small', type: 'button', onclick: () => openTaskModal({ job_id: currentId, kind: 'task', onDone: () => renderJobEditor(String(currentId)) }) }, '+ Task') : null),
+    pendingPanel(),
     tabs ? subTabs('job-one', tabs) : builder,
     editable ? saveBar : null))
   window.onbeforeunload = () => (dirty ? true : undefined)
