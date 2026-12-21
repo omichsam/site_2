@@ -6478,10 +6478,13 @@ async function renderTalent(mode = 'talent') {
 async function renderJobs() {
   const box = document.getElementById('content')
   let res
-  // Loaded a moment ago at sign-in: no need to ask again.
-  if (state.jobs && Date.now() - (state.jobsAt || 0) < 5000) res = { jobs: state.jobs }
-  else try { res = await call('/api/portal/jobs'); state.jobsAt = Date.now() } catch (e) { if (e.message !== 'signed out') fill(box, emptyCard(e.message)); return }
-  if (state.page !== 'jobs') return
+  // Only the newest load draws the list: an older one that finishes late is dropped.
+  const seq = state.jobsSeq = (state.jobsSeq || 0) + 1
+  // Loaded a moment ago at sign-in: used once, then every visit loads the list again, so changes made
+  // here, in the editor or by someone else show.
+  if (state.jobs && Date.now() - (state.jobsAt || 0) < 5000) { res = { jobs: state.jobs }; state.jobsAt = 0 }
+  else try { res = await call('/api/portal/jobs') } catch (e) { if (seq === state.jobsSeq && e.message !== 'signed out') fill(box, emptyCard(e.message)); return }
+  if (seq !== state.jobsSeq || state.page !== 'jobs') return
   const jobs = state.jobs = res.jobs
   const filter = state.jobFilter || 'active'
   const today = isoDate(0)
@@ -6496,8 +6499,21 @@ async function renderJobs() {
   const pending = jobs.filter((j) => j.status === 'pending')
   const quick = (j, to, text, cls = 'btn-quiet') => h('button', { class: `btn ${cls} btn-small`, type: 'button', onclick: async (e) => {
     e.stopPropagation()
-    try { const r = await call(`/api/portal/jobs/${j.id}/status`, { method: 'POST', body: JSON.stringify({ status: to }) }); toast(r.status === 'pending' ? 'Sent for approval' : `${j.title}: ${JOB_STATUS[r.status]}`); renderJobs() } catch (x) { toast(x.message, true) }
+    try { const r = await call(`/api/portal/jobs/${j.id}/status`, { method: 'POST', body: JSON.stringify({ status: to }) }); toast(r.status === 'pending' ? 'Sent for approval' : `${j.title}: ${JOB_STATUS[r.status]}`) } catch (x) { toast(x.message, true) } finally { renderJobs() }
   }, text })
+  // A draft nobody has applied to can be deleted from the list (the editor has the same button).
+  const removeDraft = (j) => h('button', { class: 'btn btn-quiet danger btn-small', type: 'button', onclick: async (e) => {
+    e.stopPropagation()
+    const ok = await confirmDialog({
+      title: `Delete the draft “${j.title}”?`, tag: 'Draft', where: j.ref || '',
+      points: ['It isn’t on the Careers page, and nobody has applied to it.', 'Its wording, questions and settings are removed.'],
+      warn: 'This can’t be undone. To keep a copy, open it and choose Save as vacancy template first.', ok: 'Delete draft', danger: true,
+    })
+    if (!ok) return
+    // ?status=draft: if someone has published or sent it since this list loaded, it is not deleted.
+    // The list loads again either way, even if the answer never arrived.
+    try { await call(`/api/portal/jobs/${j.id}?status=draft`, { method: 'DELETE', checked: true }); toast(`Draft deleted: ${j.title}`) } catch (x) { toast(x.message, true) } finally { renderJobs() }
+  }, text: 'Delete' })
   fill(box, h('div', { class: 'page' },
     pageHead('Vacancies', 'Write a vacancy, publish it to the Careers page, and follow every applicant through the stages.',
       can('inbox.cv') ? h('a', { class: 'btn btn-quiet', href: '#/talent' }, icon('users'), 'Candidates') : null,
@@ -6541,6 +6557,7 @@ async function renderJobs() {
           j.status === 'pending' && can('jobs.publish') ? quick(j, 'approved', 'Approve', 'btn-primary') : null,
           j.status === 'approved' && canManageJobs() ? quick(j, 'open', 'Publish', 'btn-primary') : null,
           j.status === 'draft' && canManageJobs() ? quick(j, 'open', canPublishJobs() ? 'Publish' : 'Send for approval') : null,
+          j.status === 'draft' && canManageJobs() && !j.applications ? removeDraft(j) : null,
           j.status === 'open' && canPublishJobs() ? quick(j, 'paused', 'Pause') : null,
           j.status === 'paused' && canPublishJobs() ? quick(j, 'open', 'Resume') : null),
       ),

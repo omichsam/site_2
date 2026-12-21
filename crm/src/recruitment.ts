@@ -516,6 +516,10 @@ export async function jobsRoute(req: Request, env: Env, path: string, me: User) 
     return json({ ok: true, status: next, ref: c.ref })
   }
   if (!m[2] && req.method === 'DELETE') {
+    // ?status=draft (the list's Delete on a draft): only while it is still that, so a vacancy someone
+    // published since the list loaded is never removed by mistake.
+    const expect = new URL(req.url).searchParams.get('status')
+    if (expect && expect !== job.status) return fail(`“${job.title}” is now ${STATUS_NAME[job.status as JobStatus]?.toLowerCase() ?? job.status}, so it wasn’t deleted. Reload the list to see it.`, 409)
     const used = await env.DB.prepare('SELECT COUNT(*) AS n FROM enquiries WHERE job_id = ?').bind(job.id).first<{ n: number }>()
     if (used?.n) return fail('This vacancy has applications, so it can’t be deleted. Close it instead.', 409)
     await env.DB.batch([
