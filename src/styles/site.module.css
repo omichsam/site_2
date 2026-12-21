@@ -1970,6 +1970,8 @@
 .jobDetails h4 { margin: 16px 0 6px; font-size: 15px; color: var(--indigo); }
 .jobDetails ul { margin: 0; padding-left: 20px; color: var(--inkSoft); font-size: 14.5px; line-height: 1.6; }
 .jobDetails .jobFacts { font-size: 13px; }
+.jobDetails ul.jobTextList { margin: 10px 0 0; padding-left: 0; gap: 6px; }
+.page .jobDetails h3.jobTextHead { margin: 16px 0 4px; font-size: 15px; }
 
 /* Application questions from the portal: choices, scales and follow-ups. */
 .formHelp { font-size: 12.5px; font-weight: 400; color: var(--inkSoft); }
@@ -2082,6 +2084,11 @@
 .jobViewList { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
 .jobViewList li { display: flex; gap: 10px; align-items: flex-start; line-height: 1.6; color: var(--ink); }
 .jobViewList svg { flex: none; margin-top: 5px; color: var(--orange); }
+/* A vacancy's own text (components/JobText.tsx): its subheadings and lists. */
+.page h3.jobTextHead { margin: 22px 0 8px; font-family: var(--display); font-size: 16px; line-height: 1.35; color: var(--indigo); }
+.page h3.jobTextHead:first-child { margin-top: 0; }
+.jobViewBlock ul.jobTextList { margin: 0 0 16px; }
+.jobTextList a, .jobViewBlock p a, .jobDetails p a { color: var(--periwinkle); text-decoration: underline; text-underline-offset: 2px; overflow-wrap: anywhere; }
 .jobViewSide { position: sticky; top: 100px; display: grid; gap: 14px; }
 .jobApplyCard { display: grid; gap: 12px; padding: 22px; border: 1px solid rgba(39, 30, 96, .1); border-radius: 18px; background: var(--white); box-shadow: 0 20px 50px -38px rgba(39, 30, 96, .5); }
 .page .jobApplyCard .btn { justify-content: center; width: 100%; border-radius: 999px; }
