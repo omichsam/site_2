@@ -1,6 +1,7 @@
 import { Fragment, type ReactNode } from 'react'
 import styles from '../styles/site.module.css'
 import { CheckIcon } from './icons'
+import { linkLive } from '../content/live'
 
 // A vacancy's free text ("About the role"), as employers type or paste it: paragraphs, short
 // headings ending in a colon ("Who can apply:"), and lists with one item per line, with or
@@ -18,9 +19,16 @@ const isLeadIn = (line: string) => /:\s*$/.test(line) || /\bthe following\b/i.te
 export function parseJobText(text: string): Part[] {
   const parts: Part[] = []
   for (const block of text.replace(/\r\n?/g, '\n').split(/\n\s*\n/)) {
-    // A line starting in lower case carries on the one before (text wrapped by a PDF or an email).
+    // A line starting in lower case carries on a long line before it that has no end mark: a sentence
+    // wrapped by a PDF or an email. Short lines, and lines ending in . : ; ! ?, are list items or
+    // headings, so a list whose items start in lower case keeps its items.
     let lines = block.split('\n').map((l) => l.trim()).filter(Boolean)
-      .reduce<string[]>((out, l) => { if (out.length && /^[a-z(]/.test(l) && !BULLET.test(l)) out[out.length - 1] += ' ' + l; else out.push(l); return out }, [])
+      .reduce<string[]>((out, l) => {
+        const prev = out[out.length - 1]
+        if (prev && prev.length >= 45 && !/[.:;!?]$/.test(prev) && /^[a-z(]/.test(l) && !BULLET.test(l)) out[out.length - 1] = `${prev} ${l}`
+        else out.push(l)
+        return out
+      }, [])
     if (!lines.length) continue
     // A heading: "Who can apply:", or a short title with no end mark over bullet points ("Requirements").
     const titleOverBullets = lines.length > 1 && lines[0].length <= 40 && !/[.,;:!?]$/.test(lines[0]) && BULLET.test(lines[1])
@@ -46,16 +54,18 @@ export function parseJobText(text: string): Part[] {
   }, [])
 }
 
-/** Email addresses and web addresses in the text, as links. */
+/** Email addresses and web addresses (with http(s):// or www.) in the text, as links. A link to a page
+ *  of this site that is archived or hidden stays plain text, as links do everywhere on the site. */
 function linked(text: string): ReactNode {
-  const re = /([\w.+-]+@[\w-]+(?:\.[\w-]+)+)|(https?:\/\/[^\s<>()]+[^\s<>().,;:!?'"])/g
+  const re = /([\w.+-]+@[\w-]+(?:\.[\w-]+)+)|((?:https?:\/\/|www\.)[^\s<>()]+[^\s<>().,;:!?'"])/g
   const out: ReactNode[] = []
   let at = 0
   for (const m of text.matchAll(re)) {
     out.push(text.slice(at, m.index))
-    out.push(m[1]
-      ? <a key={m.index} href={`mailto:${m[1]}`}>{m[1]}</a>
-      : <a key={m.index} href={m[2]} target="_blank" rel="noopener noreferrer">{m[2]}</a>)
+    const url = m[2] && (/^www\./i.test(m[2]) ? `https://${m[2]}` : m[2])
+    out.push(m[1] ? <a key={m.index} href={`mailto:${m[1]}`}>{m[1]}</a>
+      : url && linkLive(url) ? <a key={m.index} href={url} target="_blank" rel="noopener noreferrer">{m[2]}</a>
+        : m[2])
     at = m.index + m[0].length
   }
   out.push(text.slice(at))
