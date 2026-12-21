@@ -60,7 +60,8 @@ export default function Footer() {
                 {pillars.filter((pillar) => linkLive(`/services/${pillar.slug}`)).map((pillar) => (
                   <li key={pillar.slug}><Link to={`/services/${pillar.slug}`}>{pillar.title}</Link></li>
                 ))}
-                {linkLive('/services/recruitment-talent-acquisition') && <li><Link to="/services/recruitment-talent-acquisition">Recruitment</Link></li>}
+                {/* Recruitment has its own page; listed here only when no service group above is that page. */}
+                {!pillars.some((p) => p.slug === 'recruitment-talent-acquisition') && linkLive('/services/recruitment-talent-acquisition') && <li><Link to="/services/recruitment-talent-acquisition">Recruitment</Link></li>}
                 {linkLive('/services') && <li><Link to="/services">All services</Link></li>}
               </ul>
             </MobileCollapse>

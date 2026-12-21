@@ -93,13 +93,14 @@ export const defaultSettings = {
     copyright: 'Avenyra Global. All rights reserved.',
     showVersion: true,
     companyLinks: [
-      { label: 'About Us', href: '/about', visible: true },
+      { label: 'About', href: '/about', visible: true },
       { label: 'Industries', href: '/industries', visible: true },
       { label: 'Careers', href: '/careers', visible: true },
       { label: 'Jobs', href: '/jobs', visible: true },
-      { label: 'Talent Pool', href: '/talent-pool', visible: true },
+      // Careers leads to the talent pool; the footer keeps to the main pages.
+      { label: 'Talent Pool', href: '/talent-pool', visible: false },
       { label: 'Insights', href: '/insights', visible: true },
-      { label: 'Contact Us', href: '/contact', visible: true },
+      { label: 'Contact', href: '/contact', visible: true },
     ] as NavItem[],
   },
   seo: {
