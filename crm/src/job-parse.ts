@@ -14,7 +14,7 @@ type Key = keyof ParsedJob
 const SECTIONS: [Key | 'skip', RegExp][] = [
   ['summary', /^(job summary|summary|job purpose|purpose of the (role|job|position)|overall purpose|role (overview|summary|purpose)|position summary|overview)$/],
   ['description', /^(about (the|this) (role|job|position|opportunity|vacancy)|job description|the (role|position|opportunity)|role description|description|background|introduction)$/],
-  ['responsibilities', /^((key|main|core|major|principal|specific)\s+)?(roles? and )?(responsibilities|duties|accountabilities|tasks)( and (responsibilities|duties))?$|^((as an? |the )?(trainees?|interns?|graduates?|apprentices?|successful candidates?|candidates?|you) will( be (expected|required) to)?|in this role,? you will)$|^(what you('|’)?ll do|what you will do|your (role|responsibilities)|key result areas|job responsibilities|role responsibilities|duties and responsibilities)$/],
+  ['responsibilities', /^((key|main|core|major|principal|specific)\s+)?(roles? and )?(responsibilities|duties|accountabilities|tasks)( and (responsibilities|duties))?$|^((as an? [\w\s’'-]{2,40},? )?(the )?(trainees?|interns?|graduates?|apprentices?|successful candidates?|candidates?|you) will( be (expected|required) to)?|in this role,? you will)$|^(what you('|’)?ll do|what you will do|your (role|responsibilities)|key result areas|job responsibilities|role responsibilities|duties and responsibilities)$/],
   ['qualifications', /^((minimum|academic|professional|job|key|essential)\s+)?(qualifications|requirements)( and (experience|skills|competencies))?$|^(to qualify,? you (must|should|will need to)( have| be)?|you (must|should) have|who (can|may|should) apply|eligibility( criteria| requirements)?|entry requirements)$|^(who you are|what we('|’)?re looking for|what we are looking for|person specification|the ideal candidate|requirements for (the|this) (role|job|position)|requirements for appointment)$/],
   ['education', /^(education|academic background|educational (background|requirements|qualifications))$/],
   ['experience', /^((work|relevant|professional|required)\s+)?experience( required)?$/],
@@ -60,7 +60,7 @@ export function parseDate(text: string): string {
 }
 
 /** A line reduced for heading matching: no numbering, bullets, markdown or trailing colon. */
-const headingKey = (line: string) => line.toLowerCase().replace(/[*#_]/g, '').replace(/^\s*(\d+(\.\d+)*[.)]?|[ivx]+[.)]|[a-h][.)])\s+/, '').replace(/[:：\-–—]+\s*$/, '').replace(/\s+/g, ' ').trim()
+const headingKey = (line: string) => line.toLowerCase().replace(/[*#_]/g, '').replace(/^\s*(\d+(\.\d+)*[.)]?|[ivx]+[.)]|[a-h][.)])\s+/, '').replace(/[:：?？\-–—]+\s*$/, '').replace(/\s+/g, ' ').trim()
 const bullet = /^\s*([•●▪◦■□➢➤►\-*–·o]|\d+[.)]|[a-z][.)]|\(?[ivx]+\))\s+/i
 
 function sectionOf(line: string): Key | 'skip' | null {

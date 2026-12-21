@@ -21,8 +21,10 @@ const q = (label: string, type: QuestionType, why: string, options: string[] = [
 
 const FAMILIES: Family[] = [
   {
-    // First: "HR Graduate Trainee" is a trainee post, with a trainee's experience and duties.
-    key: 'trainee', match: /\b(graduate|trainee|intern|internship|apprentice(ship)?|attach(é|e|ment)|fresh graduate)s?\b/i, field: 'General', department: '', employmentType: 'Internship',
+    // Graduate, trainee and intern posts. With a profession in the title too ("Accounts Graduate
+    // Trainee"), familyOf takes the profession's content with this family's experience and questions.
+    // No employment type: a graduate post may be permanent, a contract or an internship.
+    key: 'trainee', match: /\b(graduate|trainee|intern|internship|apprentice(ship)?|attach(é|e|ment)|fresh graduate)s?\b/i, field: 'General', department: '', employmentType: '',
     summary: 'A structured programme for recent graduates: learn on the job, with mentoring and real responsibility from the start.',
     skills: ['Written and spoken communication', 'Microsoft Office or Google Workspace', 'Teamwork', 'Problem solving', 'Time management'],
     responsibilities: ['Learn the business through placements across teams', 'Contribute to real projects with guidance from a mentor', 'Complete the programme’s training and development activities', 'Prepare short reports and presentations on your work', 'Take part in regular performance check-ins'],
@@ -274,8 +276,14 @@ const GENERIC: Omit<Family, 'key' | 'match'> = {
  * clearly named in it at least twice, and more than any other: a single word such as "recruitment"
  * in an email address must not turn a graduate programme into an HR job.
  */
-export function familyOf(title: string, text = '') {
-  const byTitle = FAMILIES.find((f) => f.match.test(title))
+export function familyOf(title: string, text = ''): Family | null {
+  const trainee = FAMILIES.find((f) => f.key === 'trainee')!
+  const profession = FAMILIES.find((f) => f.key !== 'trainee' && f.match.test(title))
+  if (profession && trainee.match.test(title)) {
+    // "HR Graduate Trainee": the profession's work, at a trainee's level.
+    return { ...profession, experience: trainee.experience, questions: [...trainee.questions.slice(0, 2), ...profession.questions] }
+  }
+  const byTitle = profession ?? (trainee.match.test(title) ? trainee : undefined)
   if (byTitle || !text) return byTitle ?? null
   const plain = text.replace(/\S+@\S+|https?:\/\/\S+|www\.\S+/gi, ' ')
   const scored = FAMILIES.map((f) => ({ f, n: (plain.match(new RegExp(f.match.source, 'gi')) || []).length })).sort((a, b) => b.n - a.n)
@@ -315,8 +323,10 @@ export function libraryDescribe(job: Record<string, string>, notes = '') {
   const draft = parseJobText(`Job title: ${title}\n${job.description || ''}`)
   const text = [job.description, job.responsibilities, job.qualifications, job.skills, notes].join('\n')
   const f = familyOf(title, text) ?? GENERIC
+  // What the vacancy already lists, then what its text adds (once each); the library only when neither has any.
   const pick = (own: string | undefined, found: string, fallback: string[]) => {
-    const mine = lines(own).length ? lines(own) : lines(found)
+    const seen = new Set<string>()
+    const mine = [...lines(own), ...lines(found)].filter((x) => { const k = x.toLowerCase().replace(/[.;,\s]+$/, ''); if (seen.has(k)) return false; seen.add(k); return true })
     return mine.length ? mine : fallback
   }
   const responsibilities = pick(job.responsibilities, draft.responsibilities, f.responsibilities)

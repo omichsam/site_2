@@ -32,7 +32,8 @@ Your CV`
 
 test('the title decides the kind of job; a graduate programme is not an HR job', () => {
   assert.equal(familyOf('Graduate Trainees (All Disciplines)', graduate)?.key, 'trainee')
-  assert.equal(familyOf('HR Graduate Trainee')?.key, 'trainee')
+  assert.equal(familyOf('HR Graduate Trainee')?.key, 'hr')
+  assert.equal(familyOf('HR Graduate Trainee')?.experience, 'No prior full-time work experience is needed.')
   assert.equal(familyOf('Payroll Officer')?.key, 'payroll')
 })
 
@@ -71,4 +72,25 @@ test('an unknown job gets general wording, not another profession', () => {
   const r = libraryDescribe({ title: 'Fleet Coordinator', description: '' })
   assert.equal(r.matched, null)
   assert.doesNotMatch(JSON.stringify(r), /HR|payroll|software/i)
+})
+
+test('a profession in a trainee title keeps the profession, at a trainee level, with no employment type guessed', async () => {
+  const f = familyOf('Accounts Graduate Trainee')
+  assert.equal(f.key, 'accounts')
+  assert.equal(f.experience, 'No prior full-time work experience is needed.')
+  assert.equal(familyOf('Graduate Trainee').employmentType, '')
+  const { librarySuggest } = await import('../src/role-library.ts')
+  assert.equal(librarySuggest('Graduate Trainee').employmentType, '')
+})
+
+test('headings such as "As a trainee, you will:" and "Who can apply?" are found', () => {
+  const r = libraryDescribe({ title: 'Graduate Trainee', description: 'Our programme.\n\nAs a trainee, you will:\nShadow the sales team\nRun one project\n\nWho can apply?\nGraduates of 2026\nAny discipline' })
+  assert.deepEqual(r.responsibilities, ['Shadow the sales team', 'Run one project'])
+  assert.deepEqual(r.qualifications, ['Graduates of 2026', 'Any discipline'])
+  assert.equal(r.description, 'Our programme.')
+})
+
+test('items already listed and items in the text are both kept, once each', () => {
+  const r = libraryDescribe({ title: 'Graduate Trainee', responsibilities: 'Run one project', description: 'Intro.\n\nTrainees will:\nRun one project.\nShadow the sales team' })
+  assert.deepEqual(r.responsibilities, ['Run one project', 'Shadow the sales team'])
 })

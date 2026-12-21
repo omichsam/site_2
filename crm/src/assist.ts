@@ -134,7 +134,7 @@ export async function assistRoute(req: Request, env: Env, me: User) {
   const raw = (b.job ?? {}) as Record<string, unknown>
   const job: Job = {}
   for (const k of ['title', 'field', 'department', 'location', 'workMode', 'employmentType', 'seniority', 'summary', 'description', 'responsibilities', 'qualifications', 'experience', 'skills', 'competencies'])
-    job[k] = clean(raw[k], k === 'description' ? 4000 : 1500, true)
+    job[k] = clean(raw[k], k === 'description' ? 8000 : 1500, true)
   if (!job.title) return fail('Enter the job title first.')
   const lists = (b.lists ?? {}) as Record<string, unknown>
   const fields = cleanList(lists.fields, 30, 80), employmentTypes = cleanList(lists.employmentTypes, 20, 80), workModes = cleanList(lists.workModes, 10, 80)
@@ -169,7 +169,7 @@ export async function assistRoute(req: Request, env: Env, me: User) {
       () => askClaude(ai!.key, DescribeSchema, `Write the job description for this vacancy. Keep what is already written in mind and improve on it; do not invent a salary, benefits or a company name.\n\n${jobText(job)}${focus ? `\n\nNotes from the recruiter: ${focus}` : ''}`, 'medium'),
       () => libraryDescribe(job, focus))
     result = {
-      summary: clean(r.summary, 400), description: clean(r.description, 4000, true), responsibilities: cleanList(r.responsibilities, 10), qualifications: cleanList(r.qualifications, 8),
+      summary: clean(r.summary, 400), description: clean(r.description, 8000, true), responsibilities: cleanList(r.responsibilities, 15), qualifications: cleanList(r.qualifications, 15),
       experience: clean(r.experience, 400), skills: cleanList(r.skills, 10, 120), competencies: cleanList(r.competencies, 8, 120),
     }
   } else if (task === 'questions') {
