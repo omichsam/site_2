@@ -36,6 +36,9 @@ export default function Footer() {
             <Link to={f.ctaHref} className={`${styles.btn} ${styles.btnPrimary}`}>
               {f.ctaButton} <ArrowRightIcon />
             </Link>
+            <a href={`mailto:${CONTACT.email}`} className={styles.footCtaMail}>
+              <EnvelopeIcon /> {CONTACT.email}
+            </a>
           </div>
         </div>}
 

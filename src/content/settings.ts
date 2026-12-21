@@ -19,7 +19,7 @@ export const defaultSettings = {
     wordmarkAccent: 'Global',
     tagline: 'New Avenues. Shared Growth.',
     /** One line under the logo in the footer. */
-    footerBlurb: 'Kenyan talent for businesses worldwide.',
+    footerBlurb: 'Human resource outsourcing, recruitment and workforce solutions.',
     themeColor: '#271e60',
   },
   contact: {
@@ -85,7 +85,8 @@ export const defaultSettings = {
     ctaEnabled: true,
     ctaEyebrow: 'Let’s talk',
     ctaTitle: 'Ready to build your team in Kenya?',
-    ctaText: 'Talent, remote teams, payroll and HR in Kenya, handled for you.',
+    ctaText:
+      'Tell us which roles you need, how your team will work and where you need support. We will help you shape the right recruitment, staffing and workforce management approach.',
     ctaButton: 'Request a Solution',
     ctaHref: '/contact?enquiry=consultation',
     /** Shown after © year. */
