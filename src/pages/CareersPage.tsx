@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import Link from '../components/SiteLink'
 import styles from '../styles/site.module.css'
 import Layout from '../components/Layout'
@@ -10,7 +10,7 @@ import PageHero from '../components/PageHero'
 import EnquiryForm from '../components/EnquiryForm'
 import { ArrowRightIcon, CheckIcon, PinIcon, TeamIcon } from '../components/icons'
 import { CONTACT, employmentTypes } from '../content/company'
-import { jobs as builtInJobs } from '../content/jobs'
+import { jobs as builtInJobs, jobsPulled } from '../content/jobs'
 import { CRM_API, externalApply, useLiveCareers, type LiveJob } from '../lib/portal'
 import { longDate } from '../lib/format'
 import Photo from '../components/Photo'
@@ -52,21 +52,26 @@ const applyLink = (title: string) =>
 // connected (VITE_CRM_API), otherwise from content/jobs.ts.
 export default function CareersPage() {
   const careers = useLiveCareers()
-  const live = careers?.jobs ?? null
+  // Until the portal answers (or when it can't be reached), the roles the site was built with.
+  const live = careers?.jobs ?? (jobsPulled ? builtInJobs : null)
   const jobs: LiveJob[] = live ?? builtInJobs
   const [jobSlug, setJobSlug] = useState('')
   const apply = (slug: string) => {
     // Employers who take applications themselves: their page, or an email.
-    const job = live?.find((j) => j.slug === slug)
+    const job = jobs.find((j) => j.slug === slug)
     const away = job ? externalApply(job) : null
     if (away) { if (job?.apply?.method === 'link') window.open(away, '_blank', 'noopener'); else window.location.href = away; return }
     setJobSlug(slug)
     document.getElementById('submit-cv')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
   }
   // A link to one vacancy (/careers?job=<slug>, from job boards and shared links) opens its application form.
+  // Once: the portal's list arriving later must not undo what the visitor has chosen since.
+  const opened = useRef(false)
   useEffect(() => {
     const wanted = new URLSearchParams(window.location.search).get('job')
-    if (wanted && live?.some((j) => j.slug === wanted && !externalApply(j))) apply(wanted)
+    if (!opened.current && wanted && live?.some((j) => j.slug === wanted && !externalApply(j))) { opened.current = true; apply(wanted) }
+    // A chosen role that has closed since the site was built: back to the general form.
+    if (careers) setJobSlug((slug) => (careers.jobs.some((j) => j.slug === slug) ? slug : ''))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [live])
   return (

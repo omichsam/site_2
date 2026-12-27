@@ -282,6 +282,15 @@ export async function home(env: Env, url: URL, me: User) {
       title: j.title, sub: `${j.apps} ${j.apps === 1 ? 'application' : 'applications'}`, link: `#/jobs/${j.id}`, tone: 'due', when: `Closes ${j.closing_date}` })) })
   })())
 
+  // Hiring decisions waiting for my approval (named as the approver, or any approver when none is named).
+  if (can(me, 'jobs.publish')) work.push((async () => {
+    const rows = (await db.prepare(`SELECT o.id, o.position, o.approver, o.updated_at, c.name, j.title AS job FROM offers o JOIN enquiries e ON e.id = o.enquiry_id
+      JOIN contacts c ON c.id = e.contact_id LEFT JOIN jobs j ON j.id = o.job_id WHERE o.status = 'approval' AND (o.approver IS NULL OR o.approver = '' OR o.approver = ?)
+      ORDER BY o.updated_at LIMIT 8`).bind(me.name).all<{ id: number; position: string | null; approver: string | null; updated_at: string; name: string; job: string | null }>()).results
+    if (rows.length) groups.unshift({ key: 'offers', title: 'Offers to approve', more: '#/offers?status=approval', items: rows.map((o) => ({
+      title: o.name, sub: o.position ?? o.job ?? 'Offer', link: `#/offers/${o.id}`, tone: 'hot', when: `Waiting since ${o.updated_at}` })) })
+  })())
+
   await Promise.all(work)
 
   // First-time setup, for people who manage settings.

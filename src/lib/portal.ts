@@ -68,3 +68,25 @@ export function trackForm(form: 'enquiry' | 'cv', type: 'view' | 'start' | 'subm
     fetch(`${CRM_API}/api/events`, { method: 'POST', body, keepalive: true, headers: { 'content-type': 'text/plain' } }).catch(() => {})
   } catch { /* counting must never break the form */ }
 }
+
+/**
+ * Script errors on the website, sent to the portal's log (Cloudflare → Workers → Logs), so a page that
+ * breaks for visitors is noticed. At most 5 a page, the path without its query, and nothing about the
+ * visitor. Off in development and without the portal.
+ */
+export function reportErrors() {
+  if (!CRM_API || import.meta.env.DEV || typeof window === 'undefined') return
+  let left = 5
+  const send = (message: string, source = '', line = 0) => {
+    if (left-- <= 0 || !message) return
+    const body = JSON.stringify({ kind: 'error', message: message.slice(0, 300), source, line, page: location.pathname })
+    try { navigator.sendBeacon?.(`${CRM_API}/api/events`, new Blob([body], { type: 'text/plain' })) } catch { /* never break the page */ }
+  }
+  window.addEventListener('error', (e) => {
+    // Only this site's own scripts: extensions and other sites' scripts only say "Script error."
+    if (e.filename && !e.filename.startsWith(location.origin)) return
+    send(String(e.message), e.filename, e.lineno)
+  })
+  window.addEventListener('unhandledrejection', (e) => send(e.reason instanceof Error ? e.reason.message : String(e.reason ?? '')))
+  return send
+}

@@ -20,6 +20,15 @@ export function stageByStatus(s: Settings, status: Status, current?: string | nu
 /** The stage to show for an application. Older rows (and stages since removed) follow their status. */
 export const stageOf = (s: Settings, e: { form: string; stage?: string | null; status: Status }) =>
   e.form !== 'cv' ? null : e.stage && s.recruitment.stages.some((x) => x.key === e.stage) ? e.stage : stageByStatus(s, e.status)
+/** SQL for "this application is at stage `key`", matching stageOf: a row with no known stage counts at the first stage for its status. */
+export function stageWhere(s: Settings, key: string, alias = 'e'): { sql: string; binds: unknown[] } | null {
+  const st = s.recruitment.stages.find((x) => x.key === key)
+  if (!st) return null
+  const known = s.recruitment.stages.map((x) => x.key)
+  const own = `${alias}.form = 'cv' AND ${alias}.stage = ?`
+  if (stageByStatus(s, st.status) !== key) return { sql: own, binds: [key] }
+  return { sql: `${alias}.form = 'cv' AND (${alias}.stage = ? OR ((${alias}.stage IS NULL OR ${alias}.stage NOT IN (${known.map(() => '?').join(', ')})) AND ${alias}.status = ?))`, binds: [key, ...known, st.status] }
+}
 export const stageLabel = (s: Settings, key: string | null) => s.recruitment.stages.find((x) => x.key === key)?.label ?? key ?? ''
 
 export interface NewEnquiry {
@@ -111,8 +120,9 @@ const SELECT = `SELECT e.*, c.name, c.email, c.phone, c.organisation FROM enquir
 const nullIfEmpty = (s: string) => (s ? s : null)
 
 /** Records that an application entered a stage (for time in stage and drop-off reports). */
-export const enterStage = (env: Env, enquiryId: number, stage: string, by: string) =>
-  env.DB.prepare('INSERT INTO stage_history (enquiry_id, stage, entered_at, by) VALUES (?, ?, ?, ?)').bind(enquiryId, stage, nowIso(), by).run()
+const stageEntry = (env: Env, enquiryId: number, stage: string, by: string) =>
+  env.DB.prepare('INSERT INTO stage_history (enquiry_id, stage, entered_at, by) VALUES (?, ?, ?, ?)').bind(enquiryId, stage, nowIso(), by)
+export const enterStage = (env: Env, enquiryId: number, stage: string, by: string) => stageEntry(env, enquiryId, stage, by).run()
 
 /** The applicant's private page: their application, documents, interview times, the offer, withdrawing. */
 export const applicantUrl = (env: Env, token: string) => `${env.CRM_URL.replace(/\/$/, '')}/my-application#${token}`
@@ -329,9 +339,13 @@ export async function updateEnquiry(env: Env, e: EnquiryRow, body: Record<string
   }
   if (!sets.length) return json({ ok: true })
   sets.push('updated_at = ?'); binds.push(nowIso())
-  await env.DB.prepare(`UPDATE enquiries SET ${sets.join(', ')} WHERE id = ?`).bind(...binds, e.id).run()
   const newStage = e.form === 'cv' ? (binds[sets.findIndex((x) => x === 'stage = ?')] as string | undefined) : undefined
-  if (newStage) await enterStage(env, e.id, newStage, author)
+  // The stage and its history line in one transaction: when two people move the same application at once, the
+  // last move is both the stage it is in and the last line of its history.
+  await env.DB.batch([
+    env.DB.prepare(`UPDATE enquiries SET ${sets.join(', ')} WHERE id = ?`).bind(...binds, e.id),
+    ...(newStage ? [stageEntry(env, e.id, newStage, author)] : []),
+  ])
   await logEvents(env, changes.map((c) => ({ enquiryId: e.id, body: c })), author)
   await logActivity(env, author, 'updated', 'submission', e.ref, `${e.ref}: ${changes.join('; ')}`, { changes: delta })
   if (newOwner) await notify(env, { names: [newOwner] }, { kind: 'assigned', title: `${author} assigned ${e.name} to you`, body: `${e.ref} · ${e.form === 'cv' ? 'CV' : e.enquiry_type || 'Contact form'}`, link: `#/${e.ref}` }, author)

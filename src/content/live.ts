@@ -31,7 +31,7 @@ function hashLive(path: string, hash: string): boolean {
   const section = ANCHORS[`${path}#${hash}`]
   // Sections the home page leaves out when they would be empty (src/pages/HomePage.tsx): sign in, with
   // no portal address or no card left, and Why Kenya, switched off or with no reason left.
-  if (path === '/' && hash === 'portals') return !!CRM_API && sectionShown('home', 'portals') && ['applicant', 'client', 'recruiter'].some((p) => sectionShown('home', `portals.${p}`))
+  if (path === '/' && hash === 'portals') return !!CRM_API && sectionShown('home', 'portals') && ['applicant', 'client'].some((p) => sectionShown('home', `portals.${p}`))
   if (path === '/' && hash === 'why-kenya') return sectionShown('home', 'whyKenya') && copy.home.whyKenya.show && copy.home.whyKenya.items.length > 0
   if (section) return sectionShown(...section)
   if (anchorsOn(path).has(hash)) return true

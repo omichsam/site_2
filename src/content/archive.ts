@@ -58,7 +58,6 @@ export const archivable = {
     { page: 'home', path: '/', part: 'portals', label: 'Sign in (portals)' },
     { page: 'home', path: '/', part: 'portals.applicant', label: 'Candidate portal card' },
     { page: 'home', path: '/', part: 'portals.client', label: 'Client portal card' },
-    { page: 'home', path: '/', part: 'portals.recruiter', label: 'Staff portal card' },
     { page: 'home', path: '/', part: 'insights', label: 'Insights' },
     { page: 'home', path: '/', part: 'insights.link', label: 'Link to all insights' },
     { page: 'about', path: '/about', part: 'who', label: 'Who we are' },

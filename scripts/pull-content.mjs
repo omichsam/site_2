@@ -46,7 +46,7 @@ const previous = await readPrevious()
 
 if (!API) {
   console.log('content: no portal address (VITE_CRM_API), so the site uses the content in src/content.')
-  await save({ docs: previous.docs ?? {}, media: previous.media ?? {}, pulledAt: previous.pulledAt })
+  await save({ docs: previous.docs ?? {}, media: previous.media ?? {}, pulledAt: previous.pulledAt, jobs: previous.jobs })
   process.exit(0)
 }
 
@@ -60,7 +60,7 @@ try {
   const msg = `content: could not reach the portal at ${API} (${err.message}).`
   if (ci) { console.error(`${msg} Stopping so the live site keeps its content.`); process.exit(1) }
   console.warn(`${msg} Using the content pulled ${previous.pulledAt ? `on ${previous.pulledAt}` : 'before (none yet: built-in defaults)'}.`)
-  await save({ docs: previous.docs ?? {}, media: previous.media ?? {}, pulledAt: previous.pulledAt })
+  await save({ docs: previous.docs ?? {}, media: previous.media ?? {}, pulledAt: previous.pulledAt, jobs: previous.jobs })
   process.exit(0)
 }
 
@@ -86,6 +86,21 @@ for (const m of payload.media ?? []) {
   fetched++
 }
 
-await save({ docs: payload.docs, media: sizes, pulledAt: new Date().toISOString(), publishedAt: payload.publishedAt })
+// Open vacancies, so the Jobs and Careers pages are built with them (and the sitemap and Google's job
+// search list them) instead of showing "Loading roles…" until the browser asks the portal. The pages
+// still ask the portal when they open, for roles published or closed since this build. A failure here
+// keeps the jobs pulled last time: vacancies are not worth stopping a deploy for.
+let jobs = previous.jobs
+try {
+  const res = await fetch(`${API}/api/jobs`, { signal: AbortSignal.timeout(20000), headers: { accept: 'application/json' } })
+  if (!res.ok) throw new Error(`HTTP ${res.status}`)
+  const data = await res.json()
+  if (!Array.isArray(data?.jobs)) throw new Error('unexpected answer')
+  jobs = data.jobs
+} catch (err) {
+  console.warn(`content: open vacancies could not be downloaded (${err.message}); using the ones pulled before.`)
+}
+
+await save({ docs: payload.docs, media: sizes, pulledAt: new Date().toISOString(), publishedAt: payload.publishedAt, jobs })
 const keys = Object.keys(payload.docs)
-console.log(`content: ${keys.length} published part${keys.length === 1 ? '' : 's'} from the portal${keys.length ? ` (${keys.join(', ')})` : ''}; ${Object.keys(sizes).length} image(s), ${fetched} downloaded.`)
+console.log(`content: ${keys.length} published part${keys.length === 1 ? '' : 's'} from the portal${keys.length ? ` (${keys.join(', ')})` : ''}; ${Object.keys(sizes).length} image(s), ${fetched} downloaded; ${jobs?.length ?? 0} open vacanc${jobs?.length === 1 ? 'y' : 'ies'}.`)

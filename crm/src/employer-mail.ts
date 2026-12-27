@@ -4,18 +4,18 @@
 //
 // Events: a new application (only for companies that see every applicant), a candidate shared by
 // our team, a candidate's reply by email (their answers to questions about the job), and an
-// interview booked by the candidate.
+// interview booked by the candidate, and news about a vacancy they posted (live, or sent back for changes).
 import { companyPlan } from './employer'
 import { sendMail } from './mail'
 import { settings } from './settings'
 import { type Env, isEmail } from './util'
 
-export type MailEvent = 'application' | 'shared' | 'reply' | 'booking'
-export const MAIL_EVENTS: MailEvent[] = ['application', 'shared', 'reply', 'booking']
+export type MailEvent = 'application' | 'shared' | 'reply' | 'booking' | 'vacancy'
+export const MAIL_EVENTS: MailEvent[] = ['application', 'shared', 'reply', 'booking', 'vacancy']
 /** What each person gets unless they change it. */
-export const PERSON_DEFAULTS: Record<MailEvent, boolean> = { application: false, shared: true, reply: true, booking: true }
+export const PERSON_DEFAULTS: Record<MailEvent, boolean> = { application: false, shared: true, reply: true, booking: true, vacancy: true }
 /** What the company's hiring inbox gets unless a manager changes it. */
-export const INBOX_DEFAULTS: Record<MailEvent, boolean> = { application: true, shared: true, reply: true, booking: true }
+export const INBOX_DEFAULTS: Record<MailEvent, boolean> = { application: true, shared: true, reply: true, booking: true, vacancy: true }
 
 export interface MailPrefs { to?: string; notify?: Partial<Record<MailEvent, boolean>>; copyMe?: boolean }
 export interface CompanySettings {
@@ -42,7 +42,7 @@ export async function employerAddresses(env: Env, companyId: number, event: Mail
 }
 
 /** Tells the employer about something that happened to one of their candidates. Never throws. */
-export async function tellEmployer(env: Env, enquiryId: number, event: MailEvent, extra: { body?: string; when?: string; cv?: boolean } = {}) {
+export async function tellEmployer(env: Env, enquiryId: number, event: Exclude<MailEvent, 'vacancy'>, extra: { body?: string; when?: string; cv?: boolean } = {}) {
   try {
     const r = await env.DB.prepare(`SELECT e.ref, e.client_shared_at, ct.name, j.title, c.id AS company_id, c.name AS company, c.portal_access, c.plan, c.plan_until, c.plan_features, c.plan_seats, c.portal_settings
         FROM enquiries e JOIN jobs j ON j.id = e.job_id JOIN contacts ct ON ct.id = e.contact_id JOIN companies c ON c.id = j.client_company_id
@@ -59,7 +59,7 @@ export async function tellEmployer(env: Env, enquiryId: number, event: MailEvent
     const base = env.CRM_URL.replace(/\/$/, '')
     const link = `${base}/client#candidates/${r.ref}`
     const quote = extra.body && plan.features.messages ? `\n\n${r.name} wrote:\n\n${extra.body.trim().slice(0, 4000).split('\n').map((l) => `> ${l}`).join('\n')}` : ''
-    const mail: Record<MailEvent, [string, string]> = {
+    const mail: Record<Exclude<MailEvent, 'vacancy'>, [string, string]> = {
       application: [`New application for ${r.title}: ${r.name}`, `${r.name} has applied for ${r.title}.`],
       shared: [`New candidate for ${r.title}: ${r.name}`, `${s.senderName} has shared ${r.name} with you for ${r.title}${extra.cv ? ', with their CV' : ''}.`],
       reply: [`${r.name} replied about ${r.title}`, `${r.name} has replied by email about ${r.title}.${quote}`],
@@ -69,4 +69,32 @@ export async function tellEmployer(env: Env, enquiryId: number, event: MailEvent
     const text = `${lead}\n\nOpen the candidate in your hiring portal:\n${link}\n\n—\nYou get these emails because of your settings in the ${s.senderName} hiring portal. Change them under Settings → Email: ${base}/client#settings/email`
     for (const addr of to) await sendMail(env, { to: addr, subject, text }).catch((err) => console.error('employer mail', err))
   } catch (err) { console.error('tell employer', err) }
+}
+
+/**
+ * Tells the employer what happened to a vacancy they posted in their portal: it is live, or our team sent it
+ * back for changes (with the reason). Only vacancies an employer posted; never throws. Returns the addresses
+ * the email could not be sent to, so whoever changed the vacancy can be told.
+ */
+export async function tellEmployerVacancy(env: Env, job: { id: number; title: string; client_company_id?: number | null; created_by: string | null }, to: 'open' | 'draft', note = ''): Promise<string[]> {
+  const failed: string[] = []
+  try {
+    if (!job.client_company_id || !String(job.created_by ?? '').endsWith('(client)')) return failed
+    const c = await env.DB.prepare('SELECT portal_settings FROM companies WHERE id = ?').bind(job.client_company_id).first<{ portal_settings: string | null }>()
+    if (!c) return failed
+    const addresses = await employerAddresses(env, job.client_company_id, 'vacancy', c.portal_settings)
+    if (!addresses.length) return failed
+    const s = await settings(env)
+    const base = env.CRM_URL.replace(/\/$/, '')
+    const link = `${base}/client#jobs/${job.id}`
+    const [subject, lead] = to === 'open'
+      ? [`Your vacancy is live: ${job.title}`, `${s.senderName} has reviewed ${job.title} and published it. Applications can start coming in now.`]
+      : [`Changes needed: ${job.title}`, `${s.senderName} has reviewed ${job.title} and sent it back for a few changes before it goes live.${note ? `\n\nWhat to change: ${note}` : ''}`]
+    const text = `${lead}\n\nOpen it in your hiring portal:\n${link}\n\n—\nYou get these emails because of your settings in the ${s.senderName} hiring portal. Change them under Settings → Email: ${base}/client#settings/email`
+    for (const addr of addresses) {
+      const r = await sendMail(env, { to: addr, subject, text }).catch((err) => { console.error('employer vacancy mail', err); return null })
+      if (!r || r.status === 'failed') failed.push(addr)
+    }
+  } catch (err) { console.error('tell employer vacancy', err) }
+  return failed
 }

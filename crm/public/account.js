@@ -3,7 +3,7 @@
 //  - Find jobs (search, filter by field, save for later, apply with the saved profile and CV),
 //    My applications, Saved jobs, Profile & CV, Job alerts, Privacy.
 import {
-  afterSignIn, ago, api, appShell, applyDisplay, ask, busy, comingSoon, demoBanner, me as meNow, displayCard, empty, flash, h, ICON, kpi, pageHead, photoPicker, profileSwitch,
+  afterSignIn, ago, api, appShell, applyDisplay, ask, busy, comingSoon, demoBanner, me as meNow, displayCard, empty, flash, h, ICON, kpi, loadFailed, pageHead, photoPicker, profileSwitch,
   securityCards, setCard, setRow, settingsLayout, signInPage, size, svg, toggle, when,
 } from './portal-kit.js'
 
@@ -46,7 +46,7 @@ async function start() {
   } catch (e) {
     if (e.signedOut) {
       app.replaceChildren(signInPage('applicant', afterSignIn('applicant', start)))
-    } else app.replaceChildren(h('section', { class: 'card' }, h('h1', { text: 'Something went wrong' }), h('p', { text: e.message })))
+    } else app.replaceChildren(loadFailed(e, start))
   }
 }
 
@@ -91,27 +91,28 @@ function strength() {
   const items = [
     ['Your full name', !!p.name, 'profile'], ['Phone number', !!p.phone, 'profile'], ['Where you are based', !!p.location, 'profile'],
     ['A few lines about you', !!p.summary, 'profile'], ['Work experience', !!p.experience, 'profile'], ['Education', !!p.education, 'profile'],
-    ['Skills', !!p.skills, 'profile'], ['Your CV', !!p.cv, 'profile'], ['Job alerts', !!data.alerts.on, 'alerts'],
+    ['Skills', !!p.skills, 'profile'], ['Your CV', !!p.cv, 'profile'],
+    // Job alerts are not part of a profile, so they don't count here: the profile card suggests them on their own.
   ]
   const done = items.filter((x) => x[1]).length
   return { pct: Math.round((done / items.length) * 100), missing: items.filter((x) => !x[1]) }
 }
 
-/** Open vacancies that fit the alerts and profile, best first. */
+/** Open vacancies for the dashboard, newest first: those in the career fields chosen under Job alerts when
+ *  there are any, else every open one. Said as it is ("In your career fields", "Newest vacancies"): a
+ *  ranking by matching words looked clever but put "customer service" next to any job that said "service". */
 function recommended() {
-  const words = [...(data.alerts.words || '').split(/[,\s]+/), ...(data.profile.skills || '').split(/[,;\n]+/)].map((w) => w.trim().toLowerCase()).filter((w) => w.length > 2)
   const fields = data.alerts.fields || []
-  return jobs.filter((j) => !data.applied.includes(j.slug)).map((j) => {
-    const text = `${j.title} ${j.summary || ''} ${j.field || ''} ${(j.skills || []).join(' ')}`.toLowerCase()
-    return { j, score: (fields.includes(j.field) ? 3 : 0) + words.filter((w) => text.includes(w)).length + (j.datePosted ? 1 / (1 + (Date.now() - Date.parse(j.datePosted)) / 864e5) : 0) }
-  }).sort((a, b) => b.score - a.score).map((x) => x.j)
+  const open = jobs.filter((j) => !data.applied.includes(j.slug)).sort((a, b) => String(b.datePosted || '').localeCompare(String(a.datePosted || '')))
+  const mine = fields.length ? open.filter((j) => fields.includes(j.field)) : []
+  return mine.length ? { title: 'In your career fields', list: mine } : { title: 'Newest vacancies', list: open }
 }
 
 function dashboard() {
   const first = (data.profile.name || '').split(/\s+/)[0]
   const st = strength()
   const todos = data.applications.flatMap((a) => a.todo.map((t) => ({ t, a })))
-  const recs = recommended().slice(0, 4)
+  const rec = recommended(), recs = rec.list.slice(0, 4)
   return h('div', { class: 'stack-lg' },
     pageHead(first ? `Hello, ${first}` : 'Welcome', todos.length ? `You have ${todos.length} thing${todos.length === 1 ? '' : 's'} to do on your applications.` : 'Follow your applications and find your next role.',
       h('a', { class: 'btn primary', href: '#vacancies', onclick: (e) => { e.preventDefault(); go('vacancies') } }, svg(ICON.search, 18), 'Find jobs')),
@@ -125,12 +126,13 @@ function dashboard() {
         h('div', { class: 'meter', role: 'progressbar', 'aria-valuenow': st.pct, 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-label': 'Profile complete' }, h('span', { style: `width:${st.pct}%` })),
         st.missing.length ? h('div', {}, h('p', { class: 'fine', text: 'A complete profile fills in your applications for you, and helps our recruiters find you. Still to add:' }),
           h('ul', { class: 'chips' }, ...st.missing.map(([label, , page]) => h('li', {}, h('a', { class: 'chip', href: `#${page}`, text: `+ ${label}` })))))
-          : h('p', { class: 'fine', text: 'Your profile is complete. Keep it up to date when things change.' })),
+          : h('p', { class: 'fine', text: 'Your profile is complete. Keep it up to date when things change.' }),
+        data.alerts.on ? null : h('p', { class: 'fine' }, 'Job alerts are off. ', h('a', { class: 'link', href: '#alerts', onclick: (e) => { e.preventDefault(); go('alerts') }, text: 'Switch them on' }), ' to hear about new vacancies first.')),
       h('section', { class: 'card' }, h('div', { class: 'card-h' }, h('h2', { text: 'To do' }), h('a', { class: 'link', href: '#applications', text: 'All applications' })),
         todos.length ? h('ul', { class: 'task-list' }, ...todos.slice(0, 6).map(({ t, a }) => h('li', {}, h('a', { href: a.link || '#applications' },
           h('span', { class: 'task-ic' }, svg(ICON.clock, 18)), h('span', { class: 't' }, h('b', { text: t }), h('small', { text: a.job?.title || 'Your CV' })), svg(ICON.arrow, 16)))))
           : empty('check', 'Nothing to do right now', 'We email you when there is something to answer, like choosing an interview time.'))),
-    h('section', { class: 'card' }, h('div', { class: 'card-h' }, h('h2', { text: 'Recommended for you' }), h('a', { class: 'link', href: '#vacancies', text: 'All vacancies' })),
+    h('section', { class: 'card' }, h('div', { class: 'card-h' }, h('h2', { text: rec.title }), h('a', { class: 'link', href: '#vacancies', text: 'All vacancies' })),
       recs.length ? h('div', { class: 'job-mini' }, ...recs.map((j) => h('a', { href: '#vacancies', onclick: (e) => { e.preventDefault(); find.q = ''; find.field = ''; scrollTo = j.slug; go('vacancies'); document.getElementById(`job-${j.slug}`)?.scrollIntoView({ block: 'start' }) } },
         h('b', { text: j.title }), h('small', { text: [j.location, j.employmentType, j.datePosted ? `posted ${ago(j.datePosted)}` : ''].filter(Boolean).join(' · ') }))))
         : empty('search', 'No open vacancies right now', 'Switch on job alerts and we’ll email you when one is published.')),

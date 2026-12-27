@@ -46,7 +46,7 @@ export async function api(path, { method = 'GET', body = null, checked = false }
   const res = await confirmAndSend(method, `/api/p${path}`, body, (extra) => fetch(`/api/p${path}`, { ...opts, headers: { ...opts.headers, ...extra } }), { checked })
   const data = await res.json().catch(() => ({}))
   if (res.status === 401) { const e = new Error(data.error || 'Please sign in.'); e.signedOut = true; throw e }
-  if (!res.ok || !data.ok) throw new Error(data.error || 'Something went wrong. Please try again.')
+  if (!res.ok || !data.ok) { const e = new Error(data.error || 'Something went wrong. Please try again.'); e.fromServer = !!data.error; throw e }
   return data
 }
 
@@ -283,11 +283,18 @@ export function signInCard(startKind, onKind, onDone) {
   let kind = startKind
   let login = ''
   // #signup or #signup=client (links from the website and the team sign-in) opens "Create account".
-  const signupHash = location.hash.match(/^#signup(?:=(applicant|client))?$/)
-  if (signupHash) { if (signupHash[1]) kind = signupHash[1]; history.replaceState(null, '', location.pathname + location.search) }
+  // After applying on the website, #signup=applicant&email=…&name=… fills in what they already typed
+  // (the #part never reaches a server); applications from that address then show in the new account.
+  const signupHash = location.hash.match(/^#signup(?:=(applicant|client))?(?:&(.*))?$/)
+  let draft = null // what they typed into "Create account", for "Send it again"
+  if (signupHash) {
+    if (signupHash[1]) kind = signupHash[1]
+    const pre = new URLSearchParams(signupHash[2] || '')
+    if (pre.get('email') || pre.get('name')) draft = { name: (pre.get('name') || '').slice(0, 120), email: (pre.get('email') || '').slice(0, 200) }
+    history.replaceState(null, '', location.pathname + location.search)
+  }
   if (kind !== 'client') kind = 'applicant'
   let tab = signupHash ? 'create' : 'signin' // signin | create
-  let draft = null // what they typed into "Create account", for "Send it again"
   const card = h('section', { class: 'card signin' })
   const err = h('p', { class: 'msg err', role: 'alert', hidden: true })
   const show = (m) => { err.textContent = m; err.hidden = !m }
@@ -299,7 +306,7 @@ export function signInCard(startKind, onKind, onDone) {
   const askKind = async () => { const k = await chooseSide(['applicant', 'client'], '', { title: 'Which account?', sub: 'Choose the account to open with this sign-in. New here? One is made for you.' }); if (k) { keepKind(k); kind = k } return k }
   // Creating an account: the type chosen above. Signing in: the one used last time, else ask (Google is one sign-in per side).
   const oauthKind = () => (tab === 'create' ? kind : lastKind() || askKind())
-  if (lastKind() && !location.hash.startsWith('#signup')) kind = lastKind()
+  if (lastKind() && !signupHash) kind = lastKind()
   signInMethods().then((m) => {
     quick.replaceChildren(
       m.google ? providerButton(oauthKind, 'google', 'Google', GOOGLE_SVG) : '',
@@ -374,6 +381,8 @@ export function signInCard(startKind, onKind, onDone) {
     let touched = !!user.value
     user.addEventListener('input', () => { touched = true })
     name.addEventListener('input', () => { if (!touched) user.value = name.value.trim().toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '.').replace(/^\.+|\.+$/g, '').slice(0, 30) })
+    // A name filled in from the website suggests the username straight away.
+    if (!touched && name.value) name.dispatchEvent(new Event('input'))
     const go = h('button', { class: 'primary wide', type: 'submit', text: 'Create account' })
     const form = h('form', { class: 'stack', onsubmit: async (e) => {
       e.preventDefault(); show('')
@@ -547,7 +556,8 @@ try { applyDisplay(JSON.parse(localStorage.getItem('avg-display') || '{}')) } ca
  * asked; routine changes (risky: false) only when the person chose "Always ask" in Settings → Display.
  * Resolves true to go ahead. On risky ones the safe button has the focus, so Enter can't do harm.
  */
-export function ask({ title, text = '', ok = 'Continue', cancel = 'Cancel', danger = false, risky = true, icon = '' } = {}) {
+/** A short question with Cancel and OK. `field`: an input shown under the words (such as a code); Enter in it is OK. */
+export function ask({ title, text = '', ok = 'Continue', cancel = 'Cancel', danger = false, risky = true, icon = '', field = null } = {}) {
   if (!risky && display.confirm === 'risky') return Promise.resolve(true)
   return new Promise((resolve) => {
     const prev = document.activeElement
@@ -560,16 +570,17 @@ export function ask({ title, text = '', ok = 'Continue', cancel = 'Cancel', dang
     const yes = h('button', { class: `btn ${danger ? 'danger-fill' : 'primary'}`, type: 'button', text: ok, onclick: () => done(true) })
     const box = h('div', { class: 'ask', role: 'alertdialog', 'aria-modal': 'true', 'aria-labelledby': 'ask-t', 'aria-describedby': text ? 'ask-d' : null },
       h('span', { class: `ask-ic${danger ? ' bad' : ''}` }, svg(ICON[icon] || (danger ? ICON.alert : ICON.help), 22)),
-      h('div', { class: 'ask-t' }, h('h2', { id: 'ask-t', text: title }), text ? h('p', { id: 'ask-d', text }) : null),
+      h('div', { class: 'ask-t' }, h('h2', { id: 'ask-t', text: title }), text ? h('p', { id: 'ask-d', text }) : null, field),
       h('div', { class: 'ask-btns' }, no, yes))
     const key = (e) => {
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); done(false) }
-      if (e.key === 'Tab') { e.preventDefault(); (document.activeElement === yes ? no : yes).focus() }
+      if (e.key === 'Tab') { e.preventDefault(); const order = [field, no, yes].filter(Boolean); const i = order.indexOf(document.activeElement); order.at((i + (e.shiftKey ? -1 : 1)) % order.length).focus() }
+      if (e.key === 'Enter' && field && document.activeElement === field) { e.preventDefault(); done(true) }
     }
     wrap = h('div', { class: 'ask-wrap', onclick: (e) => { if (e.target === wrap) done(false) } }, box)
     document.body.append(wrap)
     requestAnimationFrame(() => wrap.classList.add('in'))
-    ;(danger || risky ? no : yes).focus()
+    ;(field || (danger || risky ? no : yes)).focus()
     document.addEventListener('keydown', key, true)
   })
 }
@@ -901,6 +912,20 @@ export const closePanel = () => openPanel?.close(true)
 /** An empty state: icon, title, words, optional button. */
 export const empty = (icon, title, text, action = null) => h('div', { class: 'empty-state' },
   h('span', { class: 'empty-ic' }, svg(ICON[icon] || ICON.spark, 26)), h('h3', { text: title }), text ? h('p', { class: 'muted', text }) : null, action)
+
+/** Why a page could not load, in plain words: the server's own message, a dropped connection, or a general line.
+ *  Never a browser's raw error text ("Failed to fetch"). */
+export const loadReason = (e) => e instanceof TypeError || navigator.onLine === false
+  ? 'The connection dropped, or you are offline. Check your internet, then try again.'
+  : e?.fromServer && e.message ? e.message : 'We couldn’t load this page just now. Please try again in a minute.'
+
+/** The whole portal could not load: the reason, Try again, and Sign out as a way out if it keeps happening. */
+export function loadFailed(e, retry) {
+  const again = h('button', { class: 'btn primary', type: 'button', onclick: async () => { again.disabled = true; again.textContent = 'Trying again…'; await retry() } }, 'Try again')
+  const out = h('button', { class: 'btn quiet', type: 'button', onclick: async () => { await api('/signout', { method: 'POST' }).catch(() => {}); location.reload() } }, svg(ICON.logout, 16), 'Sign out')
+  return h('section', { class: 'card', role: 'alert' },
+    empty('alert', 'We couldn’t open your account', `${loadReason(e)} If it keeps happening, sign out and sign in again.`, h('div', { class: 'btns' }, again, out)))
+}
 
 /** The demo account notice. */
 export const demoBanner = (on) => on ? h('div', { class: 'demo-banner', role: 'note' }, h('b', { text: 'Demo account. ' }), 'Look around freely: nothing you do here is saved, and the data is made up.') : ''

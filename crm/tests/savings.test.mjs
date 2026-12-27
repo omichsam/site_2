@@ -15,6 +15,13 @@ test('the built-in calculator passes its own checks', () => {
   assert.equal(savingsProblem(fresh()), null)
 })
 
+test('headings, buttons and field labels can’t be emptied: they name something on the page', () => {
+  assert.match(savingsProblem(with_((v) => { v.text.qualityTitle = '' })), /quality heading can’t be empty/)
+  assert.match(savingsProblem(with_((v) => { v.text.cta = '   ' })), /button text can’t be empty/)
+  // Small print may be left out.
+  assert.equal(savingsProblem(with_((v) => { v.text.disclaimer = '' })), null)
+})
+
 test('figures out of range, or not numbers, are refused with the field named', () => {
   assert.match(savingsProblem(with_((v) => { v.kenya.serviceFeePercent = 250 })), /service fee .* between 0 and 200/)
   assert.match(savingsProblem(with_((v) => { v.markets[1].perUsd = null })), /Canada: the exchange rate .* enter a number/)

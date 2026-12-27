@@ -12,9 +12,13 @@ import '@fontsource-variable/plus-jakarta-sans/wght.css'
 import '@fontsource-variable/playfair-display/wght.css'
 import './index.css'
 import { niceSelects } from './lib/niceSelect'
+import { reportErrors } from './lib/portal'
 
 // Drop-down lists styled the same in Firefox and Safari as in Chrome and Edge (lib/niceSelect.ts).
 niceSelects()
+
+// Script errors reach the portal's log (lib/portal.ts); a page whose HTML and script disagree is one too.
+const report = reportErrors()
 
 const app = (
   <StrictMode>
@@ -30,5 +34,7 @@ const app = (
 const container = document.getElementById('root')!
 const base = ROUTER_BASENAME ?? ''
 const here = base && location.pathname.startsWith(base) ? location.pathname.slice(base.length) || '/' : location.pathname
-if (container.hasChildNodes()) preloadPage(here).catch(() => {}).finally(() => hydrateRoot(container, app))
+if (container.hasChildNodes()) preloadPage(here).catch(() => {}).finally(() => hydrateRoot(container, app, {
+  onRecoverableError: (e) => { console.error(e); report?.(`hydration: ${e instanceof Error ? e.message : String(e)}`) },
+}))
 else createRoot(container).render(app)

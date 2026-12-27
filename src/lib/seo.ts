@@ -8,6 +8,7 @@ import { getPillar, pillarOf, pillars } from '../content/pillars'
 import { articles } from '../content/insights'
 import { industries } from '../content/industries'
 import { jobs } from '../content/jobs'
+import type { LiveJob } from './portal'
 import { copy } from '../content/copy'
 import { customPages, getCustomPage } from '../content/blocks'
 import { hasOgImage } from '../content/cms'
@@ -37,7 +38,10 @@ export interface PageMeta {
 
 /** Canonical address of a page. Folders end with a slash, matching how GitHub Pages serves them. */
 export function canonicalUrl(path: string) {
-  return path === '/' ? `${SITE_URL}/` : `${SITE_URL}${path.replace(/\/$/, '')}/`
+  // A query (/jobs?role=…) stays after the page's address: /jobs/?role=…
+  const [page, query] = path.split('?') as [string, string | undefined]
+  const url = page === '/' ? `${SITE_URL}/` : `${SITE_URL}${page.replace(/\/$/, '')}/`
+  return query ? `${url}?${query}` : url
 }
 export function fullTitle(meta: PageMeta) {
   if (meta.title === SITE_NAME) return HOME_TITLE
@@ -170,21 +174,7 @@ const STATIC: Record<string, PageMeta> = {
       { '@context': 'https://schema.org', '@type': 'CollectionPage', name: 'Careers at Avenyra Global', url: canonicalUrl('/careers'), isPartOf: { '@id': WEBSITE_ID }, about: ORG_LINK },
       // One JobPosting per published vacancy, so roles can appear in Google's job search; none when
       // neither the Jobs page nor the jobs on this page are on the website (Website → Archive).
-      ...(pageEnabled('/jobs') || sectionShown('careers', 'jobs') ? jobs : []).map((job) => ({
-        '@context': 'https://schema.org',
-        '@type': 'JobPosting',
-        title: job.title,
-        description: `<p>${job.summary}</p>`,
-        datePosted: job.datePosted,
-        validThrough: `${job.closingDate}T23:59:59+03:00`,
-        employmentType: JOB_TYPE[job.employmentType] ?? 'OTHER',
-        occupationalCategory: job.field,
-        identifier: { '@type': 'PropertyValue', name: SITE_NAME, value: job.slug },
-        hiringOrganization: ORG_LINK,
-        jobLocation: { '@type': 'Place', address: { '@type': 'PostalAddress', addressLocality: job.location, addressCountry: 'KE' } },
-        directApply: false,
-        url: pageEnabled('/jobs') ? `${canonicalUrl('/jobs')}?role=${job.slug}` : `${canonicalUrl('/careers')}#opportunities`,
-      })),
+      ...(pageEnabled('/jobs') || sectionShown('careers', 'jobs') ? jobs : []).map(jobPosting),
     ],
   },
   '/jobs': {
@@ -380,6 +370,36 @@ export function structuredData(meta: PageMeta) {
   return blocks
 }
 
+/** A role's JobPosting, for Google's job search: on the Careers page, and on the role's own page (JobsPage). */
+export function jobPosting(job: LiveJob) {
+  return {
+    '@context': 'https://schema.org',
+    '@type': 'JobPosting',
+    title: job.title,
+    description: jobDescription(job),
+    datePosted: job.datePosted,
+    // Open until filled: no end date (Google accepts a posting without one).
+    ...(job.closingDate ? { validThrough: `${job.closingDate}T23:59:59+03:00` } : {}),
+    employmentType: JOB_TYPE[job.employmentType] ?? 'OTHER',
+    occupationalCategory: job.field,
+    identifier: { '@type': 'PropertyValue', name: SITE_NAME, value: job.slug },
+    hiringOrganization: ORG_LINK,
+    jobLocation: { '@type': 'Place', address: { '@type': 'PostalAddress', addressLocality: job.location, addressCountry: 'KE' } },
+    directApply: false,
+    url: pageEnabled('/jobs') ? `${canonicalUrl('/jobs')}?role=${encodeURIComponent(job.slug)}` : `${canonicalUrl('/careers')}#opportunities`,
+  }
+}
+
+/** A role's text for its JobPosting, as HTML: the summary and, when there is one, the full description. */
+function jobDescription(job: LiveJob) {
+  const escape = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+  const parts = [job.summary, ...(job.description ?? '').split(/\n\s*\n/)].map((t) => t?.trim()).filter(Boolean) as string[]
+  const lists = ([['Key responsibilities', job.responsibilities], ['Minimum qualifications', job.qualifications], ['Skills', job.skills], ['What we offer', job.benefits]] as const)
+    .filter(([, items]) => items?.length)
+    .map(([title, items]) => `<p><b>${title}</b></p><ul>${items!.map((i) => `<li>${escape(i)}</li>`).join('')}</ul>`)
+  return [...parts.map((t) => `<p>${escape(t)}</p>`), ...lists].join('')
+}
+
 /** Every page to prerender at build time. */
 export const PRERENDER_ROUTES: string[] = [
   ...Object.keys(STATIC),
@@ -389,8 +409,13 @@ export const PRERENDER_ROUTES: string[] = [
   ...customPages.map((p) => `/${p.slug}`),
 ].filter((path, i, all) => pageEnabled(path) && all.indexOf(path) === i)
 
-/** Routes for the sitemap: every prerendered page that search engines may index. */
-export const SITEMAP_ROUTES = PRERENDER_ROUTES.filter((p) => !getPageMeta(p).noindex)
+/** Routes for the sitemap: every prerendered page that search engines may index, then each open
+ *  role's page on the Jobs page (/jobs?role=…), when the Jobs page is on the website. */
+const SITEMAP_ROLES = pageEnabled('/jobs') && !getPageMeta('/jobs').noindex
+export const SITEMAP_ROUTES = [
+  ...PRERENDER_ROUTES.filter((p) => !getPageMeta(p).noindex),
+  ...(SITEMAP_ROLES ? jobs.map((j) => `/jobs?role=${encodeURIComponent(j.slug)}`) : []),
+]
 
 /** Share images to generate: name → { title, kicker, photo }. Used by scripts/make-og.mjs. */
 export function ogImageSpecs() {
@@ -412,7 +437,10 @@ export function ogImageSpecs() {
 /** Last-modified date for the sitemap: an article's own date, otherwise the build date. */
 export function lastModified(path: string, buildDate: string) {
   const article = path.match(/^\/insights\/([^/]+)$/)
-  return (article && articles.find((a) => a.slug === article[1])?.date) || buildDate
+  const role = path.match(/^\/jobs\?role=(.+)$/)
+  return (article && articles.find((a) => a.slug === article[1])?.date)
+    || (role && jobs.find((j) => j.slug === decodeURIComponent(role[1]))?.datePosted)
+    || buildDate
 }
 
 /**

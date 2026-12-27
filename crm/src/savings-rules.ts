@@ -21,6 +21,15 @@ export function validCurrency(c: unknown) {
   try { new Intl.NumberFormat('en-GB', { style: 'currency', currency: c }); return true } catch { return false }
 }
 
+/** Wording that names a heading, button or field (the website falls back to its own wording too: src/content/savings.ts). */
+const SAVINGS_TEXT_NAMES = {
+  title: 'The heading', cta: 'The button text', ctaLink: 'The button link', qualityTitle: 'The quality heading',
+  figuresOpen: 'The “your figures” label', figuresClosed: 'The “adjust your figures” label', marketLabel: 'The country field label',
+  roleLabel: 'The role field label', teamLabel: 'The team size label', overheadLabel: 'The office costs label',
+  savingLabel: 'The saving label', howTitle: 'The “how we estimate” heading',
+} as const
+const SAVINGS_NAMED_TEXT = Object.keys(SAVINGS_TEXT_NAMES) as (keyof typeof SAVINGS_TEXT_NAMES)[]
+
 const fmt = (n: number) => n.toLocaleString('en-GB')
 
 /** Why this calculator can't be saved, or null. */
@@ -34,6 +43,11 @@ export function savingsProblem(value: Json): string | null {
 
   if (typeof value.show !== 'boolean') return 'Choose whether the calculator shows on the home page.'
   if (!isObj(value.text)) return 'The calculator’s wording is missing.'
+  // These name a heading, button or field: empty, it would have no name on the page (for screen readers too).
+  for (const k of SAVINGS_NAMED_TEXT) {
+    const v = value.text[k]
+    if (v !== undefined && (typeof v !== 'string' || !v.trim())) return `${SAVINGS_TEXT_NAMES[k]} can’t be empty: it names a heading, button or field on the page.`
+  }
 
   const team = value.team
   if (!isObj(team)) return 'The team size settings are missing.'

@@ -16,7 +16,7 @@ The private back office for the website's forms: the Contact form and the Career
 4. **Follow-up.**
    - Each submission has a stage, an owner, a follow-up date and internal notes. Notes are never emailed.
    - Enquiry stages: New → Contacted → In progress → Won / Lost / Closed.
-   - CV stages: New → Screening → Shortlisted → Placed / Not suitable / Closed.
+   - Applications move through the recruitment stages (Settings → Hiring process): Applied → Screening → Shortlisted → Interview → Assessment → Offer → Hired / Not successful / Withdrawn. Lists and reports group them as New, Screening, In progress, Hired, Not successful and Closed.
    - Reply templates, one-click stages and follow-up dates, and Call / WhatsApp / Email buttons.
    - Every morning at 08:00 (Nairobi time), the team gets a digest of enquiries that need a reply or whose follow-up date has arrived.
    - The download button on the dashboard (and Settings → Data and privacy) saves every submission as a CSV file.
@@ -340,7 +340,7 @@ The Vacancies list has a search box and a department filter.
 
 ### The whole lifecycle
 
-The Recruitment menu has eight pages: *Recruitment overview*, *Vacancies*, *Candidates*, *Screening & shortlisting*, *Interviews & assessments*, *Offers & selection*, *Talent pool* and *Recruitment reports*.
+The Recruitment menu has four items: *Pipeline* (the recruitment overview, with *Screening*, *Interviews* and *Offers* folded under it as the steps of one pipeline), *Vacancies*, *Candidates* and *Talent pool*. Someone who can't see the overview but may use a step gets that step as an item of its own. Recruitment reports are a tab of *Reports & analytics*. The overview's *Where everyone is now* counts applications by their current stage, and each line opens the applications list filtered to that stage.
 
 1. **Planning and approval:**
    - Each vacancy has a reference number (VAC-year-number).
@@ -395,6 +395,7 @@ Most of these are set in **Settings → Emails & templates** (Stage emails) and 
     - keep their details for future vacancies
     - ask for their data to be deleted
   - "Not successful" is shown only after the regret email has been sent. Anyone with the link can see the application, so it is in the part of the address that is never sent to servers or other sites.
+  - Withdrawing, answering an offer and asking for the data to be deleted first need a 6-digit code emailed to the applicant (it works for 15 minutes), since anyone with the link can open the page.
 - **Stage emails:** moving an application to a stage that has an email (by default *Shortlisted* and *Not successful*) shows the email first. You can change it, send it, or move without emailing. This works the same from the application, the pipeline and the bulk *Move…* menu. A stage email can have other versions (*+ Another version of this email*); if it does, the move shows *Which email* to choose from.
 - **Knock-out questions:** a question with a preferred answer can be marked *Knock-out*. A wrong answer is flagged *Did not meet* on the application and has its own filter in Screening. It never rejects anyone automatically.
 - **Reading CVs:** *Read CV* on a candidate fills in empty profile fields from their latest CV and makes its text searchable in Candidates. It can also run on each new application ("automatically").
@@ -439,7 +440,8 @@ Signed out, `/` shows one sign-in form for everyone: email or username, and pass
 - **Open as them:** opens the person's portal in your tab, so you see exactly what they see and can act for them.
   - It lasts 2 hours, or until *Back to the team portal*.
   - A banner says whose portal it is.
-  - Opening it is logged under Security, and everything done while it is open is logged as "… by *your name* (team)".
+  - Before it opens you choose a reason (they asked for help, checking a problem they reported, setting up their account, checking what they see, or something else in your own words). The server refuses without one.
+  - Opening it is logged under Security with that reason, and everything done while it is open is logged as "… by *your name* (team)".
   - You can't change their password, close their account or switch their profile.
   - It's also on the company page: *Open their portal* opens it as one of the company's managers, and each person in *Who has access* has *Open as them*.
 - **Settings → Portals** (also *Portals → Portal settings* in the menu): the settings employers and job seekers have under Settings in their own portal, managed for any of them from one place.
@@ -463,8 +465,9 @@ Signed out, `/` shows one sign-in form for everyone: email or username, and pass
 
 - Any first sign-in creates the account. The username and password can be changed later under *Profile & CV* (job seekers) or *Account* (employers).
 - **Employers sign up themselves.** Their account starts *pending*. They send their company details (name, phone, website, size, hiring needs) and see "we're checking your details", but nothing else. Staff approve them under **Companies → Employer sign-ups**: link them to an existing company or create a new one, or decline. Either way the employer gets an email. Inviting someone from a company page still works, and it also approves a pending sign-up from that address.
+- **While they wait,** a new employer can write their first vacancy on the same screen. It is kept with the sign-up (Companies → Employer sign-ups shows its title) and goes to Recruitment → Vacancies for review the moment they are approved. Their approval email says so.
 - Google and LinkedIn accept only an email address the provider has verified. Their buttons appear only once the keys are set (see below).
-- The *Apply* button on the website's Jobs page opens `/account#apply=<role>`. That target is kept through every way of signing in.
+- **Applying needs no account.** Every *Apply* button on the website opens the Careers page's application form for that job (`/careers?job=<role>`), which asks the job's own questions. After sending, the form offers to create an account with the name and email filled in (`/account#signup=applicant&email=…&name=…`); applications from that address then show in it. People who already have an account can use *Have an account? Apply with your saved profile* (`/account#apply=<role>`), and that target is kept through every way of signing in. If the CV form is hidden on the website, *Apply* opens the account instead.
 
 **Job seeker and employer on one sign-in** (off by default). An admin allows it under **Settings → Demo accounts and portal access**. Then one email address can hold both profiles:
 - After signing in, someone with both sees **Choose a profile**.
@@ -506,18 +509,24 @@ To try either one locally, put the same four names in `.dev.vars` and add `http:
   3. On an application for that vacancy, use *Share with client* or *Share with the CV*. Sharing the CV also needs the *Download CVs* permission. *Stop sharing* hides the application again.
 - **Sessions:** applicants stay signed in for 30 days and clients for 7, on at most 5 devices. *Sign out* ends the session. Every sign-in method is rate-limited per address and per IP, and each sign-in is logged in the activity with its method.
 - **File storage without R2:** CVs and documents go to R2 when the `FILES` bucket is bound. Without it, they are kept in the database in 1 MB parts, up to 5 MB a file. CV uploads therefore work on the free plan without R2. Files already stored stay where they are if you add R2 later.
-- **Not built yet:** applicants can't message the recruiter from the account; email replies still go to the Inbox. The client portal has no interview scheduling.
+- **Messages:** applicants answer by email. Replies go to the Inbox, and for employers on a plan with messaging, the candidate panel in their portal shows the conversation: what the company sent from the portal and the candidate's replies since then. Applicants can't yet write from their account. (Employers on a plan with *Interviews* can propose interview times, and the candidate books one from their account: see the employer portal below.)
 - **Website copy:** the home page section's text comes from `home.portals` in `src/content/copy.ts`. Those fields may not show in the Website (CMS) editor until they are added there.
 
 ### The employer portal (/client)
 
 Approved employers get a recruiting workspace (`src/employer.ts`, `public/client.js`):
 dashboard, vacancies (posted ones wait as *Waiting for approval* in Recruitment → Vacancies,
-where the team approves and publishes them as usual), a candidate pipeline board with its
-own stages (separate from the team's stages; shown on the application as "In their
-pipeline"), notes and star ratings, proposing interview times (the candidate books one from
+where the team approves and publishes them as usual), a candidate pipeline board, notes and star ratings, proposing interview times (the candidate books one from
 their applicant account), messaging candidates (sent from the agency's address), reports,
 CSV export and team members (managers change things, viewers only look).
+
+**One stage for everyone:** the board's columns (New, Shortlisted, Interview, Offer, Hired,
+Not successful) are a view of the team's recruitment stages (Settings → Hiring process), not a
+second pipeline. Moving a card changes the real stage, recorded in the stage history as moved
+by that employer person. A card dropped back into the column it is already in changes nothing,
+so a more precise team stage (say Assessment under Interview) is kept. A move the team's
+stages can't express is refused. The old `enquiries.client_stage` columns are
+no longer read or written (moves made before this change are not copied over).
 
 **What they see** (company page → Client portal): only the candidates the team shares
 (default), or every applicant with contact details and CVs.
@@ -526,7 +535,7 @@ CSV export and team members (managers change things, viewers only look).
 people it includes. On the company page an admin chooses the plan, the date it's paid until
 and, if needed, switches single tools on or off for that company. When the paid-until date
 passes, the company falls back to the first plan (the free one) until it is renewed.
-Payment is recorded by hand (payment note); there is no online payment yet.
+Employers can pay online by M-Pesa or card on *Plan & subscription*, once a provider is connected (see Billing and payments below). A payment can also be recorded by hand (bank transfer, cheque or a payment note).
 
 The job seeker account (`public/account.js`) has a dashboard, job search with saved jobs,
 applications with a progress line, profile and CV, job alerts and privacy.

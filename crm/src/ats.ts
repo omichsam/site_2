@@ -9,13 +9,14 @@
 // Nothing here rejects a candidate automatically.
 import { logActivity } from './activity'
 import { aiError, askClaude, getAi } from './assist'
-import type { User } from './auth'
+import { sha256, type User } from './auth'
 import { applicantUrl, type EnquiryRow, getEnquiry, logEvent, replyToContact, stageOf, updateEnquiry } from './enquiries'
 import { application, fillVars, longDate, OFFER_SELECT, type OfferRow, recruiter, respondToOffer, stageWith } from './hiring'
 import { sendMail } from './mail'
 import { deleteMailData } from './mailbox'
 import { notify } from './notify'
 import { tellEmployer } from './employer-mail'
+import { clientColumn } from './employer'
 import { can, denied } from './permissions'
 import { type Settings, settings, type Stage } from './settings'
 import { type Env, clean, clientIp, fail, json, nowIso, overLimit, randomHex } from './util'
@@ -71,6 +72,58 @@ export async function wantedDocs(env: Env, s: Settings, e: EnquiryRow) {
 // The applicant's page (public, by private link)
 // ====================================================================
 
+// Anyone with the link can see the application (links get forwarded, phones shared), so the steps that
+// can't be taken back — withdrawing, answering an offer, asking for the data to be deleted — first need a
+// 6-digit code emailed to the applicant. Kept as a hash in portal_codes, one kind per application.
+const STEP_CODE_MINUTES = 15
+const PROTECTED = new Set(['withdraw', 'offer', 'erase'])
+const stepKind = (e: EnquiryRow) => `step:${e.ref}`
+const stepHash = (e: EnquiryRow, code: string) => sha256(`${stepKind(e)}:${e.email.toLowerCase()}:${code}`)
+/** "j•••@gmail.com": enough for the applicant to recognise the address, not enough to learn it. */
+const maskEmail = (email: string) => email.replace(/^(.)[^@]*(@.*)$/, '$1•••$2')
+
+async function sendStepCode(req: Request, env: Env, s: Settings, e: EnquiryRow) {
+  if (await overLimit(env, `stepcode:${e.ref}`, 5, 900)) return fail('Several codes have already been sent. Please check your email, or try again in 15 minutes.', 429)
+  if (await overLimit(env, `stepcode-ip:${clientIp(req)}`, 20, 3600)) return fail('Too many codes asked for from this connection. Please try again later.', 429)
+  const code = String(crypto.getRandomValues(new Uint32Array(1))[0] % 1_000_000).padStart(6, '0')
+  const kind = stepKind(e), email = e.email.toLowerCase()
+  await env.DB.batch([
+    env.DB.prepare('DELETE FROM portal_codes WHERE kind = ? AND email = ?').bind(kind, email),
+    env.DB.prepare('INSERT INTO portal_codes (kind, email, code_hash, expires_at) VALUES (?, ?, ?, ?)').bind(kind, email, await stepHash(e, code), new Date(Date.now() + STEP_CODE_MINUTES * 60e3).toISOString()),
+  ])
+  const sent = await sendMail(env, {
+    to: e.email,
+    subject: `${code} is your ${s.senderName} confirmation code`,
+    text: `Your code to confirm a change to your application (${e.ref}) is:\n\n${code}\n\nIt works for ${STEP_CODE_MINUTES} minutes. If you didn't ask for it, you can ignore this email: nothing changes without the code.\n\n${s.senderName}`,
+  }).catch((err) => { console.error('step code', err); return null })
+  // sendMail answers "failed" instead of throwing: say so, rather than let them wait for an email that isn't coming.
+  if (!sent || sent.status === 'failed') {
+    await env.DB.prepare('DELETE FROM portal_codes WHERE kind = ? AND email = ?').bind(kind, email).run()
+    return fail('We could not send the code just now. Please try again in a few minutes, or reply to our last email.', 502)
+  }
+  return json({ ok: true, sent: true, to: maskEmail(e.email) })
+}
+
+/** Null when the code is right, else the answer to send back. A right code works until it expires, so a step that
+ *  is then refused ("already closed") or a second step in the same visit needs no new code. */
+async function checkStepCode(env: Env, e: EnquiryRow, raw: unknown): Promise<Response | null> {
+  const code = clean(raw, 12).replace(/\D/g, '')
+  const need = (error: string) => json({ ok: false, error, needCode: true, to: maskEmail(e.email) }, 403)
+  if (code.length !== 6) return need('To confirm it is you, enter the 6-digit code we email you.')
+  const kind = stepKind(e), email = e.email.toLowerCase()
+  const tooMany = 'Too many wrong tries. Ask for a new code.'
+  const latest = 'SELECT id FROM portal_codes WHERE kind = ? AND email = ? AND expires_at > ? ORDER BY id DESC LIMIT 1'
+  // The try is counted before the code is compared, in one step, so guesses sent at the same time can't pass the limit.
+  const row = await env.DB.prepare(`UPDATE portal_codes SET attempts = attempts + 1 WHERE id = (${latest}) AND attempts < 5 RETURNING id, code_hash, attempts`)
+    .bind(kind, email, nowIso()).first<{ id: number; code_hash: string; attempts: number }>()
+  const wrong = 'That code is not right, or it has expired. Check the latest email, or ask for a new code.'
+  if (!row) return need(await env.DB.prepare(latest).bind(kind, email, nowIso()).first() ? tooMany : wrong)
+  if (row.code_hash !== await stepHash(e, code)) return need(row.attempts >= 5 ? tooMany : wrong)
+  // Right: not a wrong try after all.
+  await env.DB.prepare('UPDATE portal_codes SET attempts = attempts - 1 WHERE id = ?').bind(row.id).run()
+  return null
+}
+
 export async function applicantRoute(req: Request, env: Env, url: URL, ctx: ExecutionContext): Promise<Response> {
   const m = url.pathname.match(/^\/api\/applicant\/([a-f0-9]{32})(?:\/([a-z-]+))?$/)
   if (!m) return fail('Not found', 404)
@@ -86,7 +139,13 @@ export async function applicantRoute(req: Request, env: Env, url: URL, ctx: Exec
   if (req.method !== 'POST') return fail('Not found', 404)
 
   if (action === 'document') return applicantUpload(req, env, s, e)
+  if (action === 'code') return sendStepCode(req, env, s, e)
   const b = (await req.json().catch(() => ({}))) as Record<string, unknown>
+  if (PROTECTED.has(action)) {
+    // Checked first, so a wrong code changes nothing. "Choose accept or decline" and the like are checked after.
+    const stop = await checkStepCode(env, e, b.code)
+    if (stop) return stop
+  }
   const stage = stageOf(s, e)
   const final = FINAL.includes(s.recruitment.stages.find((x) => x.key === stage)?.status ?? '') || !!e.withdrawn_at
   const who = applicantName(e)
@@ -930,7 +989,6 @@ export async function planInterviews(env: Env, s: Settings, ctx: ExecutionContex
       const to = p.kind === 'assessment' ? stageWith(s, 'assessment', 'in_progress') : stageWith(s, 'interview', 'in_progress')
       const cur = s.recruitment.stages.find((x) => x.key === stageOf(s, e))
       if (to && cur && to !== cur.key && !FINAL.includes(cur.status)) await updateEnquiry(env, e, { stage: to }, p.by, ctx)
-      if (p.companyId) await env.DB.prepare(`UPDATE enquiries SET client_stage = 'interview', client_stage_at = ? WHERE id = ? AND COALESCE(client_stage, 'new') IN ('new', 'shortlisted')`).bind(nowIso(), e.id).run()
       if (p.email) {
         const fresh = (await getEnquiry(env, e.ref)) ?? e
         const token = await applicantToken(env, e.id)
@@ -953,7 +1011,13 @@ export async function planInterviews(env: Env, s: Settings, ctx: ExecutionContex
     await env.DB.prepare('INSERT INTO slot_invites (batch, enquiry_id, invited_by) VALUES (?, ?, ?) ON CONFLICT DO NOTHING').bind(batch, e.id, p.by).run()
     out.invited++
     await logEvent(env, e.id, `Invited to choose a time for the ${label.toLowerCase()}`, p.by)
-    if (p.companyId) await env.DB.prepare(`UPDATE enquiries SET client_stage = 'interview', client_stage_at = ? WHERE id = ? AND COALESCE(client_stage, 'new') IN ('new', 'shortlisted')`).bind(nowIso(), e.id).run()
+    // A client's vacancy: being invited to an interview moves the application to the interview stage (shared with
+    // the employer's pipeline), unless it is already past it.
+    if (p.companyId) {
+      const to = stageWith(s, 'interview', 'in_progress')
+      const cur = s.recruitment.stages.find((x) => x.key === stageOf(s, e))
+      if (to && cur && to !== cur.key && ['new', 'shortlisted'].includes(clientColumn(cur))) await updateEnquiry(env, e, { stage: to }, p.by)
+    }
     if (p.email) {
       const token = await applicantToken(env, e.id)
       const link = applicantUrl(env, token)

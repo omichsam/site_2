@@ -6,6 +6,7 @@ import { notify } from './notify'
 import { can, canSee, denied, inboxScope } from './permissions'
 import { type FormFields, type Question, type ScreenCriterion, type Settings, settings, validCriteria, validFormFields, validQuestions, validScreening } from './settings'
 import { sendRegrets } from './hiring'
+import { tellEmployerVacancy } from './employer-mail'
 import { siteCors } from './features'
 import { type Env, clean, fail, isEmail, json, nowIso, overLimit, randomHex } from './util'
 
@@ -292,9 +293,14 @@ function allowedStatus(me: User, s: Settings, from: JobStatus, to: JobStatus): J
   return to
 }
 
-async function afterStatus(env: Env, me: User, job: { id: number; title: string; created_by: string | null; approver?: string | null; recruiter?: string | null; requested_by?: string | null }, from: JobStatus | null, to: JobStatus, note = '') {
+async function afterStatus(env: Env, me: User, job: { id: number; title: string; created_by: string | null; approver?: string | null; recruiter?: string | null; requested_by?: string | null; client_company_id?: number | null }, from: JobStatus | null, to: JobStatus, note = '') {
   if (from === to) return
+  // A vacancy an employer posted: they hear when it goes live, or comes back to them for changes.
   const link = `#/jobs/${job.id}`
+  const unsent = to === 'open' && from !== 'paused' ? await tellEmployerVacancy(env, job, 'open')
+    : to === 'draft' && from === 'pending' ? await tellEmployerVacancy(env, job, 'draft', note) : []
+  // The change stands, so nothing would send it again: the person who made it is told to pass it on.
+  if (unsent.length) await notify(env, { names: [me.name] }, { kind: 'returned', title: `The employer was not emailed: ${job.title}`, body: `The email that it ${to === 'open' ? 'is live' : 'needs changes'} could not be sent to ${unsent.join(', ')}. Please tell them yourself.`, link })
   const team = [job.created_by, job.recruiter, job.requested_by]
   if (to === 'pending') {
     const title = `Vacancy waiting for approval: ${job.title}`
@@ -308,6 +314,7 @@ async function afterStatus(env: Env, me: User, job: { id: number; title: string;
   if (from === 'pending' && to === 'draft') await notify(env, { names: team }, { kind: 'returned', title: `Returned for changes: ${job.title}`, body: note || `${me.name} sent it back as a draft.`, link }, me.name)
 }
 
+const JUST_CHANGED = 'Someone has just changed this vacancy’s status. Reload the page to see it, then try again.'
 const IMPORT_MAX = 100
 /** Names for the activity log's before-and-after view. */
 export const JOB_LABELS: Record<string, string> = { ref: 'Reference', title: 'Job title', field: 'Career field', department: 'Department', location: 'Location', work_mode: 'Work arrangement',
@@ -521,12 +528,14 @@ export async function jobsRoute(req: Request, env: Env, path: string, me: User) 
     const now = nowIso()
     // Approving (or publishing straight from a request) records who approved it.
     const approving = next === 'approved' || (next === 'open' && ['pending', 'draft'].includes(job.status))
-    await env.DB.prepare(`UPDATE jobs SET status = ?, published_at = CASE WHEN ? = 'open' AND published_at IS NULL THEN ? ELSE published_at END,
+    // Only from the status we read: of two people changing it at once, the second is told, and sends no emails.
+    const moved = await env.DB.prepare(`UPDATE jobs SET status = ?, published_at = CASE WHEN ? = 'open' AND published_at IS NULL THEN ? ELSE published_at END,
         submitted_at = CASE WHEN ? = 'pending' THEN ? ELSE submitted_at END,
         approved_by = CASE WHEN ? THEN ? ELSE approved_by END, approved_at = CASE WHEN ? THEN ? ELSE approved_at END,
         approval_note = CASE WHEN ? IN ('approved', 'draft') AND ? = 'pending' THEN ? ELSE approval_note END,
-        closed_at = CASE WHEN ? = 'closed' THEN ? ELSE NULL END, outcome = CASE WHEN ? = 'closed' THEN outcome ELSE NULL END, updated_at = ? WHERE id = ?`)
-      .bind(next, next, now, next, now, approving ? 1 : 0, me.name, approving ? 1 : 0, now, next, job.status, clean(body.note, 300) || null, next, now, next, now, job.id).run()
+        closed_at = CASE WHEN ? = 'closed' THEN ? ELSE NULL END, outcome = CASE WHEN ? = 'closed' THEN outcome ELSE NULL END, updated_at = ? WHERE id = ? AND status = ?`)
+      .bind(next, next, now, next, now, approving ? 1 : 0, me.name, approving ? 1 : 0, now, next, job.status, clean(body.note, 300) || null, next, now, next, now, job.id, job.status).run()
+    if (!moved.meta.changes) return fail(JUST_CHANGED, 409)
     if (next === 'open') await freezeForm(env, s, job.id, me.name)
     const note = clean(body.note, 300)
     await logActivity(env, me.name, 'updated', 'job', job.id, `${job.title}: ${STATUS_NAME[job.status]} → ${STATUS_NAME[next]}${note ? ` (${note})` : ''}`, { ref: job.ref, changes: [{ field: 'Status', from: STATUS_NAME[job.status], to: STATUS_NAME[next] }] })
@@ -544,9 +553,10 @@ export async function jobsRoute(req: Request, env: Env, path: string, me: User) 
     if (await refTaken(env, String(c.ref), job.id)) return fail(`The reference ${c.ref} is already used by another vacancy.`)
     const now = nowIso()
     const publishedAt = next === 'open' && !job.published_at ? now : job.published_at
-    await env.DB.prepare(`UPDATE jobs SET ${EDIT_COLS.map((k) => `${k} = ?`).join(', ')}, status = ?, published_at = ?,
-        submitted_at = CASE WHEN ? = 'pending' AND status <> 'pending' THEN ? ELSE submitted_at END, updated_at = ? WHERE id = ?`)
-      .bind(...EDIT_COLS.map((k) => c[k] ?? null), next, publishedAt, next, now, now, job.id).run()
+    const saved = await env.DB.prepare(`UPDATE jobs SET ${EDIT_COLS.map((k) => `${k} = ?`).join(', ')}, status = ?, published_at = ?,
+        submitted_at = CASE WHEN ? = 'pending' AND status <> 'pending' THEN ? ELSE submitted_at END, updated_at = ? WHERE id = ? AND status = ?`)
+      .bind(...EDIT_COLS.map((k) => c[k] ?? null), next, publishedAt, next, now, now, job.id, job.status).run()
+    if (!saved.meta.changes) return fail(JUST_CHANGED, 409)
     // A live job keeps a frozen copy of what applicants are asked.
     const formChanged = c.questions !== job.questions || c.form_fields !== job.form_fields || c.form_std !== job.form_std || !job.form_version
     if ((next === 'open' || next === 'paused') && formChanged) await freezeForm(env, s, job.id, me.name)

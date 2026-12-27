@@ -52,9 +52,12 @@ const FORMS: Record<'enquiry' | 'cv', { subject: (data: FormData) => string; fie
 // a pre-filled email draft addressed to Avenyra Global.
 const TURNSTILE_SITEKEY = import.meta.env.VITE_TURNSTILE_SITEKEY ?? ''
 
-type Sent = { state: 'idle' } | { state: 'sending' } | { state: 'sent'; ref: string } | { state: 'error'; message: string; mailto: string }
+type Sent = { state: 'idle' } | { state: 'sending' } | { state: 'sent'; ref: string; name?: string; email?: string } | { state: 'error'; message: string; mailto: string }
 /** CV form questions the portal can switch on or off, by form field name. */
 const RULE_FOR: Record<string, keyof ApplyForm['fields']> = { phone: 'phone', location: 'location', qualification: 'qualification', experience: 'experience', message: 'coverLetter' }
+/** Autofill hints, so phones offer the person's saved details (WCAG 1.3.5). */
+const AUTOFILL: Record<string, string> = { fullName: 'name', email: 'email', phone: 'tel', organisation: 'organization', company: 'organization', jobTitle: 'organization-title', linkedin: 'url' }
+
 const EXTRA_FIELDS: Field[] = [
   { label: 'LinkedIn or portfolio link', name: 'linkedin', type: 'url' },
   { label: 'Salary expectation', name: 'salary' },
@@ -115,7 +118,7 @@ export default function EnquiryForm({ kind = 'enquiry', defaultType, defaultSolu
       ) : field.rows ? (
         <textarea name={field.name} rows={field.rows} required={field.required} key={`${field.name}-${jobSlug}`} />
       ) : (
-        <input name={field.name} type={field.type ?? 'text'} required={field.required} />
+        <input name={field.name} type={field.type ?? 'text'} required={field.required} autoComplete={AUTOFILL[field.name]} />
       )}
     </label>
   )
@@ -215,7 +218,7 @@ export default function EnquiryForm({ kind = 'enquiry', defaultType, defaultSolu
       }
       const result = (await res.json().catch(() => ({}))) as { ok?: boolean; ref?: string; error?: string }
       if (!res.ok || !result.ok || !result.ref) throw new Error(result.error || (isCv ? 'Your CV could not be sent.' : 'The enquiry could not be sent.'))
-      setSent({ state: 'sent', ref: result.ref })
+      setSent({ state: 'sent', ref: result.ref, name: fields.fullName, email: fields.email })
       trackEvent(isCv ? 'form-cv-submitted' : 'form-enquiry-submitted', detail)
       trackForm(kind, 'submit')
       form.reset()
@@ -235,6 +238,15 @@ export default function EnquiryForm({ kind = 'enquiry', defaultType, defaultSolu
             Your reference is <b>{sent.ref}</b>. We have emailed you a confirmation
             {isCv ? ' and will contact you when a suitable role opens.' : ' and will reply within one working day.'}
           </span>
+          {/* Applying needs no account; one is offered afterwards, with what they typed filled in.
+              Applications from the same address show in it, so they can follow this one there. */}
+          {isCv && CRM_API && (
+            <span>
+              <a href={`${CRM_API}/account#signup=applicant&${new URLSearchParams({ email: sent.email ?? '', name: sent.name ?? '' })}`} rel="noopener">
+                Save your details for next time: create an account
+              </a>{' '}to follow this application and apply in a few clicks.
+            </span>
+          )}
         </div>
       )}
       {sent.state === 'error' && (

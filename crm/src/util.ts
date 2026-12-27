@@ -42,13 +42,14 @@ export const STATUS_LABEL: Record<Status, string> = {
 /** The website forms that feed the CRM. */
 export const FORMS = ['enquiry', 'cv'] as const
 export type FormKind = (typeof FORMS)[number]
-/** CVs move through the same statuses, named for recruitment. */
+/** CVs move through the same statuses: each is a group of recruitment stages (Settings → Hiring process), named
+ *  so that it fits every stage in it. "In progress" holds Shortlisted, Interview, Assessment and Offer. */
 export const CV_STATUS_LABEL: Record<Status, string> = {
   new: 'New',
   contacted: 'Screening',
-  in_progress: 'Shortlisted',
-  won: 'Placed',
-  lost: 'Not suitable',
+  in_progress: 'In progress',
+  won: 'Hired',
+  lost: 'Not successful',
   closed: 'Closed',
 }
 export const statusLabel = (form: string | null | undefined, s: Status) => (form === 'cv' ? CV_STATUS_LABEL : STATUS_LABEL)[s]

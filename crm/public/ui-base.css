@@ -38,7 +38,7 @@ button, input, select, textarea { font-family: inherit; }
 :where(input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="color"], [role="switch"]), select, textarea):hover { border-color: #BDB3DA; }
 :where(input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="color"], [role="switch"]), select, textarea):focus-visible { outline: none; border-color: var(--peri); box-shadow: 0 0 0 3px rgba(113, 73, 204, .15); }
 :where(input, select, textarea):disabled { background-color: var(--bg); color: var(--inkSoft); cursor: not-allowed; }
-::placeholder { color: #A39CBB; opacity: 1; }
+::placeholder { color: #767091; opacity: 1; }
 input[type="checkbox"], input[type="radio"] { accent-color: var(--indigo); }
 
 /* Drop-downs: one chevron in place of each browser's own arrow, with room for it. */
@@ -72,6 +72,7 @@ button.switch:disabled { opacity: .5; cursor: not-allowed; }
 .ask-ic.bad { background: var(--badBg); color: var(--bad); }
 .ask-t h2 { margin: 2px 0 4px; font-size: 16.5px; color: var(--ink); }
 .ask-t p { margin: 0; color: var(--inkSoft); font-size: 13.5px; line-height: 1.5; }
+.ask-t .code-input { display: block; width: 100%; margin-top: 12px; padding: 10px 12px; font-size: 22px; font-weight: 600; letter-spacing: .35em; text-align: center; }
 .ask-btns { grid-column: 1 / -1; display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
 .ask-btns .btn { min-height: 38px; padding: 8px 16px; border-radius: 10px; font-weight: 600; }
 .btn.danger-fill { background: var(--bad); border-color: var(--bad); color: #fff; }

@@ -69,10 +69,22 @@ const esc = (v) => String(v).replace(/&/g, '&amp;').replace(/"/g, '&quot;').repl
     /<meta property="og:site_name" content="[^"]*" \/>/,
     `<meta property="og:site_name" content="${esc(identity.name)}" />${extra.map((t) => `\n    ${t}`).join('')}`,
   )
-  // Visit counting: the GoatCounter code from settings, or no script at all when it is empty.
-  const code = String(analytics.goatcounter ?? '').trim()
-  if (!code) template = template.replace(/<!-- GoatCounter[\s\S]*?<\/script>/, '')
-  else if (/^[a-z0-9-]+$/i.test(code)) template = template.replace(/https:\/\/[a-z0-9-]+\.goatcounter\.com\/count/i, `https://${code}.goatcounter.com/count`)
+  // Visit counting: the GoatCounter code from settings, or no script at all when it is empty (or not a
+  // valid code). The Content-Security-Policy in dist/.htaccess gets the same address, so the two can't
+  // drift apart: a code the policy doesn't allow would silently block every count.
+  const code = String(analytics.goatcounter ?? '').trim().toLowerCase()
+  const valid = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/.test(code)
+  if (code && !valid) console.warn(`prerender: GoatCounter code “${code}” is not valid (up to 63 letters, numbers and dashes, not starting or ending with a dash); visit counting is off`)
+  if (!valid) template = template.replace(/<!-- GoatCounter[\s\S]*?<\/script>/, '')
+  else template = template.replace(/https:\/\/[a-z0-9-]+\.goatcounter\.com\/count/i, `https://${code}.goatcounter.com/count`)
+  const htaccess = path.join(dist, '.htaccess')
+  const rules = await fs.readFile(htaccess, 'utf8').catch(() => null)
+  if (rules !== null) {
+    const host = /https:\/\/[a-z0-9-]+\.goatcounter\.com/gi
+    if (!host.test(rules)) throw new Error('prerender: no GoatCounter address found in the Content-Security-Policy of dist/.htaccess')
+    // With counting off the address stays allowed: harmless, and the policy keeps its shape.
+    if (valid) await fs.writeFile(htaccess, rules.replace(host, `https://${code}.goatcounter.com`))
+  }
 }
 
 function headFor(pathname, meta) {

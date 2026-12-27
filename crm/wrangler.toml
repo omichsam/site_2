@@ -22,6 +22,13 @@ run_worker_first = ["/api/*", "/media/*", "/site-image/*"]
 [placement]
 mode = "smart"
 
+# Workers Logs: every request, error and console line, searchable in Cloudflare → Workers →
+# avenyra-crm → Logs (3 days on the free plan, 200,000 lines a day). The website's script errors
+# arrive here too (features.ts, "websiteError"). Every request is kept: far under the daily limit today.
+[observability]
+enabled = true
+head_sampling_rate = 1
+
 [[d1_databases]]
 binding = "DB"
 database_name = "avenyra-crm"
