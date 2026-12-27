@@ -5434,6 +5434,7 @@ async function renderPublishing() {
   const token = h('input', { type: 'password', autocomplete: 'off', placeholder: w.hasToken ? 'Saved. Paste a new one to replace it' : 'github_pat_…' })
   const siteUrl = h('input', { value: w.siteUrl || '', placeholder: 'https://avenyraglobal.com' })
   const auto = h('input', { type: 'checkbox', checked: w.autoDeploy !== false ? true : null })
+  const jobsAuto = h('input', { type: 'checkbox', checked: w.jobsDeploy !== false ? true : null })
   const form = h('form', { class: 'pad stack' },
     h('div', { class: 'grid-form' },
       field('GitHub repository', repo, 'Where the website’s code lives, for example omichsam/site_2.'),
@@ -5442,6 +5443,7 @@ async function renderPublishing() {
       field('Website address', siteUrl, 'Used for “View on website” links and photo previews.')),
     field('GitHub token', token, 'A fine-grained token with access to this repository only, and the permission “Actions: Read and write”. It is stored encrypted and never shown again.'),
     h('div', { class: 'grid-form' }, h('p', { class: 'fine', text: 'Who can publish is set per role: Users → Roles → “Publish to the live website”.' }), h('label', { class: 'check' }, auto, h('span', {}, h('b', { text: 'Rebuild the website when publishing' }), ': otherwise use “Rebuild website now”.'))),
+    h('label', { class: 'check' }, jobsAuto, h('span', {}, h('b', { text: 'Rebuild the website when vacancies change' }), ': a few minutes after one is published, edited or closed, or its closing date passes, so Google and the sitemap have it. The Jobs page itself is always up to date.')),
     h('div', { class: 'btn-row' }, h('button', { class: 'btn btn-primary', type: 'submit', text: 'Save publishing settings' }),
       w.hasToken ? h('button', { class: 'link-btn danger', type: 'button', onclick: async () => {
         if (!confirm('Remove the saved GitHub token? Publishing will no longer rebuild the website automatically.')) return
@@ -5450,7 +5452,7 @@ async function renderPublishing() {
   form.addEventListener('submit', async (e) => {
     e.preventDefault()
     try {
-      await call('/api/cms/website', { method: 'PUT', body: JSON.stringify({ repo: repo.value, workflow: workflow.value, ref: ref.value, token: token.value, siteUrl: siteUrl.value, publishers: w.publishers, autoDeploy: auto.checked }) })
+      await call('/api/cms/website', { method: 'PUT', body: JSON.stringify({ repo: repo.value, workflow: workflow.value, ref: ref.value, token: token.value, siteUrl: siteUrl.value, publishers: w.publishers, autoDeploy: auto.checked, jobsDeploy: jobsAuto.checked }) })
       toast('Publishing settings saved'); state.cms = null; renderPublishing()
     } catch (x) { toast(x.message, true) }
   })

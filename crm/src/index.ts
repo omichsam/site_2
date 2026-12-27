@@ -3,7 +3,7 @@ import { declineStageRequest, sendEmployerReports, stageRequest } from './employ
 import { accountRoute, publicAccountRoute } from './accounts'
 import { activityRoute, logActivity, pruneActivity, setActor, settingsDiff, withContext } from './activity'
 import { fireWebhooks, integrationsRoute, publicApi, pruneDeliveries } from './api'
-import { cmsRoute, publicContent, serveMedia, siteImage } from './cms'
+import { cmsRoute, jobsRebuild, publicContent, serveMedia, siteImage } from './cms'
 import { peopleRoute } from './people'
 import { home, search, setupStatus, tasksRoute } from './work'
 import { hiringRoute } from './hiring'
@@ -50,6 +50,7 @@ export default {
       await sendDue(env)
       // Job alerts go out in small batches each minute from 05:00 UTC, until everyone has had theirs today.
       await jobAlerts(env).catch((err) => console.error('job alerts', err))
+      await jobsRebuild(env).catch((err) => console.error('jobs rebuild', err))
     })
     else await withContext({ source: 'system', ip: '' }, () => daily(env))
   },

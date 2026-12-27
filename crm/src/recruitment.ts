@@ -130,6 +130,13 @@ export async function publicJobs(req: Request, env: Env) {
   return json({ ok: true, jobs, form: publicForm({ fields: s.recruitment.formFields, questions: [] }) }, 200, { ...cors, 'cache-control': 'public, max-age=60' })
 }
 
+/** Everything about the published vacancies that the website is built with, as text: when it differs, the pages,
+ *  the sitemap and what Google reads are out of date (cms.ts jobsRebuild). The form is not part of a build. */
+export async function builtJobs(env: Env) {
+  const rows = (await env.DB.prepare(`SELECT * FROM jobs WHERE status = 'open' AND (closing_date IS NULL OR closing_date >= ?) ORDER BY slug`).bind(today()).all<JobRow>()).results
+  return JSON.stringify(rows.map((j) => ({ ...publicJob(j, { fields: {} as FormFields, questions: [] }), form: undefined })))
+}
+
 /** A published job by slug, for linking a CV form submission to it. */
 export const openJobBySlug = (env: Env, slug: string) =>
   slug ? env.DB.prepare(`SELECT * FROM jobs WHERE slug = ? AND status = 'open' AND (closing_date IS NULL OR closing_date >= ?)`).bind(slug, today()).first<JobRow>() : Promise.resolve(null)
