@@ -207,7 +207,8 @@ export async function applicantRoute(req: Request, env: Env, url: URL, ctx: Exec
     case 'offer': {
       if (e.withdrawn_at || e.status === 'closed') return fail('This application is closed, so its offer can’t be answered. Please reply to our email if you would still like to discuss it.')
       const o = await env.DB.prepare(`${OFFER_SELECT} WHERE o.enquiry_id = ? ORDER BY o.id DESC LIMIT 1`).bind(e.id).first<OfferRow>()
-      if (!o || o.status !== 'sent') return fail('There is no offer waiting for your answer.')
+      // Not successful: no offer to answer, said the same way whether or not they have been told.
+      if (!o || o.status !== 'sent' || e.status === 'lost') return fail('There is no offer waiting for your answer.')
       if (o.expiry_date && o.expiry_date < today()) return fail('This offer has expired. Please reply to our email if you would still like to discuss it.')
       const accept = b.accept === true
       const note = clean(b.note, 1000, true)
@@ -281,7 +282,7 @@ async function applicantView(env: Env, s: Settings, e: EnquiryRow) {
       link: t.format === 'virtual' ? t.meeting_link : null, minutes: t.minutes, slot: t.slot_id, canCancel: !!t.slot_id && canCancel({ starts_on: t.starts_on ?? '', starts_at: t.starts_at ?? '' }),
     })),
     choose: [...batches.values()],
-    offer: o && !(o.status === 'sent' && (e.withdrawn_at || e.status === 'closed')) ? { status: o.status, position: o.position, startDate: o.start_date, expiryDate: o.expiry_date, expired: o.status === 'sent' && !!o.expiry_date && o.expiry_date < today(), letter: o.status === 'declined' ? null : o.letter, respondedAt: o.responded_at } : null,
+    offer: o && !(o.status === 'sent' && (e.withdrawn_at || ['lost', 'closed'].includes(e.status))) ? { status: o.status, position: o.position, startDate: o.start_date, expiryDate: o.expiry_date, expired: o.status === 'sent' && !!o.expiry_date && o.expiry_date < today(), letter: o.status === 'declined' ? null : o.letter, respondedAt: o.responded_at } : null,
     canWithdraw: !step.final,
     privacy: { pool: !!cand?.pool_consent, keepUntil: cand?.keep_until ?? null, eraseRequested: !!cand?.erase_requested_at, poolMonths: s.recruitment.poolMonths },
   }

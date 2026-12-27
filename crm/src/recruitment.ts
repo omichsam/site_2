@@ -427,7 +427,7 @@ export async function jobsRoute(req: Request, env: Env, path: string, me: User) 
     // Applications this person may see, with their stage.
     const scope = inboxScope(me)
     const apps = await env.DB.prepare(`SELECT e.ref, e.status, e.stage, e.rating, e.created_at, e.owner, e.last_inbound_at, e.last_outbound_at, e.cv_key IS NOT NULL AS has_cv,
-        e.source, e.screener, e.screen_score, e.screen_musts, e.screen_decision, e.screened_at, e.regret_sent_at,
+        e.source, e.screener, e.screen_score, e.screen_musts, e.screen_decision, e.screened_at, e.regret_sent_at, e.stage_request,
         (SELECT o.status FROM offers o WHERE o.enquiry_id = e.id ORDER BY o.id DESC LIMIT 1) AS offer,
         json_extract(e.details, '$."Screening"') AS screening, json_extract(e.details, '$."Location"') AS location, c.id AS contact_id, c.name, c.email
       FROM enquiries e JOIN contacts c ON c.id = e.contact_id WHERE e.job_id = ?${scope.sql ? ` AND ${scope.sql}` : ''} ORDER BY e.created_at DESC`).bind(job.id, ...scope.binds)

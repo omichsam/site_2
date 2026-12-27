@@ -6,6 +6,7 @@ import { type Change, logActivity } from './activity'
 import { fireWebhooks } from './api'
 import { notify } from './notify'
 import { companyFor } from './people'
+import { clientColumn } from './employer'
 import { tellEmployer } from './employer-mail'
 import { confirmation, newEnquiryAlert, replyAlert, teamReply, type EnquiryForMail } from './templates'
 import { type Env, clean, DONE, fail, type FormKind, json, nowIso, randomHex, replyAddress, statusLabel, STATUSES, type Status } from './util'
@@ -78,6 +79,10 @@ export interface EnquiryRow {
   documents?: string | null
   regret_sent_at?: string | null
   withdrawn_at?: string | null
+  /** The stage the employer asked our team for (0033): 'offer' or 'hired'. */
+  stage_request?: string | null
+  stage_request_by?: string | null
+  stage_request_at?: string | null
   knockouts?: string | null
   priority?: string | null
   /** Email workspace (0015): folder (NULL: Inbox), star, unread and snooze. */
@@ -276,11 +281,11 @@ export async function recordInbound(env: Env, e: EnquiryRow, from: string, subje
   return messageId
 }
 
-/** An application that was withdrawn has no offer left to answer. */
-export async function closeOffers(env: Env, enquiryId: number, by: string) {
-  const r = await env.DB.prepare(`UPDATE offers SET status = 'withdrawn', response_note = 'The application was withdrawn', updated_at = ? WHERE enquiry_id = ? AND status IN ('selection', 'approval', 'prepared', 'sent')`)
-    .bind(nowIso(), enquiryId).run()
-  if (r.meta.changes) await logEvent(env, enquiryId, 'The open offer was withdrawn with the application', by)
+/** An application that was withdrawn or not successful has no offer left to answer. An accepted offer stays. */
+export async function closeOffers(env: Env, enquiryId: number, by: string, lost = false) {
+  const r = await env.DB.prepare(`UPDATE offers SET status = 'withdrawn', response_note = ?, updated_at = ? WHERE enquiry_id = ? AND status IN ('selection', 'approval', 'prepared', 'sent')`)
+    .bind(lost ? 'The application was not successful' : 'The application was withdrawn', nowIso(), enquiryId).run()
+  if (r.meta.changes) await logEvent(env, enquiryId, lost ? 'The open offer was withdrawn: the application is not successful' : 'The open offer was withdrawn with the application', by)
 }
 
 /**
@@ -354,6 +359,8 @@ export async function updateEnquiry(env: Env, e: EnquiryRow, body: Record<string
   // Back in the running: no longer withdrawn, and a later "not successful" is a new decision to tell them about.
   if (moved && target !== 'closed' && e.withdrawn_at) sets.push('withdrawn_at = NULL', 'withdraw_reason = NULL')
   if (moved && !['lost', 'closed'].includes(target) && e.regret_sent_at) sets.push('regret_sent_at = NULL')
+  // A new stage answers what the employer asked for, or overtakes it.
+  if (moved) sets.push('stage_request = NULL', 'stage_request_by = NULL', 'stage_request_at = NULL')
   sets.push('updated_at = ?'); binds.push(nowIso())
   const newStage = e.form === 'cv' ? (binds[sets.findIndex((x) => x === 'stage = ?')] as string | undefined) : undefined
   // The stage and its history line in one transaction: when two people move the same application at once, the
@@ -363,7 +370,12 @@ export async function updateEnquiry(env: Env, e: EnquiryRow, body: Record<string
     ...(newStage ? [stageEntry(env, e.id, newStage, author)] : []),
   ])
   await logEvents(env, changes.map((c) => ({ enquiryId: e.id, body: c })), author)
-  if (moved && target === 'closed') await closeOffers(env, e.id, author)
+  if (moved && (target === 'closed' || target === 'lost')) await closeOffers(env, e.id, author, target === 'lost')
+  const newSt = s.recruitment.stages.find((x) => x.key === newStage)
+  if (moved && newSt && e.stage_request && clientColumn(newSt) === e.stage_request) {
+    const told = tellEmployer(env, e.id, 'offer', { request: { stage: e.stage_request, done: true } })
+    if (ctx) ctx.waitUntil(told); else await told
+  }
   await logActivity(env, author, 'updated', 'submission', e.ref, `${e.ref}: ${changes.join('; ')}`, { changes: delta })
   if (newOwner) await notify(env, { names: [newOwner] }, { kind: 'assigned', title: `${author} assigned ${e.name} to you`, body: `${e.ref} · ${e.form === 'cv' ? 'CV' : e.enquiry_type || 'Contact form'}`, link: `#/${e.ref}` }, author)
   // Tell connected systems (Settings → Integrations → Webhooks).

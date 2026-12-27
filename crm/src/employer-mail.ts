@@ -4,7 +4,8 @@
 //
 // Events: a new application (only for companies that see every applicant), a candidate shared by
 // our team, a candidate's reply by email (their answers to questions about the job), an interview
-// booked or cancelled by the candidate, their answer to an offer, a candidate who withdraws, and news
+// booked or cancelled by the candidate, their answer to an offer (and our team's to a move to Offer or Hired
+// the employer asked for), a candidate who withdraws, and news
 // about the company's vacancies (live, sent back for changes, closed, or wording changes decided).
 import { companyPlan } from './employer'
 import { sendMail } from './mail'
@@ -43,7 +44,7 @@ export async function employerAddresses(env: Env, companyId: number, event: Mail
 }
 
 /** Tells the employer about something that happened to one of their candidates. Never throws. */
-export async function tellEmployer(env: Env, enquiryId: number, event: Exclude<MailEvent, 'vacancy'>, extra: { body?: string; when?: string; cv?: boolean; accepted?: boolean; cancelled?: boolean } = {}) {
+export async function tellEmployer(env: Env, enquiryId: number, event: Exclude<MailEvent, 'vacancy'>, extra: { body?: string; when?: string; cv?: boolean; accepted?: boolean; cancelled?: boolean; request?: { stage: string; done: boolean; note?: string } } = {}) {
   try {
     const r = await env.DB.prepare(`SELECT e.ref, e.client_shared_at, ct.name, j.id AS job_id, j.title, c.id AS company_id, c.name AS company, c.portal_access, c.plan, c.plan_until, c.plan_features, c.plan_seats, c.portal_settings
         FROM enquiries e JOIN jobs j ON j.id = e.job_id JOIN contacts ct ON ct.id = e.contact_id JOIN companies c ON c.id = j.client_company_id
@@ -61,6 +62,7 @@ export async function tellEmployer(env: Env, enquiryId: number, event: Exclude<M
     // Someone who withdrew is no longer in the portal: the link opens the vacancy's other candidates.
     const link = event === 'withdrawn' ? `${base}/client#candidates?job=${r.job_id}` : `${base}/client#candidates/${r.ref}`
     const quote = extra.body && plan.features.messages ? `\n\n${r.name} wrote:\n\n${extra.body.trim().slice(0, 4000).split('\n').map((l) => `> ${l}`).join('\n')}` : ''
+    const asked = extra.request && (extra.request.stage === 'hired' ? 'Hired' : 'Offer')
     const mail: Record<Exclude<MailEvent, 'vacancy'>, [string, string]> = {
       application: [`New application for ${r.title}: ${r.name}`, `${r.name} has applied for ${r.title}.`],
       shared: [`New candidate for ${r.title}: ${r.name}`, `${s.senderName} has shared ${r.name} with you for ${r.title}${extra.cv ? ', with their CV' : ''}.`],
@@ -68,7 +70,11 @@ export async function tellEmployer(env: Env, enquiryId: number, event: Exclude<M
       booking: extra.cancelled
         ? [`Interview cancelled: ${r.name} for ${r.title}`, `${r.name} has cancelled their interview for ${r.title}${extra.when ? ` on ${extra.when}` : ''}. That time is free again.`]
         : [`Interview booked: ${r.name} for ${r.title}`, `${r.name} has booked an interview for ${r.title}${extra.when ? ` on ${extra.when}` : ''}.`],
-      offer: extra.accepted
+      offer: extra.request
+        ? extra.request.done
+          ? [`Moved to ${asked}: ${r.name} for ${r.title}`, `As you asked, ${s.senderName} has moved ${r.name} to ${asked} for ${r.title}.`]
+          : [`Not moved to ${asked}: ${r.name} for ${r.title}`, `You asked to move ${r.name} to ${asked} for ${r.title}. ${s.senderName} has kept them where they are for now.${extra.request.note ? `\n\nWhy: ${extra.request.note}` : ''}`]
+        : extra.accepted
         ? [`Offer accepted: ${r.name} for ${r.title}`, `${r.name} has accepted the offer for ${r.title}.`]
         : [`Offer declined: ${r.name} for ${r.title}`, `${r.name} has declined the offer for ${r.title}. ${s.senderName} will be in touch about the next step.`],
       withdrawn: [`${r.name} withdrew from ${r.title}`, `${r.name} has withdrawn their application for ${r.title}, so they no longer show in your hiring portal. Any interview they had booked is cancelled.`],

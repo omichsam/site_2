@@ -111,6 +111,78 @@ describe('the team, the employer and the applicant see the same thing', { skip: 
     assert.equal(app().stage, 'withdrawn')
   })
 
+  test('not successful closes the open offer, whether our team or the employer decides', async () => {
+    for (const decide of [() => team({ stage: 'rejected' }), () => call(`/api/p/client/candidate/${REF}/stage`, s.client, 'POST', { stage: 'declined' })]) {
+      db(`DELETE FROM offers WHERE enquiry_id = ${ID}; UPDATE enquiries SET status = 'in_progress', stage = 'offer' WHERE id = ${ID}`)
+      offer()
+      const [st, d] = await decide()
+      assert.equal(st, 200, d.error)
+      assert.equal(app().stage, 'rejected')
+      assert.equal(offerStatus(), 'withdrawn')
+      const seen = await applicant()
+      assert.equal(seen.offer, null)
+      assert.equal(seen.step.key, 'review')
+      assert.equal((await act('offer', { accept: true }))[0], 400)
+      assert.equal(app().stage, 'rejected')
+    }
+    // One left open from before, and one already accepted.
+    db(`DELETE FROM offers WHERE enquiry_id = ${ID}`)
+    offer()
+    assert.equal((await applicant()).offer, null)
+    assert.equal((await act('offer', { accept: true }))[0], 400)
+    db(`UPDATE offers SET status = 'accepted' WHERE enquiry_id = ${ID}; UPDATE enquiries SET status = 'won', stage = 'hired' WHERE id = ${ID}`)
+    assert.equal((await team({ stage: 'rejected' }))[0], 200)
+    assert.equal(offerStatus(), 'accepted')
+  })
+
+  const asks = (stage) => call(`/api/p/client/candidate/${REF}/stage`, s.client, 'POST', { stage })
+  const asked = async () => (await call(`/api/p/client/candidate/${REF}`, s.client))[1].candidate.asked?.stage ?? null
+  const answer = (body) => call(`/api/enquiries/${REF}/stage-request`, s.staff, 'POST', body)
+
+  test('Offer and Hired are requests from the employer: our team makes the move', async () => {
+    const before = (await applicant()).step.key
+    assert.equal((await asks('hired'))[0], 200)
+    assert.equal(app().stage, 'interview')
+    assert.equal(app().stage_request, 'hired')
+    assert.equal((await applicant()).step.key, before)
+    assert.equal(await asked(), 'hired')
+    assert.equal((await asks('hired'))[0], 400, 'asked twice')
+    assert.ok(db(`SELECT id FROM notifications WHERE link = '#/${REF}' AND title LIKE '%asks to move%'`).length)
+    const [, seen] = await call(`/api/enquiries/${REF}`, s.staff)
+    assert.equal(seen.enquiry.request.to, 'hired')
+    const [, home] = await call('/api/home', s.staff)
+    assert.ok(home.groups.find((g) => g.key === 'stage-requests')?.items.some((x) => x.link === `#/${REF}`), 'on the Overview')
+    // Our team agrees.
+    assert.equal((await team({ stage: 'hired' }))[0], 200)
+    assert.equal(app().stage, 'hired')
+    assert.equal(app().stage_request, null)
+    assert.ok(await until(() => mails().find((m) => m.subject.startsWith('Moved to Hired'))))
+  })
+
+  test('a request can be declined, taken back or overtaken', async () => {
+    await asks('offer')
+    assert.equal((await answer({ at: 'another time' }))[0], 409)
+    assert.equal((await answer({ at: app().stage_request_at, note: 'References first' }))[0], 200)
+    assert.equal(app().stage, 'interview')
+    assert.equal(await asked(), null)
+    assert.match((await until(() => mails().find((m) => m.subject.startsWith('Not moved to Offer')))).body, /References first/)
+    await asks('offer')
+    assert.equal((await asks('interview'))[0], 200)
+    assert.equal(app().stage_request, null)
+    await asks('offer')
+    assert.equal((await asks('shortlisted'))[0], 200)
+    assert.equal(app().stage, 'shortlisted')
+    assert.equal(app().stage_request, null)
+  })
+
+  test('several at once are asked for too, not moved', async () => {
+    const [st, d] = await call('/api/p/client/candidates/bulk', s.client, 'POST', { refs: [REF], stage: 'offer' })
+    assert.equal(st, 200, d.error)
+    assert.deepEqual([d.moved, d.asked], [0, 1])
+    assert.equal(app().stage, 'interview')
+    assert.equal(app().stage_request, 'offer')
+  })
+
   test('our team’s move to Withdrawn hides them from the employer; moving back shows them again', async () => {
     assert.equal(await employerSees(), true)
     assert.equal((await team({ stage: 'withdrawn' }))[0], 200)

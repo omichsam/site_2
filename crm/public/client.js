@@ -432,7 +432,7 @@ function candidates() {
       pageHead(job.title, [job.ref, job.location, job.workMode, `${plural(job.openings || 1, 'position')}`, job.closing ? `closes ${when(job.closing)}` : '', job.statusLabel].filter(Boolean).join(' · '),
         can('export') ? h('button', { class: 'btn quiet', type: 'button', onclick: exportCsv }, svg(ICON.download, 16), 'Export') : null,
         job.slug && job.status === 'open' ? h('a', { class: 'btn quiet', href: `/jobs#role/${job.slug}`, target: '_blank', rel: 'noopener' }, 'View advert') : null))
-    : pageHead(view.stage ? stageLabel(view.stage) : 'Candidates', `${accessNote()}${lay() === 'board' && mgr('pipeline') ? ' Drag a card to change its stage: our team sees the same stage.' : ''}`,
+    : pageHead(view.stage ? stageLabel(view.stage) : 'Candidates', `${accessNote()}${lay() === 'board' && mgr('pipeline') ? ' Drag a card to change its stage: our team sees the same stage. Offer and Hired are requests, and our team makes the move.' : ''}`,
       can('export') ? h('button', { class: 'btn quiet', type: 'button', onclick: exportCsv }, svg(ICON.download, 16), 'Export') : null)
   return h('div', { class: 'stack-lg cand-page' }, head,
     lay() === 'list' ? h('div', { id: 'stage-tabs', class: 'stage-tabs', role: 'tablist', 'aria-label': 'Stage' }) : null,
@@ -498,6 +498,7 @@ function candCard(c) {
   const card = h('article', { class: 'cand-card', draggable: mgr('pipeline') ? 'true' : null, tabindex: '0', 'aria-label': `${c.name}, ${c.job}` },
     h('div', { class: 'cc-top' }, h('span', { class: 'avatar sm', text: initials(c.name) }), h('span', { class: 't' }, h('b', { text: c.name }), h('small', { text: view.job ? [c.location, c.experience].filter(Boolean).join(' · ') : c.job }))),
     h('div', { class: 'cc-meta' },
+      askedPill(c, 'xs'),
       c.rating ? stars(c.rating, 12) : null,
       c.interview ? h('span', { class: `pill ${c.interview.booked ? 'ok' : 'wait'} xs` }, svg(ICON.calendar, 12), `${day(c.interview.date)}`) : null,
       !view.job && c.location ? h('span', { class: 'fine', text: c.location }) : null),
@@ -511,6 +512,10 @@ function candCard(c) {
   return card
 }
 
+/** Offer and Hired are asked for: the agency's team makes the move, as the candidate sees it at once. */
+const asksFirst = (k) => k === 'offer' || k === 'hired'
+const askedPill = (c, cls = '') => c.asked ? h('span', { class: `pill wait ${cls}`, title: `Waiting for ${data.agency} since ${when(c.asked.at)}`, text: `${stageLabel(c.asked.stage)} requested` }) : null
+
 function stageSelect(c, cls = '') {
   const sel = h('select', { class: `stage-sel ${cls}`, 'aria-label': `Move ${c.name} to`, disabled: !mgr('pipeline') },
     ...data.stages.map((s) => h('option', { value: s.key, selected: s.key === c.stage, text: s.label })))
@@ -522,11 +527,19 @@ function stageSelect(c, cls = '') {
 async function moveTo(c, stage) {
   const sure = stage === 'declined'
     ? await ask({ title: `Mark ${c.name} as not successful?`, text: 'They leave the active pipeline, for you and for our team. The candidate is not emailed. You can move them back later.', ok: 'Not successful', danger: true })
-    : await ask({ title: `Move ${c.name} to ${stageLabel(stage)}?`, ok: 'Move', icon: 'board', risky: false })
+    : asksFirst(stage)
+      ? await ask({ title: `Ask ${data.agency} to move ${c.name} to ${stageLabel(stage)}?`, text: `${stage === 'offer' ? 'They prepare and send the offer' : 'They check it and complete the hire'}. Until then ${c.name} stays at ${stageLabel(c.stage)} and sees nothing new.`, ok: 'Send the request', icon: 'board', risky: false })
+      : await ask({ title: `Move ${c.name} to ${stageLabel(stage)}?`, ok: 'Move', icon: 'board', risky: false })
   if (!sure) { drawCandidates(); if (route().arg) openCandidate(route().arg); return }
-  const r = await busy(null, () => api(`/client/candidate/${c.ref}/stage`, { method: 'POST', body: { stage } }))
-  if (r) { const keep = data.demo; data = r; data.demo = keep; flash(`${c.name} moved to ${stageLabel(stage)}.`); refreshList() }
+  const r = await busy(null, () => api(`/client/candidate/${c.ref}/stage`, { method: 'POST', body: { stage }, checked: true }))
+  if (r) { const keep = data.demo; data = r; data.demo = keep; flash(asksFirst(stage) ? `Request sent. ${data.agency} will answer it.` : `${c.name} moved to ${stageLabel(stage)}.`); refreshList(); if (asksFirst(stage) && route().arg) openCandidate(route().arg) }
   else drawCandidates()
+}
+
+/** Takes back a request for Offer or Hired that has not been answered yet. */
+async function takeBack(c) {
+  const r = await busy(null, () => api(`/client/candidate/${c.ref}/stage`, { method: 'POST', body: { stage: c.stage }, checked: true }))
+  if (r) { const keep = data.demo; data = r; data.demo = keep; flash('Request taken back.'); refreshList(); if (route().arg) openCandidate(route().arg) }
 }
 
 function candTable(r) {
@@ -550,7 +563,7 @@ function candTable(r) {
         h('td', { 'data-l': 'Applied', text: ago(c.applied) }),
         h('td', { 'data-l': 'Rating' }, c.rating ? stars(c.rating, 13) : h('span', { class: 'fine', text: c.notes ? `${c.notes} note${c.notes === 1 ? '' : 's'}` : '–' })),
         h('td', { 'data-l': 'Interview', text: c.interview ? `${day(c.interview.date)} ${c.interview.time}${c.interview.booked ? '' : ' (offered)'}` : '–' }),
-        h('td', { 'data-l': 'Stage' }, pick ? stageSelect(c) : h('span', { class: 'pill muted', text: stageLabel(c.stage) })))))))),
+        h('td', { 'data-l': 'Stage' }, pick ? stageSelect(c) : h('span', { class: 'pill muted', text: stageLabel(c.stage) }), askedPill(c, 'xs')))))))),
     h('div', { class: 'pager' },
       h('span', { class: 'fine', text: `Showing ${n0(from)}–${n0(to)} of ${n0(r.total)}` }),
       h('label', { class: 'fine per' }, 'Per page ', h('select', { 'aria-label': 'Candidates per page', onchange: (e) => { view.size = Number(e.target.value); localStorage.setItem('avg-size', view.size); goPage(1) } },
@@ -572,9 +585,9 @@ function drawBulk() {
     if (!to.value) { to.focus(); return }
     const refs = [...view.sel]
     if (refs.length > 50) { flash('Move at most 50 candidates at a time.', true); return }
-    if (!(await ask({ title: `Move ${plural(refs.length, 'candidate')} to ${stageLabel(to.value)}?`, text: to.value === 'declined' ? 'They leave your active pipeline. You can move them back later.' : 'Everyone selected moves at once.', ok: 'Move them', danger: to.value === 'declined' }))) return
-    const r = await busy(apply, () => api('/client/candidates/bulk', { method: 'POST', body: { refs, stage: to.value } }))
-    if (r) { view.sel.clear(); const keep = data.demo; data = r; data.demo = keep; flash(`${plural(r.moved, 'candidate')} moved to ${stageLabel(to.value)}.`); refreshList() }
+    if (!(await ask({ title: `${asksFirst(to.value) ? `Ask ${data.agency} to move` : 'Move'} ${plural(refs.length, 'candidate')} to ${stageLabel(to.value)}?`, text: asksFirst(to.value) ? `They stay at their present stage, and see nothing new, until ${data.agency} answers.` : to.value === 'declined' ? 'They leave your active pipeline. You can move them back later.' : 'Everyone selected moves at once.', ok: asksFirst(to.value) ? 'Send the request' : 'Move them', danger: to.value === 'declined' }))) return
+    const r = await busy(apply, () => api('/client/candidates/bulk', { method: 'POST', body: { refs, stage: to.value }, checked: true }))
+    if (r) { view.sel.clear(); const keep = data.demo; data = r; data.demo = keep; flash(asksFirst(to.value) ? `Request sent for ${plural(r.asked, 'candidate')}. ${data.agency} will answer it.` : `${plural(r.moved, 'candidate')} moved to ${stageLabel(to.value)}.`); refreshList() }
   })
   const items = view.list?.items || []
   const jobsSel = [...new Set(items.filter((x) => view.sel.has(x.ref)).map((x) => x.jobId))]
@@ -602,6 +615,7 @@ function candidateDetail(d, p) {
       h('span', { class: 'avatar lg', text: initials(c.name) }),
       h('div', {}, h('p', { class: 'cd-job', text: c.job }), h('p', { class: 'fine', text: `Applied ${when(c.applied)}${c.shared ? ` · shortlisted ${when(c.shared)}` : ''}` }), c.rating ? stars(c.rating) : null),
       mgr('pipeline') ? h('label', { class: 'cd-stage' }, h('span', { class: 'lbl', text: 'Stage' }), stageSelect(c)) : h('span', { class: 'pill', text: stageLabel(c.stage) })),
+    c.asked ? h('p', { class: 'fine' }, askedPill(c), ` ${data.agency} will answer. `, mgr('pipeline') ? h('button', { class: 'btn quiet small', type: 'button', onclick: () => takeBack(c), text: 'Take back the request' }) : null) : null,
     c.email || c.phone || c.cv ? h('div', { class: 'cd-contact' },
       c.email ? h('a', { class: 'btn quiet small', href: `mailto:${c.email}` }, svg(ICON.mail, 16), c.email) : null,
       c.phone ? h('a', { class: 'btn quiet small', href: `tel:${c.phone.replace(/\s/g, '')}` }, svg(ICON.phone, 16), c.phone) : null,
@@ -963,7 +977,7 @@ const EVENT_NAMES = {
   shared: ['Candidates we share', `When ${'{agency}'} shortlists a candidate for you.`],
   reply: ['Candidates’ replies', 'When a candidate answers an email about the job; the reply is included if your plan has messaging.'],
   booking: ['Interview bookings', 'When a candidate books one of the interview times offered, or cancels it.'],
-  offer: ['Offer answers', 'When a candidate accepts or declines an offer.'],
+  offer: ['Offer answers', 'When a candidate accepts or declines an offer, and our answer when you ask for Offer or Hired.'],
   withdrawn: ['Withdrawals', 'When a candidate you are considering withdraws their application.'],
   vacancy: ['Vacancy updates', `When a vacancy you posted goes live, is closed, or ${'{agency}'} sends it back for changes, and when wording changes you asked for are decided.`],
 }
