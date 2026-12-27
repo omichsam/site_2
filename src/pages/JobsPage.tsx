@@ -158,7 +158,7 @@ function JobBoard({ jobs, loading, onOpen }: { jobs: LiveJob[]; loading: boolean
         ) : (
           <div className={styles.jobEmpty}>
             <div>
-              <h3>{loading ? 'Loading roles…' : jobs.length ? c.noMatch : c.emptyTitle}</h3>
+              <h2>{loading ? 'Loading roles…' : jobs.length ? c.noMatch : c.emptyTitle}</h2>
               {!loading && !jobs.length && <p>{c.emptyText}</p>}
             </div>
           </div>

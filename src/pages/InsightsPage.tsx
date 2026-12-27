@@ -5,6 +5,7 @@ import Layout from '../components/Layout'
 import Reveal from '../components/Reveal'
 import { ArrowRightIcon } from '../components/icons'
 import { articles, insightCategories, type Article } from '../content/insights'
+import { articleText } from '../content/insightText'
 import { longDate } from '../lib/format'
 import Photo from '../components/Photo'
 import Extra from '../components/Extra'
@@ -13,7 +14,7 @@ import { copy } from '../content/copy'
 const c = copy.insights
 
 /** About 200 words a minute, never less than one. */
-const readingTime = (a: Article) => `${Math.max(1, Math.round(a.paragraphs.join(' ').split(/\s+/).length / 200))} min read`
+const readingTime = (a: Article) => `${Math.max(1, Math.round(articleText(a).join(' ').split(/\s+/).length / 200))} min read`
 
 // Insights: the newest article as a featured split card, then the rest as
 // horizontal cards under a topic filter (topics with no articles are hidden,

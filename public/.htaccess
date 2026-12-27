@@ -60,8 +60,13 @@ ErrorDocument 404 /404.html
   <If "%{REQUEST_URI} =~ m#^/assets/#">
     Header set Cache-Control "public, max-age=31536000, immutable"
   </If>
+  # Pictures keep their name when the website is rebuilt, so browsers keep them for a week, then check
+  # again. To replace a photo at once, give the new one a new file name.
+  <If "%{REQUEST_URI} =~ m#^/(images|media)/#">
+    Header set Cache-Control "public, max-age=604800"
+  </If>
   # Pages and the other files are checked again on each visit, so updates show at once.
-  <If "%{REQUEST_URI} !~ m#^/assets/#">
+  <If "%{REQUEST_URI} !~ m#^/(assets|images|media)/#">
     Header set Cache-Control "no-cache"
   </If>
 </IfModule>

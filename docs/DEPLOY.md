@@ -5,7 +5,7 @@ Every push to `main` runs the **Deploy** workflow (`.github/workflows/deploy.yml
 | Part | Where it goes | How |
 |---|---|---|
 | Website | cPanel on Host Pinnacle, folder `public_html` | Built on GitHub, then uploaded over SFTP (rsync over SSH) when the `CPANEL_SSH_*` secrets are set, otherwise over FTPS. Only changed files are sent. |
-| Portal (`crm/`) | Cloudflare Workers, at `crm.avenyraglobal.com` | Database updates, then deploy. Skipped until a Cloudflare token is added. |
+| Portal (`crm/`) | Cloudflare Workers, at `avenyra-crm.avenyra-crm.workers.dev` | Database updates, then deploy. Skipped until a Cloudflare token is added. |
 
 You can also run it by hand: **Actions → Deploy → Run workflow**.
 
@@ -65,7 +65,7 @@ In the repository on GitHub, open **Settings → Secrets and variables → Actio
 | Name | Value |
 |---|---|
 | `SITE_URL` | `https://avenyraglobal.com`, used for links, the sitemap and search results. This is also the default. |
-| `CRM_API` | `https://crm.avenyraglobal.com` once the portal is live. Leave it unset until then, and the forms keep opening an email draft. |
+| `CRM_API` | `https://avenyra-crm.avenyra-crm.workers.dev`, the portal's address. `crm.avenyraglobal.com` is not set up (it has no DNS record); if it is added later, change this and the address in the Content-Security-Policy in `public/.htaccess` together. |
 | `TURNSTILE_SITEKEY` | optional, the Cloudflare Turnstile site key |
 | `CPANEL_DIR` | optional. The default is `public_html/`. Use, for example, `public_html/staging/` to test in a subfolder. |
 

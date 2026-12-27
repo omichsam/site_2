@@ -4,6 +4,7 @@ import styles from '../styles/site.module.css'
 import Layout from '../components/Layout'
 import { ArrowRightIcon } from '../components/icons'
 import { articles, getArticle } from '../content/insights'
+import { articleText } from '../content/insightText'
 import { longDate } from '../lib/format'
 import Photo from '../components/Photo'
 import Rich from '../components/Rich'
@@ -36,7 +37,7 @@ export default function InsightDetailPage() {
           </div>
         </header>
         <div className={`${styles.wrap} ${styles.articleBody}`}>
-          <Rich text={article.paragraphs.join('\n\n')} />
+          <Rich text={articleText(article).join('\n\n')} />
           {c.ctaTitle && (
             <div className={styles.articleCta}>
               <b>{c.ctaTitle}</b>
