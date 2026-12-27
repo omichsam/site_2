@@ -26,6 +26,16 @@ Each release is also named after a place in Kenya, in alphabetical order (see [d
 - **Rules for deleting job applications** (Settings → Privacy & data → Keeping candidate data): delete not-successful and withdrawn applications automatically after 3 to 24 months; keep everything until its vacancy closes (on by default); and allow deleting one finished application by hand, typing its reference and giving a reason, for people with the new *Delete applications* permission. Open applications, hires and anything an invoice points at are never deleted. Each deletion is in the activity log with its reason, without the person's name, and *Data requests* lists the applications due in the next 30 days. The automatic periods are off until you choose them.
 
 ### Changed
+- **The team, employers and job seekers see the same thing:**
+  - A reply by email no longer puts a turned-down, hired or withdrawn candidate back at Shortlisted. The application stays as decided and the team is told.
+  - Withdrawing an application also withdraws its open offer, so it can't be accepted afterwards.
+  - A candidate our team moves to Withdrawn leaves the employer's portal, as when they withdraw themselves; moved back, they show again on every side. Someone brought back after *Not successful* isn't shown a later rejection before being told.
+  - Employers are emailed when a candidate cancels an interview, answers an offer or withdraws, when we close a vacancy they posted, and when we apply or decline wording changes they asked for (a note written when declining is included). *Offer answers* and *Withdrawals* can be switched off in Settings → Email.
+  - Someone turned down but not told yet can still withdraw, instead of being told the application is closed.
+  - The team is told when an employer turns down several candidates at once.
+  - A vacancy closed by the employer, or from the editor, records its closing date, which the data deletion rules count from. A vacancy past its closing date says so in the employer portal instead of *Live*.
+  - Plan end dates and interview times in the employer portal follow Nairobi time.
+- **Google's tags:** the site verification tag no longer repeats its own name, and part-time jobs are marked as part-time for Google's job search.
 - **Easier to read:** small orange labels on cream, the numbers on service and industry cards, the *Featured* tag, form step numbers and the phone menu's headings now have enough contrast (at least 4.5:1), and the Jobs page's headings follow in order when no role is listed.
 - **Pages load less code:** the first page needs about 139 KB of scripts instead of 149 KB. Built-in services, pillars and industries are left out when the portal has published its own, and the articles' text loads only with the Insights pages.
 - **Pictures are kept by the browser for a week** instead of being checked on every visit. To replace a photo at once, give the new one a new file name.

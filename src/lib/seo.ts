@@ -118,7 +118,7 @@ const ORG_LINK = { '@type': 'Organization', '@id': ORG_ID, name: SITE_NAME, url:
 const WEBSITE_ID = `${SITE_URL}/#website`
 
 // Google for Jobs employment types.
-const JOB_TYPE: Record<string, string> = { Permanent: 'FULL_TIME', Contract: 'CONTRACTOR', Temporary: 'TEMPORARY', Internship: 'INTERN' }
+const JOB_TYPE: Record<string, string> = { Permanent: 'FULL_TIME', Contract: 'CONTRACTOR', Temporary: 'TEMPORARY', Internship: 'INTERN', 'Part-time': 'PART_TIME' }
 
 const home: Crumb = { name: 'Home', path: '/' }
 const servicesCrumb: Crumb = { name: 'Our Services', path: '/services' }

@@ -32,7 +32,9 @@ const STAGE_LABEL = Object.fromEntries(CLIENT_STAGES)
 const JOB_STATUS: Record<string, string> = { draft: 'Returned for changes', pending: 'Waiting for review', approved: 'Approved, going live soon', open: 'Live', paused: 'Paused', closed: 'Closed' }
 const parse = <T>(s: string | null | undefined, fallback: T): T => { try { return s ? (JSON.parse(s) as T) : fallback } catch { return fallback } }
 const crm = (env: Env) => env.CRM_URL.replace(/\/$/, '')
-const today = () => new Date().toISOString().slice(0, 10)
+// Dates and times are Nairobi's, as everywhere else in the portal.
+const nairobi = () => new Date(Date.now() + 3 * 3600e3).toISOString()
+const today = () => nairobi().slice(0, 10)
 
 interface Company { id: number; name: string; portal_access: string; plan: string; plan_until: string | null; plan_features: string | null; plan_seats: number | null; logo_at?: string | null; portal_settings?: string | null }
 interface Ctx { env: Env; s: Settings; a: Account; company: Company; who: string; full: boolean; manager: boolean; plan: Plan }
@@ -47,7 +49,7 @@ export function companyPlan(s: Settings, co: Pick<Company, 'plan' | 'plan_until'
   const plans = s.employerPlans.length ? s.employerPlans : [{ key: 'starter', name: 'Starter', price: '', seats: 1, features: {} as Features }]
   const free = plans[0]
   const chosen = plans.find((p) => p.key === co.plan) ?? free
-  const expired = chosen !== free && !!co.plan_until && co.plan_until < new Date().toISOString().slice(0, 10)
+  const expired = chosen !== free && !!co.plan_until && co.plan_until < today()
   const base = expired ? free : chosen
   const extra = expired ? {} : parse<Partial<Features>>(co.plan_features, {})
   const features = Object.fromEntries(Object.keys(PLAN_FEATURES).map((k) => [k, typeof extra[k as PlanFeature] === 'boolean' ? !!extra[k as PlanFeature] : !!base.features?.[k as PlanFeature]])) as Features
@@ -158,9 +160,11 @@ const SORT: Record<string, string> = {
   name: 'ct.name COLLATE NOCASE ASC, e.id ASC',
 }
 
+/** Withdrawn by the applicant, or put at Withdrawn by our team: either way the employer no longer sees them. */
+const GONE = `e.withdrawn_at IS NULL AND COALESCE(e.stage, '') <> 'withdrawn'`
 /** The WHERE clause for the applications this company may see, narrowed by the filter. */
 function scope(c: Ctx, f: CandFilter = {}) {
-  const w = ['j.client_company_id = ?', `e.form = 'cv'`, 'e.withdrawn_at IS NULL', `COALESCE(e.mail_folder, '') NOT IN ('spam', 'trash')`]
+  const w = ['j.client_company_id = ?', `e.form = 'cv'`, GONE, `COALESCE(e.mail_folder, '') NOT IN ('spam', 'trash')`]
   const b: (string | number)[] = [c.company.id]
   if (!c.full) w.push('e.client_shared_at IS NOT NULL')
   if (f.ref) { w.push('e.ref = ?'); b.push(f.ref) }
@@ -230,7 +234,7 @@ async function dashboard(c: Ctx) {
       education, experience, competencies, certifications, reporting_line, apply_method, apply_url, apply_email, apply_cv, apply_forward, apply_hook,
       status, published_at, closing_date, created_at, created_by, pending_changes, pending_changes_at FROM jobs WHERE client_company_id = ? ORDER BY CASE status WHEN 'open' THEN 0 WHEN 'pending' THEN 1 WHEN 'draft' THEN 2 WHEN 'paused' THEN 3 ELSE 4 END, created_at DESC LIMIT 200`)
     .bind(company.id).all<Record<string, string | number | null>>()).results
-  const totals = (await env.DB.prepare(`SELECT e.job_id, COUNT(*) AS n FROM enquiries e JOIN jobs j ON j.id = e.job_id WHERE j.client_company_id = ? AND e.form = 'cv' AND e.withdrawn_at IS NULL
+  const totals = (await env.DB.prepare(`SELECT e.job_id, COUNT(*) AS n FROM enquiries e JOIN jobs j ON j.id = e.job_id WHERE j.client_company_id = ? AND e.form = 'cv' AND ${GONE}
       AND COALESCE(e.mail_folder, '') NOT IN ('spam', 'trash') GROUP BY e.job_id`).bind(company.id).all<{ job_id: number; n: number }>()).results
   const weekAgo = new Date(Date.now() - 7 * 864e5).toISOString()
   const { where, binds } = scope(c)
@@ -282,7 +286,7 @@ async function dashboard(c: Ctx) {
       summary: j.summary, description: j.description, responsibilities: j.responsibilities, qualifications: j.qualifications, skills: j.skills, benefits: j.benefits,
       department: j.department, education: j.education, experience: j.experience, competencies: j.competencies, certifications: j.certifications, reportingLine: j.reporting_line,
       applyMethod: j.apply_method || 'portal', applyUrl: j.apply_url, applyEmail: j.apply_email, applyCv: j.apply_cv || 'upload', applyForward: j.apply_forward, applyHook: j.apply_hook,
-      status: j.status, statusLabel: JOB_STATUS[String(j.status)] ?? String(j.status), published: j.published_at, closing: j.closing_date, created: j.created_at,
+      status: j.status, statusLabel: j.status === 'open' && j.closing_date && String(j.closing_date) < today() ? 'Closing date passed' : JOB_STATUS[String(j.status)] ?? String(j.status), published: j.published_at, closing: j.closing_date, created: j.created_at,
       byClient: String(j.created_by ?? '').endsWith('(client)'), editable: editableJob(j),
       // A live vacancy's wording changes waiting for our team: { field: new value } (camelCase), and when.
       pendingChanges: pendingOf(j), pendingSince: j.pending_changes ? j.pending_changes_at : null,
@@ -469,7 +473,7 @@ export async function employerRoute(req: Request, env: Env, s: Settings, sub: st
     for (const r of found) { const e = await getEnquiry(env, r.ref); if (e && (await moveToColumn(c, e, to))) rows.push(r) }
     if (rows.length) {
       await logEvents(env, rows.map((r) => ({ enquiryId: r.id, body: `${c.who} moved the candidate to “${STAGE_LABEL[to]}” in the employer portal` })), c.who)
-      if (['interview', 'offer', 'hired'].includes(to)) await notify(env, { perm: 'jobs.manage' }, { kind: 'application', title: `${company.name} moved ${rows.length} candidate${rows.length === 1 ? '' : 's'} to ${STAGE_LABEL[to]}`, body: 'From the employer portal', link: '#/jobs' })
+      if (['interview', 'offer', 'hired', 'declined'].includes(to)) await notify(env, { perm: 'jobs.manage' }, { kind: 'application', title: `${company.name} moved ${rows.length} candidate${rows.length === 1 ? '' : 's'} to ${STAGE_LABEL[to]}`, body: to === 'declined' ? 'From the employer portal. They have not been told yet.' : 'From the employer portal', link: '#/jobs' })
     }
     return json({ ok: true, moved: rows.length, ...(await dashboard(c)) })
   }
@@ -581,7 +585,7 @@ ${sign}
       const times = (Array.isArray(b.times) ? b.times : []).map((t) => ({ date: clean((t as Record<string, unknown>)?.date, 10), time: clean((t as Record<string, unknown>)?.time, 5) })).filter((t) => t.date || t.time)
       if (!times.length) return fail('Add at least one time.')
       if (times.length > 10) return fail('Offer at most 10 times at once.')
-      const now = new Date().toISOString().slice(0, 16).replace('T', ' ')
+      const now = nairobi().slice(0, 16).replace('T', ' ')
       for (const t of times) {
         if (!/^\d{4}-\d{2}-\d{2}$/.test(t.date) || !/^\d{2}:\d{2}$/.test(t.time)) return fail('Each time needs a date and a time.')
         if (`${t.date} ${t.time}` <= now) return fail(`${t.date} at ${t.time} has already passed.`)
@@ -745,9 +749,9 @@ ${sign}
     }
     if (job[2] && req.method === 'POST') {
       if (j.status === 'closed') return respond(c)
-      await env.DB.prepare(`UPDATE jobs SET status = 'closed', updated_at = ? WHERE id = ?`).bind(nowIso(), j.id).run()
+      await env.DB.prepare(`UPDATE jobs SET status = 'closed', closed_at = ?, updated_at = ? WHERE id = ?`).bind(nowIso(), nowIso(), j.id).run()
       await logActivity(env, c.who, 'updated', 'job', j.id, `${company.name} closed their vacancy: ${j.title}`, { source: 'website', category: 'recruitment' })
-      await notify(env, { perm: 'jobs.manage' }, { kind: 'application', title: `${company.name} closed a vacancy: ${j.title}`, body: 'It no longer shows on the website.', link: `#/jobs/${j.id}` })
+      await notify(env, { perm: 'jobs.manage' }, { kind: 'application', title: `${company.name} closed a vacancy: ${j.title}`, body: 'It no longer shows on the website. Applicants still waiting have not been told.', link: `#/jobs/${j.id}` })
       return respond(c)
     }
     return fail('Not found', 404)

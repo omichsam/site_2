@@ -26,7 +26,7 @@ import { logActivity } from './activity'
 import { type User, hashPassword, newPasswordProblem, sha256, verifyPassword } from './auth'
 import { deleteBlob, fileLimit, openBlob, putBlob } from './blobs'
 import { getEnquiry, logEvent, stageOf, type EnquiryRow } from './enquiries'
-import { publicStep, wantedDocs } from './ats'
+import { addMonths, publicStep, today as nairobiToday, wantedDocs } from './ats'
 import { MAIL_EVENTS, PERSON_DEFAULTS, tellEmployer, type MailPrefs } from './employer-mail'
 import { clientBilling } from './payments'
 import { draftFirstJob, firstJobInput, postFirstJob, companyPlan, companySettings, saveCompanySettings, demoCandidate, demoEmployer, demoEmployerList, employerData, employerRoute } from './employer'
@@ -511,8 +511,8 @@ async function applicantData(env: Env, s: Settings, a: Account) {
       const offer = await env.DB.prepare(`SELECT 1 FROM offers WHERE enquiry_id = ? AND status = 'sent' LIMIT 1`).bind(e.id).first()
       if (offer) todo.push('Reply to your job offer')
       const slots = await env.DB.prepare(`SELECT 1 FROM slot_invites i WHERE i.enquiry_id = ? AND NOT EXISTS (SELECT 1 FROM interview_slots b WHERE b.batch = i.batch AND b.enquiry_id = ?)
-          AND EXISTS (SELECT 1 FROM interview_slots sl WHERE sl.batch = i.batch AND sl.enquiry_id IS NULL AND sl.starts_on >= ?) LIMIT 1`).bind(e.id, e.id, nowIso().slice(0, 10)).first()
-      if (slots) todo.push('Choose an interview time')
+          AND EXISTS (SELECT 1 FROM interview_slots sl WHERE sl.batch = i.batch AND sl.enquiry_id IS NULL AND sl.starts_on >= ?) LIMIT 1`).bind(e.id, e.id, nairobiToday()).first()
+      if (slots && e.status !== 'lost') todo.push('Choose an interview time')
       if ((await wantedDocs(env, s, e)).some((d) => d.status === 'missing' || d.status === 'rejected')) todo.push('Send documents')
     }
     applications.push({
@@ -660,7 +660,7 @@ async function applicantRoute(req: Request, env: Env, path: string, a: Account, 
     } else {
       const keep = b.pool === true
       const months = s.recruitment.poolMonths
-      const until = keep && months ? new Date(Date.now() + months * 30.44 * 86400e3).toISOString().slice(0, 10) : null
+      const until = keep && months ? addMonths(nairobiToday(), months) : null
       await env.DB.prepare('UPDATE candidates SET pool_consent = ?, consent_at = ?, keep_until = ?, renewal_sent_at = NULL, updated_at = ? WHERE contact_id = ?').bind(keep ? 1 : 0, nowIso(), until, nowIso(), cid).run()
       await logActivity(env, me, 'updated', 'contact', cid, `Talent pool consent ${keep ? 'given' : 'withdrawn'} by the applicant (from their account)`, { source: 'website' })
     }
@@ -699,7 +699,7 @@ export async function jobAlerts(env: Env, batch = 25) {
       AND (alerts_sent_at IS NULL OR alerts_sent_at < ?) ORDER BY COALESCE(alerts_sent_at, created_at) LIMIT ?`).bind(today, batch).all<Account>()).results
   if (!accounts.length) return
   const jobs = (await env.DB.prepare(`SELECT slug, title, field, location, summary, employment_type, published_at, closing_date FROM jobs
-      WHERE status = 'open' AND (closing_date IS NULL OR closing_date >= ?) AND published_at > ? ORDER BY published_at DESC`).bind(today, new Date(Date.now() - 14 * 86400e3).toISOString())
+      WHERE status = 'open' AND (closing_date IS NULL OR closing_date >= ?) AND published_at > ? ORDER BY published_at DESC`).bind(nairobiToday(), new Date(Date.now() - 14 * 86400e3).toISOString())
     .all<{ slug: string; title: string; field: string | null; location: string | null; summary: string | null; employment_type: string | null; published_at: string; closing_date: string | null }>()).results
   const s = await settings(env)
   for (const a of accounts) {

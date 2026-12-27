@@ -962,8 +962,10 @@ const EVENT_NAMES = {
   application: ['New applications', 'Each time someone applies for one of your vacancies (if you see every applicant).'],
   shared: ['Candidates we share', `When ${'{agency}'} shortlists a candidate for you.`],
   reply: ['Candidates’ replies', 'When a candidate answers an email about the job; the reply is included if your plan has messaging.'],
-  booking: ['Interview bookings', 'When a candidate picks one of the interview times you offered.'],
-  vacancy: ['Vacancy updates', `When a vacancy you posted goes live, or ${'{agency}'} sends it back for changes.`],
+  booking: ['Interview bookings', 'When a candidate books one of the interview times offered, or cancels it.'],
+  offer: ['Offer answers', 'When a candidate accepts or declines an offer.'],
+  withdrawn: ['Withdrawals', 'When a candidate you are considering withdraws their application.'],
+  vacancy: ['Vacancy updates', `When a vacancy you posted goes live, is closed, or ${'{agency}'} sends it back for changes, and when wording changes you asked for are decided.`],
 }
 const eventName = (k) => [EVENT_NAMES[k][0], EVENT_NAMES[k][1].replace('{agency}', data.agency)]
 

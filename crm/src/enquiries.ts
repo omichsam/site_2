@@ -257,21 +257,30 @@ export async function replyToContact(env: Env, e: EnquiryRow, body: string, auth
 /** A reply from the visitor, arriving by email. Returns the new message's id. */
 export async function recordInbound(env: Env, e: EnquiryRow, from: string, subject: string, body: string, cc: string[] = []) {
   const now = nowIso()
-  const reopen = DONE.includes(e.status)
+  // A finished enquiry opens again. A finished application stays as decided: "thank you" from someone who was
+  // turned down, hired or has withdrawn must not put them back on the shortlist. The team is told, and decides.
+  const finished = DONE.includes(e.status)
+  const reopen = finished && e.form !== 'cv'
   const status: Status = reopen ? 'in_progress' : e.status
-  const stage = e.form === 'cv' && status !== e.status ? stageByStatus(await settings(env), status, e.stage) : null
   await env.DB.batch([
     env.DB.prepare(`INSERT INTO messages (enquiry_id, kind, author, from_addr, subject, body, cc) VALUES (?, 'in', ?, ?, ?, ?, ?)`).bind(e.id, e.name, from, subject, body, cc.length ? cc.join(', ') : null),
     // New mail: unread, and back in the Inbox if it was archived or snoozed (spam and trash stay where they are).
-    env.DB.prepare(`UPDATE enquiries SET last_inbound_at = ?, status = ?, stage = COALESCE(?, stage), updated_at = ?, unread = 1, snoozed_until = NULL,
-      mail_folder = CASE WHEN mail_folder = 'archive' THEN NULL ELSE mail_folder END WHERE id = ?`).bind(now, status, stage, now, e.id),
+    env.DB.prepare(`UPDATE enquiries SET last_inbound_at = ?, status = ?, updated_at = ?, unread = 1, snoozed_until = NULL,
+      mail_folder = CASE WHEN mail_folder = 'archive' THEN NULL ELSE mail_folder END WHERE id = ?`).bind(now, status, now, e.id),
   ])
   const messageId = (await env.DB.prepare(`SELECT MAX(id) AS id FROM messages WHERE enquiry_id = ? AND kind = 'in'`).bind(e.id).first<{ id: number }>())?.id ?? 0
   if (reopen) await logEvent(env, e.id, `Reopened (was ${statusLabel(e.form, e.status)}): ${e.name} replied`)
-  if (e.owner) await notify(env, { names: [e.owner] }, { kind: 'reply', title: `${e.name} replied`, body: `${e.ref} · ${body.slice(0, 120)}`, link: `#/${e.ref}` })
+  if (e.owner || (finished && !reopen)) await notify(env, e.owner ? { names: [e.owner] } : { perm: 'jobs.manage' }, { kind: 'reply', title: `${e.name} replied${finished && !reopen ? ` (application ${statusLabel(e.form, e.status).toLowerCase()})` : ''}`, body: `${e.ref} · ${body.slice(0, 120)}`, link: `#/${e.ref}` })
   const alert = replyAlert(env, e.ref, e.name, body)
   for (const to of alertRecipients(await settings(env), e.form)) await sendMail(env, { to, subject: alert.subject, text: alert.text, replyTo: replyAddress(env, e.reply_token) })
   return messageId
+}
+
+/** An application that was withdrawn has no offer left to answer. */
+export async function closeOffers(env: Env, enquiryId: number, by: string) {
+  const r = await env.DB.prepare(`UPDATE offers SET status = 'withdrawn', response_note = 'The application was withdrawn', updated_at = ? WHERE enquiry_id = ? AND status IN ('selection', 'approval', 'prepared', 'sent')`)
+    .bind(nowIso(), enquiryId).run()
+  if (r.meta.changes) await logEvent(env, enquiryId, 'The open offer was withdrawn with the application', by)
 }
 
 /**
@@ -338,6 +347,13 @@ export async function updateEnquiry(env: Env, e: EnquiryRow, body: Record<string
     delta.push({ field: 'Rating', from: e.rating ? `${e.rating} of 5` : null, to: r ? `${r} of 5` : null })
   }
   if (!sets.length) return json({ ok: true })
+  // What goes with the stage follows it, so the team, the employer and the applicant see the same thing.
+  // (Added last: newStage below reads its value by position, and these carry none.)
+  const moved = e.form === 'cv' && sets.includes('stage = ?')
+  const target = status ?? e.status
+  // Back in the running: no longer withdrawn, and a later "not successful" is a new decision to tell them about.
+  if (moved && target !== 'closed' && e.withdrawn_at) sets.push('withdrawn_at = NULL', 'withdraw_reason = NULL')
+  if (moved && !['lost', 'closed'].includes(target) && e.regret_sent_at) sets.push('regret_sent_at = NULL')
   sets.push('updated_at = ?'); binds.push(nowIso())
   const newStage = e.form === 'cv' ? (binds[sets.findIndex((x) => x === 'stage = ?')] as string | undefined) : undefined
   // The stage and its history line in one transaction: when two people move the same application at once, the
@@ -347,6 +363,7 @@ export async function updateEnquiry(env: Env, e: EnquiryRow, body: Record<string
     ...(newStage ? [stageEntry(env, e.id, newStage, author)] : []),
   ])
   await logEvents(env, changes.map((c) => ({ enquiryId: e.id, body: c })), author)
+  if (moved && target === 'closed') await closeOffers(env, e.id, author)
   await logActivity(env, author, 'updated', 'submission', e.ref, `${e.ref}: ${changes.join('; ')}`, { changes: delta })
   if (newOwner) await notify(env, { names: [newOwner] }, { kind: 'assigned', title: `${author} assigned ${e.name} to you`, body: `${e.ref} · ${e.form === 'cv' ? 'CV' : e.enquiry_type || 'Contact form'}`, link: `#/${e.ref}` }, author)
   // Tell connected systems (Settings → Integrations → Webhooks).
