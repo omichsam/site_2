@@ -39,7 +39,8 @@ async function askCode(to, again = '', send = true) {
   const sent = send ? await api('/code', {}).catch((e) => e) : { to }
   if (sent instanceof Error) { msg = { text: sent.message, err: true }; draw(state); return '' }
   const field = h('input', { class: 'code-input', inputmode: 'numeric', autocomplete: 'one-time-code', maxlength: '6', pattern: '[0-9]*', 'aria-label': '6-digit code' })
-  const ok = await ask({ title: 'Enter the code we emailed you', ok: 'Confirm', risky: false, icon: 'lock', field,
+  // Always asked (never risky: false): "Only for risky actions" would skip it, and the code could not be typed.
+  const ok = await ask({ title: 'Enter the code we emailed you', ok: 'Confirm', icon: 'lock', field,
     text: `${again ? `${again} ` : ''}To check it is you, we sent a 6-digit code to ${sent.to || to}. It works for 15 minutes.` })
   return ok ? field.value.replace(/\D/g, '') : ''
 }

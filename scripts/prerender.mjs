@@ -73,8 +73,8 @@ const esc = (v) => String(v).replace(/&/g, '&amp;').replace(/"/g, '&quot;').repl
   // valid code). The Content-Security-Policy in dist/.htaccess gets the same address, so the two can't
   // drift apart: a code the policy doesn't allow would silently block every count.
   const code = String(analytics.goatcounter ?? '').trim().toLowerCase()
-  const valid = /^[a-z0-9][a-z0-9-]*$/.test(code)
-  if (code && !valid) console.warn(`prerender: GoatCounter code “${code}” is not valid (letters, numbers and dashes only); visit counting is off`)
+  const valid = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/.test(code)
+  if (code && !valid) console.warn(`prerender: GoatCounter code “${code}” is not valid (up to 63 letters, numbers and dashes, not starting or ending with a dash); visit counting is off`)
   if (!valid) template = template.replace(/<!-- GoatCounter[\s\S]*?<\/script>/, '')
   else template = template.replace(/https:\/\/[a-z0-9-]+\.goatcounter\.com\/count/i, `https://${code}.goatcounter.com/count`)
   const htaccess = path.join(dist, '.htaccess')

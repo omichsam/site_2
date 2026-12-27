@@ -10,7 +10,7 @@ import { CONTACT } from '../content/company'
 import { jobs as builtInJobs, jobsPulled } from '../content/jobs'
 import { CRM_API, externalApply, useLiveCareers, type LiveJob } from '../lib/portal'
 import { longDate } from '../lib/format'
-import { canonicalUrl } from '../lib/seo'
+import { canonicalUrl, jobPosting } from '../lib/seo'
 import { copy } from '../content/copy'
 import { sectionShown } from '../content/archive'
 import { linkLive } from '../content/live'
@@ -194,12 +194,17 @@ function JobView({ job }: { job: LiveJob }) {
     document.title = `${job.title} | Jobs | Avenyra Global`
     if (canonical) canonical.href = canonicalUrl(`/jobs?role=${encodeURIComponent(job.slug)}`)
     if (description && job.summary) description.content = job.summary
+    const posting = document.createElement('script')
+    posting.type = 'application/ld+json'
+    posting.textContent = JSON.stringify(jobPosting(job))
+    document.head.append(posting)
     return () => {
+      posting.remove()
       document.title = title
       if (canonical && was.href) canonical.href = was.href
       if (description && was.text !== undefined) description.content = was.text
     }
-  }, [job.title, job.slug, job.summary])
+  }, [job])
   const lists: [string, string[] | undefined][] = [
     ['Key responsibilities', job.responsibilities], ['Minimum qualifications', job.qualifications],
     ['Skills', job.skills], ['Competencies', job.competencies], ['What we offer', job.benefits],

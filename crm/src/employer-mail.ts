@@ -73,15 +73,17 @@ export async function tellEmployer(env: Env, enquiryId: number, event: Exclude<M
 
 /**
  * Tells the employer what happened to a vacancy they posted in their portal: it is live, or our team sent it
- * back for changes (with the reason). Only vacancies an employer posted; never throws.
+ * back for changes (with the reason). Only vacancies an employer posted; never throws. Returns the addresses
+ * the email could not be sent to, so whoever changed the vacancy can be told.
  */
-export async function tellEmployerVacancy(env: Env, job: { id: number; title: string; client_company_id?: number | null; created_by: string | null }, to: 'open' | 'draft', note = '') {
+export async function tellEmployerVacancy(env: Env, job: { id: number; title: string; client_company_id?: number | null; created_by: string | null }, to: 'open' | 'draft', note = ''): Promise<string[]> {
+  const failed: string[] = []
   try {
-    if (!job.client_company_id || !String(job.created_by ?? '').endsWith('(client)')) return
+    if (!job.client_company_id || !String(job.created_by ?? '').endsWith('(client)')) return failed
     const c = await env.DB.prepare('SELECT portal_settings FROM companies WHERE id = ?').bind(job.client_company_id).first<{ portal_settings: string | null }>()
-    if (!c) return
+    if (!c) return failed
     const addresses = await employerAddresses(env, job.client_company_id, 'vacancy', c.portal_settings)
-    if (!addresses.length) return
+    if (!addresses.length) return failed
     const s = await settings(env)
     const base = env.CRM_URL.replace(/\/$/, '')
     const link = `${base}/client#jobs/${job.id}`
@@ -89,6 +91,10 @@ export async function tellEmployerVacancy(env: Env, job: { id: number; title: st
       ? [`Your vacancy is live: ${job.title}`, `${s.senderName} has reviewed ${job.title} and published it. Applications can start coming in now.`]
       : [`Changes needed: ${job.title}`, `${s.senderName} has reviewed ${job.title} and sent it back for a few changes before it goes live.${note ? `\n\nWhat to change: ${note}` : ''}`]
     const text = `${lead}\n\nOpen it in your hiring portal:\n${link}\n\n—\nYou get these emails because of your settings in the ${s.senderName} hiring portal. Change them under Settings → Email: ${base}/client#settings/email`
-    for (const addr of addresses) await sendMail(env, { to: addr, subject, text }).catch((err) => console.error('employer vacancy mail', err))
+    for (const addr of addresses) {
+      const r = await sendMail(env, { to: addr, subject, text }).catch((err) => { console.error('employer vacancy mail', err); return null })
+      if (!r || r.status === 'failed') failed.push(addr)
+    }
   } catch (err) { console.error('tell employer vacancy', err) }
+  return failed
 }

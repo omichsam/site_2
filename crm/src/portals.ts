@@ -29,7 +29,7 @@ import { getEnquiry, logEvent, stageOf, type EnquiryRow } from './enquiries'
 import { publicStep, wantedDocs } from './ats'
 import { MAIL_EVENTS, PERSON_DEFAULTS, tellEmployer, type MailPrefs } from './employer-mail'
 import { clientBilling } from './payments'
-import { CLIENT_STAGES, firstJobInput, postFirstJob, companyPlan, companySettings, saveCompanySettings, demoCandidate, demoEmployer, demoEmployerList, employerData, employerRoute } from './employer'
+import { CLIENT_STAGES, draftFirstJob, firstJobInput, postFirstJob, companyPlan, companySettings, saveCompanySettings, demoCandidate, demoEmployer, demoEmployerList, employerData, employerRoute } from './employer'
 import { sendMail } from './mail'
 import { phoneRoute, phoneStatus } from './phone'
 import { notify } from './notify'
@@ -785,16 +785,17 @@ async function pendingRoute(req: Request, env: Env, s: Settings, sub: string, a:
       // Kept in the employer portal's own field names, so it is checked again on approval exactly as written.
       d.firstJob = Object.fromEntries(Object.entries(b).filter(([k]) => ['title', 'location', 'employmentType', 'workMode', 'openings', 'closingDate', 'summary', 'description', 'responsibilities', 'qualifications'].includes(k)).map(([k, x]) => [k, typeof x === 'string' ? x.slice(0, 8000) : x]))
     } else d.firstJob = null
-    await env.DB.prepare('UPDATE portal_accounts SET signup = ? WHERE id = ?').bind(JSON.stringify(d), a.id).run()
-    a.signup = JSON.stringify(d)
+    // Only this field, so company details saved at the same moment are kept.
+    const saved = await env.DB.prepare(`UPDATE portal_accounts SET signup = json_set(COALESCE(signup, '{}'), '$.firstJob', json(?)) WHERE id = ? AND company_id IS NULL RETURNING signup`).bind(JSON.stringify(d.firstJob), a.id).first<{ signup: string }>()
+    if (!saved) return fail('Your account has just been approved. Reload the page to post vacancies.', 409)
+    a.signup = saved.signup
     await logActivity(env, me, 'updated', 'company', null, `${a.name || a.email} ${req.method === 'POST' ? `wrote a first vacancy while waiting for approval: ${String(d.firstJob?.title ?? '')}` : 'removed the first vacancy from their sign-up'}`, { source: 'website' })
     return json({ ok: true, ...pendingData(s, a) })
   }
   if (sub === '/signup' && req.method === 'POST') {
     const b = await body()
     const name = clean(b.name, 120)
-    const d: Signup = { company: clean(b.company, 160), website: clean(b.website, 200), phone: clean(b.phone, 40), jobTitle: clean(b.jobTitle, 80), size: SIZES.includes(String(b.size)) ? String(b.size) : '', needs: clean(b.needs, 2000, true),
-      firstJob: parse<Partial<Signup>>(a.signup, {}).firstJob ?? null }
+    const d: Signup = { company: clean(b.company, 160), website: clean(b.website, 200), phone: clean(b.phone, 40), jobTitle: clean(b.jobTitle, 80), size: SIZES.includes(String(b.size)) ? String(b.size) : '', needs: clean(b.needs, 2000, true) }
     if (!name) return fail('Enter your full name.')
     if (!d.company) return fail('Enter your company’s name.')
     if (!d.phone) return fail('Enter a phone number we can reach you on.')
@@ -802,8 +803,10 @@ async function pendingRoute(req: Request, env: Env, s: Settings, sub: string, a:
     if (await overLimit(env, `psignup:${a.id}`, 10, 86400)) return fail('You have changed your details several times today. Please contact us directly.', 429)
     const first = !a.signup_at
     const at = a.signup_at ?? nowIso()
-    await env.DB.prepare('UPDATE portal_accounts SET name = ?, job_title = ?, signup = ?, signup_at = ? WHERE id = ?').bind(name, d.jobTitle || null, JSON.stringify(d), at, a.id).run()
-    Object.assign(a, { name, job_title: d.jobTitle || null, signup: JSON.stringify(d), signup_at: at })
+    // The first vacancy stays as it is in the database, so one saved at the same moment is kept.
+    const saved = await env.DB.prepare(`UPDATE portal_accounts SET name = ?, job_title = ?, signup = json_set(?, '$.firstJob', json(json_extract(signup, '$.firstJob'))), signup_at = ? WHERE id = ? RETURNING signup`)
+      .bind(name, d.jobTitle || null, JSON.stringify(d), at, a.id).first<{ signup: string }>()
+    Object.assign(a, { name, job_title: d.jobTitle || null, signup: saved?.signup ?? JSON.stringify(d), signup_at: at })
     const who2 = who(a, d.company)
     await logActivity(env, who2, first ? 'created' : 'updated', 'company', null, `${first ? 'New employer sign-up' : 'Employer sign-up updated'}: ${name} at ${d.company}`, { source: 'website' })
     if (first) {
@@ -1043,13 +1046,22 @@ export async function clientsStaffRoute(req: Request, env: Env, path: string, me
         companyId = (await env.DB.prepare('SELECT id FROM companies WHERE name = ? COLLATE NOCASE').bind(cname).first<{ id: number }>())!.id
       }
       const company = (await env.DB.prepare('SELECT name FROM companies WHERE id = ?').bind(companyId).first<{ name: string }>())!.name
-      await env.DB.prepare('UPDATE portal_accounts SET company_id = ?, invited_by = ? WHERE id = ?').bind(companyId, me.name, u.id).run()
+      // Only one approval can link the account, so two people approving at once post the first vacancy once.
+      const linked = await env.DB.prepare('UPDATE portal_accounts SET company_id = ?, invited_by = ? WHERE id = ? AND company_id IS NULL RETURNING signup').bind(companyId, me.name, u.id).first<{ signup: string | null }>()
+      if (!linked) return fail('This sign-up was already handled.', 404)
+      const firstJob = parse<Partial<Signup>>(linked.signup, {}).firstJob
       await logActivity(env, me.name, 'updated', 'company', companyId, `Employer sign-up approved: ${name} now has client portal access for ${company}`)
       // The vacancy they wrote while waiting goes to Recruitment → Vacancies for review, like any an employer posts.
-      const first = d.firstJob ? await postFirstJob(env, s, { ...u, company_id: companyId }, d.firstJob) : null
-      if (typeof first === 'string') await logActivity(env, me.name, 'updated', 'company', companyId, `${company}: the vacancy written at sign-up could not be added (${first}); ask them to post it from their portal`)
+      // When that fails, it is kept as a draft in their portal: the approval stands, so it can't be tried again here.
+      const owner = { ...u, company_id: companyId }
+      const first = firstJob ? await postFirstJob(env, s, owner, firstJob).catch((err) => { console.error('first vacancy', err); return 'a technical problem' }) : null
+      let drafted = false
+      if (typeof first === 'string') {
+        drafted = await draftFirstJob(env, owner, firstJob!).then(() => true, (err) => { console.error('first vacancy draft', err); return false })
+        await logActivity(env, me.name, 'updated', 'company', companyId, `${company}: the vacancy written at sign-up could not be sent for review (${first}); ${drafted ? 'it is a draft in their portal, for them to finish and send' : 'ask them to post it from their portal'}`)
+      }
       await emailClient(env, u.email, `${s.senderName}: your client portal is ready`,
-        `Dear ${(u.name || '').split(/\s+/)[0] || 'there'},\n\nYour ${s.senderName} client portal for ${company} is ready. There you can follow your vacancies, see the candidates we put forward, tell us what you think of them, and ask for a new vacancy.${typeof first === 'number' ? `\n\nThe vacancy you wrote while waiting, ${String(d.firstJob?.title ?? '')}, is now with our team for review. You can follow it under Vacancies.` : ''}\n\nSign in at ${crm(env)}/client with this email address.\n\n${s.senderName}`)
+        `Dear ${(u.name || '').split(/\s+/)[0] || 'there'},\n\nYour ${s.senderName} client portal for ${company} is ready. There you can follow your vacancies, see the candidates we put forward, tell us what you think of them, and ask for a new vacancy.${typeof first === 'number' ? `\n\nThe vacancy you wrote while waiting, ${String(firstJob?.title ?? '')}, is now with our team for review. You can follow it under Vacancies.` : drafted ? `\n\nThe vacancy you wrote while waiting, ${String(firstJob?.title ?? '')}, is saved as a draft under Vacancies. Please check it and send it to us.` : ''}\n\nSign in at ${crm(env)}/client with this email address.\n\n${s.senderName}`)
       return json({ ok: true, companyId })
     }
     if (req.method === 'DELETE') {

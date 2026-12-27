@@ -535,7 +535,7 @@ function checkDoc(key: string, value: unknown): string | null {
   if (key === 'settings') {
     // The website builds its address (and the address its security policy allows) from this code.
     const gc = String((value as { analytics?: { goatcounter?: unknown } }).analytics?.goatcounter ?? '').trim()
-    if (gc && !/^[a-z0-9][a-z0-9-]*$/i.test(gc)) return 'GoatCounter code: only the part before .goatcounter.com, in letters, numbers and dashes (for example “avenyra”), or empty to switch counting off.'
+    if (gc && !/^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/i.test(gc)) return 'GoatCounter code: only the part before .goatcounter.com, up to 63 letters, numbers and dashes, not starting or ending with a dash (for example “avenyra”), or empty to switch counting off.'
   }
   if (key === 'archive') return archiveProblem(value, ARCHIVABLE)
   if (key === 'pages') {

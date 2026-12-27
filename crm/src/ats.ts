@@ -91,11 +91,16 @@ async function sendStepCode(req: Request, env: Env, s: Settings, e: EnquiryRow) 
     env.DB.prepare('DELETE FROM portal_codes WHERE kind = ? AND email = ?').bind(kind, email),
     env.DB.prepare('INSERT INTO portal_codes (kind, email, code_hash, expires_at) VALUES (?, ?, ?, ?)').bind(kind, email, await stepHash(e, code), new Date(Date.now() + STEP_CODE_MINUTES * 60e3).toISOString()),
   ])
-  await sendMail(env, {
+  const sent = await sendMail(env, {
     to: e.email,
     subject: `${code} is your ${s.senderName} confirmation code`,
     text: `Your code to confirm a change to your application (${e.ref}) is:\n\n${code}\n\nIt works for ${STEP_CODE_MINUTES} minutes. If you didn't ask for it, you can ignore this email: nothing changes without the code.\n\n${s.senderName}`,
-  }).catch((err) => console.error('step code', err))
+  }).catch((err) => { console.error('step code', err); return null })
+  // sendMail answers "failed" instead of throwing: say so, rather than let them wait for an email that isn't coming.
+  if (!sent || sent.status === 'failed') {
+    await env.DB.prepare('DELETE FROM portal_codes WHERE kind = ? AND email = ?').bind(kind, email).run()
+    return fail('We could not send the code just now. Please try again in a few minutes, or reply to our last email.', 502)
+  }
   return json({ ok: true, sent: true, to: maskEmail(e.email) })
 }
 
@@ -106,12 +111,16 @@ async function checkStepCode(env: Env, e: EnquiryRow, raw: unknown): Promise<Res
   const need = (error: string) => json({ ok: false, error, needCode: true, to: maskEmail(e.email) }, 403)
   if (code.length !== 6) return need('To confirm it is you, enter the 6-digit code we email you.')
   const kind = stepKind(e), email = e.email.toLowerCase()
-  const row = await env.DB.prepare('SELECT id, code_hash, attempts FROM portal_codes WHERE kind = ? AND email = ? AND expires_at > ? ORDER BY id DESC LIMIT 1')
+  const tooMany = 'Too many wrong tries. Ask for a new code.'
+  const latest = 'SELECT id FROM portal_codes WHERE kind = ? AND email = ? AND expires_at > ? ORDER BY id DESC LIMIT 1'
+  // The try is counted before the code is compared, in one step, so guesses sent at the same time can't pass the limit.
+  const row = await env.DB.prepare(`UPDATE portal_codes SET attempts = attempts + 1 WHERE id = (${latest}) AND attempts < 5 RETURNING id, code_hash, attempts`)
     .bind(kind, email, nowIso()).first<{ id: number; code_hash: string; attempts: number }>()
-  if (!row || row.attempts >= 5 || row.code_hash !== await stepHash(e, code)) {
-    if (row) await env.DB.prepare('UPDATE portal_codes SET attempts = attempts + 1 WHERE id = ?').bind(row.id).run()
-    return need(row && row.attempts >= 4 ? 'Too many wrong tries. Ask for a new code.' : 'That code is not right, or it has expired. Check the latest email, or ask for a new code.')
-  }
+  const wrong = 'That code is not right, or it has expired. Check the latest email, or ask for a new code.'
+  if (!row) return need(await env.DB.prepare(latest).bind(kind, email, nowIso()).first() ? tooMany : wrong)
+  if (row.code_hash !== await stepHash(e, code)) return need(row.attempts >= 5 ? tooMany : wrong)
+  // Right: not a wrong try after all.
+  await env.DB.prepare('UPDATE portal_codes SET attempts = attempts - 1 WHERE id = ?').bind(row.id).run()
   return null
 }
 

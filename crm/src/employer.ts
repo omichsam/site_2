@@ -406,6 +406,12 @@ export async function postFirstJob(env: Env, s: Settings, a: Account, raw: Recor
   return createJob(c, v, 'while their account was waiting for approval')
 }
 
+/** A first vacancy that couldn't be sent for review: kept as a draft in their portal, so nothing they wrote is lost. */
+export async function draftFirstJob(env: Env, a: Account, raw: Record<string, unknown>) {
+  const data = JSON.stringify(Object.fromEntries(CLIENT_JOB_KEYS.map((k) => [k, clean(raw[k], k === 'description' ? 8000 : 4000, true)])))
+  await env.DB.prepare('INSERT INTO client_job_drafts (company_id, account_id, author, title, data) VALUES (?, ?, ?, ?, ?)').bind(a.company_id, a.id, a.name || a.email, clean(raw.title, 120), data).run()
+}
+
 async function context(env: Env, s: Settings, a: Account): Promise<Ctx | null> {
   const company = await env.DB.prepare('SELECT id, name, portal_access, plan, plan_until, plan_features, plan_seats, logo_at, portal_settings FROM companies WHERE id = ?').bind(a.company_id).first<Company>()
   if (!company) return null
@@ -511,11 +517,12 @@ export async function employerRoute(req: Request, env: Env, s: Settings, sub: st
       // candidate wrote before then stay with our team.
       let conversation: { from: 'us' | 'them'; author: string; body: string; at: string }[] = []
       if (c.plan.features.messages) {
-        const ours = `% (${company.name})`
-        const first = await env.DB.prepare(`SELECT MIN(created_at) AS at FROM messages WHERE enquiry_id = ? AND kind = 'out' AND author LIKE ?`).bind(row.id, ours).first<{ at: string | null }>()
+        // Compared exactly, not with LIKE: a company name may contain % or _.
+        const ours = ` (${company.name})`
+        const first = await env.DB.prepare(`SELECT MIN(created_at) AS at FROM messages WHERE enquiry_id = ? AND kind = 'out' AND substr(author, -length(?)) = ?`).bind(row.id, ours, ours).first<{ at: string | null }>()
         if (first?.at) {
-          const rows = (await env.DB.prepare(`SELECT kind, author, body, created_at FROM messages WHERE enquiry_id = ? AND created_at >= ? AND ((kind = 'out' AND author LIKE ?) OR kind = 'in')
-              ORDER BY created_at LIMIT 100`).bind(row.id, first.at, ours).all<{ kind: string; author: string | null; body: string; created_at: string }>()).results
+          const rows = (await env.DB.prepare(`SELECT kind, author, body, created_at FROM messages WHERE enquiry_id = ? AND created_at >= ? AND ((kind = 'out' AND substr(author, -length(?)) = ?) OR kind = 'in')
+              ORDER BY created_at LIMIT 100`).bind(row.id, first.at, ours, ours).all<{ kind: string; author: string | null; body: string; created_at: string }>()).results
           conversation = rows.map((m) => ({ from: m.kind === 'in' ? 'them' : 'us', author: m.kind === 'in' ? row.name : String(m.author ?? '').replace(/ \([^)]*\)$/, ''), body: m.body.slice(0, 6000), at: m.created_at }))
         }
       }

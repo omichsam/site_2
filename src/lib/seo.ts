@@ -174,22 +174,7 @@ const STATIC: Record<string, PageMeta> = {
       { '@context': 'https://schema.org', '@type': 'CollectionPage', name: 'Careers at Avenyra Global', url: canonicalUrl('/careers'), isPartOf: { '@id': WEBSITE_ID }, about: ORG_LINK },
       // One JobPosting per published vacancy, so roles can appear in Google's job search; none when
       // neither the Jobs page nor the jobs on this page are on the website (Website → Archive).
-      ...(pageEnabled('/jobs') || sectionShown('careers', 'jobs') ? jobs : []).map((job) => ({
-        '@context': 'https://schema.org',
-        '@type': 'JobPosting',
-        title: job.title,
-        description: jobDescription(job),
-        datePosted: job.datePosted,
-        // Open until filled: no end date (Google accepts a posting without one).
-        ...(job.closingDate ? { validThrough: `${job.closingDate}T23:59:59+03:00` } : {}),
-        employmentType: JOB_TYPE[job.employmentType] ?? 'OTHER',
-        occupationalCategory: job.field,
-        identifier: { '@type': 'PropertyValue', name: SITE_NAME, value: job.slug },
-        hiringOrganization: ORG_LINK,
-        jobLocation: { '@type': 'Place', address: { '@type': 'PostalAddress', addressLocality: job.location, addressCountry: 'KE' } },
-        directApply: false,
-        url: pageEnabled('/jobs') ? `${canonicalUrl('/jobs')}?role=${job.slug}` : `${canonicalUrl('/careers')}#opportunities`,
-      })),
+      ...(pageEnabled('/jobs') || sectionShown('careers', 'jobs') ? jobs : []).map(jobPosting),
     ],
   },
   '/jobs': {
@@ -383,6 +368,26 @@ export function structuredData(meta: PageMeta) {
     })
   }
   return blocks
+}
+
+/** A role's JobPosting, for Google's job search: on the Careers page, and on the role's own page (JobsPage). */
+export function jobPosting(job: LiveJob) {
+  return {
+    '@context': 'https://schema.org',
+    '@type': 'JobPosting',
+    title: job.title,
+    description: jobDescription(job),
+    datePosted: job.datePosted,
+    // Open until filled: no end date (Google accepts a posting without one).
+    ...(job.closingDate ? { validThrough: `${job.closingDate}T23:59:59+03:00` } : {}),
+    employmentType: JOB_TYPE[job.employmentType] ?? 'OTHER',
+    occupationalCategory: job.field,
+    identifier: { '@type': 'PropertyValue', name: SITE_NAME, value: job.slug },
+    hiringOrganization: ORG_LINK,
+    jobLocation: { '@type': 'Place', address: { '@type': 'PostalAddress', addressLocality: job.location, addressCountry: 'KE' } },
+    directApply: false,
+    url: pageEnabled('/jobs') ? `${canonicalUrl('/jobs')}?role=${encodeURIComponent(job.slug)}` : `${canonicalUrl('/careers')}#opportunities`,
+  }
 }
 
 /** A role's text for its JobPosting, as HTML: the summary and, when there is one, the full description. */

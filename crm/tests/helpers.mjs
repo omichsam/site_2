@@ -45,8 +45,15 @@ export function sessions() {
   db(`INSERT OR IGNORE INTO users (id, email, name, role) VALUES (9100, 'test-admin@example.invalid', 'Test Admin', 'admin');
       UPDATE users SET totp_at = COALESCE(totp_at, '2026-01-01T00:00:00Z'), active = 1, super_admin = 1 WHERE id = 9100`)
   const admin = { id: 9100 }
-  const client = db(`SELECT id, company_id FROM portal_accounts WHERE kind = 'client' AND status = 'active' AND company_id IS NOT NULL AND client_role != 'viewer' ORDER BY id LIMIT 1`)[0]
-  if (!admin || !client) throw new Error('The local database needs an admin user and an active employer account.')
+  const employer = () => db(`SELECT id, company_id FROM portal_accounts WHERE kind = 'client' AND status = 'active' AND company_id IS NOT NULL AND client_role != 'viewer' ORDER BY id LIMIT 1`)[0]
+  let client = employer()
+  if (!client) {
+    // An empty database (as in the pull request checks): a test employer of its own.
+    db(`INSERT OR IGNORE INTO companies (id, name) VALUES (9100, 'Test Employer Ltd');
+        INSERT OR IGNORE INTO portal_accounts (id, kind, email, name, company_id, status) VALUES (9100, 'client', 'test-employer@example.invalid', 'Test Employer', 9100, 'active')`)
+    client = employer()
+  }
+  if (!client) throw new Error('The local database needs an active employer account.')
   const st = token(), ct = token()
   db(`INSERT INTO sessions (token_hash, user_id, expires_at, user_agent, ip, last_seen_at) VALUES ('${sha(st)}', ${admin.id}, '${later()}', 'test', '127.0.0.1', '${new Date().toISOString()}');
       INSERT INTO portal_sessions (token_hash, account_id, expires_at, user_agent) VALUES ('${sha(ct)}', ${client.id}, '${later()}', 'test')`)
