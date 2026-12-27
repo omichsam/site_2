@@ -62,7 +62,7 @@ describe('two at the same time', { skip: why || false }, () => {
   })
 
   test('of two status changes to a vacancy, only one happens', async () => {
-    const all = await Promise.all(['open', 'draft'].map((status) => call(`/api/jobs/${ID}/status`, staff, 'POST', { status })))
+    const all = await Promise.all(['open', 'draft'].map((status) => call(`/api/portal/jobs/${ID}/status`, staff, 'POST', { status })))
     const ok = all.filter(([s]) => s === 200)
     assert.ok(ok.length >= 1)
     const st = db(`SELECT status FROM jobs WHERE id = ${ID}`)[0].status
