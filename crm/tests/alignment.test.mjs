@@ -2,6 +2,7 @@
 // must show the same way to the others. Uses the local dev server (`npm run dev`).
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
+import { request } from 'node:http'
 import { after, before, beforeEach, describe, test } from 'node:test'
 import { BASE, call, cannotRun, cleanup, db, keepSettings, q, sessions } from './helpers.mjs'
 
@@ -16,7 +17,7 @@ describe('the team, the employer and the applicant see the same thing', { skip: 
   let s, restore, company
   const wipe = () => db(`DELETE FROM portal_codes WHERE email = ${q(EMAIL)}; DELETE FROM interview_slots WHERE batch = 'aligntest'; DELETE FROM slot_invites WHERE enquiry_id = ${ID};
     DELETE FROM offers WHERE enquiry_id = ${ID}; DELETE FROM messages WHERE enquiry_id = ${ID}; DELETE FROM stage_history WHERE enquiry_id = ${ID}; DELETE FROM tasks WHERE enquiry_id = ${ID};
-    DELETE FROM notifications WHERE link = '#/${REF}' OR title LIKE '%Align Tester%' OR title LIKE '%Align Vacancy%'; DELETE FROM outbox WHERE to_addr IN (${q(BOSS)}, ${q(EMAIL)});
+    DELETE FROM notifications WHERE user_id = ${ID} OR link = '#/${REF}' OR title LIKE '%Align Tester%' OR title LIKE '%Align Vacancy%'; DELETE FROM outbox WHERE to_addr IN (${q(BOSS)}, ${q(EMAIL)});
     DELETE FROM enquiries WHERE id = ${ID}; DELETE FROM jobs WHERE id = ${ID}; DELETE FROM contacts WHERE id = ${ID};
     DELETE FROM rate_limits WHERE key LIKE 'applicant%' OR key LIKE 'stepcode%'`)
   const app = () => db(`SELECT * FROM enquiries WHERE id = ${ID}`)[0]
@@ -36,6 +37,8 @@ describe('the team, the employer and the applicant see the same thing', { skip: 
     s = sessions()
     restore = keepSettings('recruitment')
     db(`DELETE FROM settings WHERE key = 'recruitment'`)
+    // Notifications go to people who have a password: a teammate of our own, as the checks start with an empty database.
+    db(`INSERT OR IGNORE INTO users (id, email, name, role, password_hash, totp_at) VALUES (${ID}, 'align-admin@example.invalid', 'Align Admin Test', 'admin', 'not-a-password', '2026-01-01T00:00:00Z')`)
     company = db(`SELECT portal_access, plan, plan_until, plan_features, portal_settings FROM companies WHERE id = ${s.companyId}`)[0]
     // The company sees every applicant and has every tool; its hiring inbox gets all the emails.
     const features = Object.fromEntries(['fullAccess', 'pipeline', 'notes', 'interviews', 'messages', 'postJobs'].map((k) => [k, true]))
@@ -51,6 +54,7 @@ describe('the team, the employer and the applicant see the same thing', { skip: 
   })
   after(() => {
     wipe(); restore()
+    db(`DELETE FROM users WHERE id = ${ID}`)
     db(`UPDATE companies SET portal_access = ${q(company.portal_access)}, plan_until = ${q(company.plan_until)}, plan_features = ${q(company.plan_features)}, portal_settings = ${q(company.portal_settings)} WHERE id = ${s.companyId}`)
     cleanup()
   })
@@ -58,10 +62,12 @@ describe('the team, the employer and the applicant see the same thing', { skip: 
   test('a reply by email leaves a finished application as decided, and our team is told', async () => {
     db(`UPDATE enquiries SET status = 'lost', stage = 'rejected' WHERE id = ${ID}`)
     const raw = `From: Align Tester <${EMAIL}>\r\nTo: reply+${REPLY}@example.com\r\nSubject: Re: ${REF}\r\nMessage-ID: <align-${Date.now()}@example.invalid>\r\nDate: ${new Date().toUTCString()}\r\nContent-Type: text/plain\r\n\r\nThank you for letting me know.\r\n`
-    // Once more if the dev server dropped the kept-alive connection, as call() does.
-    const send = () => fetch(`${BASE}/cdn-cgi/handler/email?from=${encodeURIComponent(EMAIL)}&to=${encodeURIComponent(`reply+${REPLY}@example.com`)}`, { method: 'POST', body: raw })
-    const r = await send().catch((e) => (['ECONNRESET', 'ECONNABORTED'].includes(e?.cause?.code) ? send() : Promise.reject(e)))
-    assert.equal(r.status, 200, await r.text())
+    // A connection of its own: the kept-alive one may have been dropped while the database steps above ran.
+    const [status, text] = await new Promise((resolve, reject) => {
+      const to = `${BASE}/cdn-cgi/handler/email?from=${encodeURIComponent(EMAIL)}&to=${encodeURIComponent(`reply+${REPLY}@example.com`)}`
+      request(to, { method: 'POST', agent: false }, (r) => { let t = ''; r.on('data', (c) => { t += c }).on('end', () => resolve([r.statusCode, t])).on('error', reject) }).on('error', reject).end(raw)
+    })
+    assert.equal(status, 200, text)
     const e = app()
     assert.ok(e.last_inbound_at, 'the reply was recorded')
     assert.equal(e.stage, 'rejected')
