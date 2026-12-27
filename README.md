@@ -25,6 +25,8 @@ Marketing website for Avenyra Global, a human resource outsourcing, recruitment 
 npm install
 npm run dev          # http://localhost:5180
 npm run build        # production build in dist/, every page prerendered
+npm run lint         # mistakes in the website and portal code
+npm test             # test the build in dist/: links, headings, contrast, script errors (first time: npx playwright install chromium)
 npm run build:pages  # build for GitHub Pages at /site_2/
 npm run images       # after adding or replacing a photo: makes the WebP sizes
 npm run og           # after changing page titles or photos: remakes link-preview images

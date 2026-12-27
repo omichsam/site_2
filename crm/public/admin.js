@@ -1,6 +1,6 @@
 // Split out of app.js: it imports the shared helpers from there, and app.js imports what it needs from here.
 
-import { act, agoLong, call, can, emptyCard, fill, h, icon, label, monthName, openModal, pageHead, post, state, subTabs, toast } from './app.js'
+import { act, agoLong, call, can, emptyCard, fill, h, icon, monthName, openModal, pageHead, state, subTabs, toast } from './app.js'
 
 // ---------- System (Admin): what changed, what is being worked on, and maintenance ----------
 const SYS_STATUS = [['planned', 'Planned'], ['in-progress', 'In progress'], ['testing', 'Testing'], ['done', 'Done']]

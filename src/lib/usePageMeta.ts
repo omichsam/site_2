@@ -32,6 +32,8 @@ export function useRouteMeta() {
     setTag('meta[name="twitter:description"]', 'name', 'twitter:description', meta.description)
     setTag('meta[name="twitter:image"]', 'name', 'twitter:image', ogImageUrl(meta))
     let link = document.head.querySelector<HTMLLinkElement>('link[rel="canonical"]')
+    // Pages search engines should skip (such as "not found") have no canonical address, as in the prerendered HTML.
+    if (meta.noindex) { link?.remove(); return }
     if (!link) {
       link = document.createElement('link')
       link.rel = 'canonical'

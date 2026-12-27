@@ -1,5 +1,4 @@
 import { calendarLinks, calendarSync, openPlanner, reportSchedule } from './scheduling.js'
-import { signInAnywhere } from './side-pick.js'
 import { stageMover } from './stage-move.js'
 import { CANCELLED, confirmAndSend } from './check-first.js'
 import { applyOptions, fromPrefill, nearest, openDocImport as sharedDocImport, openQuickPost as sharedQuickPost, openSheetImport as sharedSheetImport, postJob as postJobChooser } from './job-posting.js'
@@ -815,9 +814,6 @@ document.addEventListener('keydown', (e) => {
 
 function renderFrame() {
   const roleLabel = state.user?.roleName || 'Staff'
-  const anyInbox = can('inbox.contact') || can('inbox.cv')
-  const anySite = can('website.edit') || can('website.publish') || can('media.manage') || can('website.connection')
-  const anyAdmin = can('users.manage') || can('roles.manage') || can('settings.manage')
   const cfg = navCfg()
   const navPref = localStorage.getItem('crm-nav')
   const collapsed = navPref ? navPref === 'mini' : cfg.startMini
@@ -2054,19 +2050,6 @@ const ROADMAP = [
 ]
 const STATUS_CLASS = { Live: 'st-live', Next: 'st-next', Planned: 'st-planned', Exploring: 'st-exploring' }
 
-function comingCard() {
-  return h('section', { class: 'panel coming' },
-    h('div', { class: 'panel-h' },
-      h('h3', {}, icon('rocket'), 'Coming next to the portal'),
-      h('a', { href: '#/roadmap', class: 'fine', text: 'See all planned features' })),
-    h('div', { class: 'coming-row' }, ...ROADMAP.filter((f) => f.status === 'Next').map((f) => h('a', { class: 'feature', href: '#/roadmap' },
-      h('span', { class: `st ${STATUS_CLASS[f.status]}`, text: f.status }),
-      h('b', { text: f.title }),
-      h('span', { class: 'muted', text: f.text }),
-    ))),
-  )
-}
-
 function renderRoadmap() {
   fill(document.getElementById('content'), h('div', { class: 'dash' },
     h('div', { class: 'dash-head' },
@@ -2566,11 +2549,6 @@ async function renderIntegrations(box, part) {
 }
 
 // ---------- settings ----------
-const SETTINGS_TABS = [
-  ['email', 'Email', 'mail'], ['alerts', 'Alerts', 'inbox'], ['messages', 'Messages', 'reply'], ['templates', 'Templates', 'file'],
-  ['assignment', 'Assignment', 'users'], ['security', 'Security', 'lock'], ['website', 'Connection', 'home'], ['data', 'Data & privacy', 'check'], ['system', 'System', 'gear'],
-]
-
 async function renderSettings() {
   const box = document.getElementById('content')
   await loadSettings(5000)
@@ -2606,19 +2584,6 @@ async function renderSettings() {
     return u ? h('span', { class: 'fine', text: `Changed ${agoLong(u.at)} by ${u.by}` }) : h('span', { class: 'fine', text: 'Using the defaults' })
   }
   const panel = (title, note, ...body) => h('section', { class: 'panel' }, h('div', { class: 'panel-h' }, h('h3', { text: title }), note), ...body)
-  const chips = (getEl) => h('div', { class: 'ph-chips' }, h('span', { class: 'fine', text: 'Insert:' }), ...meta.placeholders.map((p) => h('button', { type: 'button', onclick: () => {
-    const el = getEl(); if (!el) return
-    const [a, b] = [el.selectionStart ?? el.value.length, el.selectionEnd ?? el.value.length]
-    el.value = el.value.slice(0, a) + p + el.value.slice(b)
-    el.dispatchEvent(new Event('input')); el.focus(); el.setSelectionRange(a + p.length, a + p.length)
-  }, text: p })))
-  const formSwitch = (current, onPick) => {
-    const group = h('div', { class: 'seg-ctl mini', role: 'group' })
-    for (const f of ['enquiry', 'cv']) group.append(h('button', { type: 'button', 'aria-pressed': String(current === f), onclick: (e) => {
-      group.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b === e.currentTarget))); onPick(f)
-    } }, f === 'cv' ? 'CV form' : 'Contact form'))
-    return group
-  }
 
   function renderPreview() { /* the template editor draws its own preview */ }
 
@@ -6609,7 +6574,7 @@ const Q_TYPES = [['text', 'Short text'], ['long', 'Long text'], ['choice', 'Sing
 const Q_LISTED = ['choice', 'multi', 'dropdown']
 const Q_PICKS = ['choice', 'dropdown', 'yesno']
 const MAX_QUESTIONS = 20
-const qTypeName = (t) => (Q_TYPES.find((x) => x[0] === t) || [, 'Short text'])[1]
+const qTypeName = (t) => (Q_TYPES.find((x) => x[0] === t) || ['', 'Short text'])[1]
 const answersOf = (q) => (q.type === 'yesno' ? ['Yes', 'No'] : q.options || [])
 const newQid = () => `q_${Math.random().toString(36).slice(2, 8)}`
 /** Follow-ups must come after the question they depend on, and that question must still offer the answer. */
@@ -8143,7 +8108,7 @@ const bizBars = (items, cls = 'cv') => {
 function companyCard(b) {
   const t = b.totals || {}
   const m = b.months
-  const cur = m[m.length - 1], prev = m[m.length - 2] || { applications: 0, enquiries: 0 }
+  const prev = m[m.length - 2] || { applications: 0, enquiries: 0 }
   const tile = (label, value, sub, tone) => h('div', { class: `biz-tile${tone ? ` ${tone}` : ''}` }, h('span', { class: 'k', text: label }), h('b', { text: value ?? '–' }), sub ? h('span', { class: 'fine', text: sub }) : null)
   const yoy = (now, before) => (before ? `${now >= before ? '▲' : '▼'} ${Math.abs(bizChange(now, before))}% on last year so far` : `${now} this year`)
   // Plain-language notes, only from numbers big enough to mean something.
@@ -9880,7 +9845,7 @@ function zipStore(files) {
 // ---------- the activity log and security events ----------
 
 const ACT_CATS = [['submissions', 'Submissions'], ['communication', 'Communication'], ['recruitment', 'Recruitment'], ['contacts', 'Contacts'], ['website', 'Website'], ['users', 'Users'], ['security', 'Security'], ['settings', 'Settings'], ['integrations', 'Integrations']]
-const catName = (k) => (ACT_CATS.find((c) => c[0] === k) || [, k || 'Other'])[1]
+const catName = (k) => (ACT_CATS.find((c) => c[0] === k) || ['', k || 'Other'])[1]
 const SOURCE_TEXT = { portal: 'Portal', api: 'API', system: 'Automatic', website: 'Website' }
 const timeOf = (iso) => new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
 const exactTime = (iso) => new Date(iso).toLocaleString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' })
@@ -10581,7 +10546,7 @@ function mailComposer(opts) {
   const tpl = tplList(form).length ? h('select', { class: 'tpl-pick', 'aria-label': 'Insert a template', onchange: (ev) => { const t = tplList(form)[Number(ev.target.value)]; ev.target.value = ''; if (t) insert(t.body) } },
     h('option', { value: '', text: 'Template…' }), ...tplList(form).map((t, i) => h('option', { value: i, text: t.name }))) : null
   const quick = state.settings?.settings?.inbox?.quickReplies || []
-  const quickRow = quick.length && e ? h('div', { class: 'quick-replies', role: 'group', 'aria-label': 'Quick replies', hidden: !!plainOf(editor.innerHTML) ? true : null },
+  const quickRow = quick.length && e ? h('div', { class: 'quick-replies', role: 'group', 'aria-label': 'Quick replies', hidden: plainOf(editor.innerHTML) ? true : null },
     h('span', { class: 'fine', text: 'Quick replies' }),
     ...quick.map((q) => h('button', { type: 'button', title: q, onclick: () => insert(q) }, q.length > 46 ? `${q.slice(0, 44).trim()}…` : q))) : null
 

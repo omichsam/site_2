@@ -278,7 +278,7 @@ const blankService: Service = {
 }
 
 /** Services from the portal (Website → Services), or the list above. */
-export const services: Service[] = listFromCms('services', defaultServices, blankService).filter((s) => s.slug && s.title)
+export const services: Service[] = listFromCms('services', __PUBLISHED__.services ? [] : defaultServices, blankService).filter((s) => s.slug && s.title)
 
 export function getService(slug: string) {
   return services.find((service) => service.slug === slug);

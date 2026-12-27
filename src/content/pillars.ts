@@ -42,7 +42,8 @@ const GLOBAL = ['payroll-management']
 const REMOTE = ['contract-workforce-management', 'temporary-staffing']
 const HUMAN = ['recruitment-talent-acquisition', 'hr-outsourcing', 'hr-advisory-compliance', 'employee-benefits-administration', 'training-development']
 
-export const defaultPillars: Pillar[] = [
+// A function marked pure, so the build can leave the built-in pillars out when it doesn't need them.
+const builtInPillars = (): Pillar[] => [
   {
     slug: 'global-workforce-solutions',
     title: 'Global Workforce Solutions',
@@ -129,6 +130,7 @@ export const defaultPillars: Pillar[] = [
     image2Alt: 'A professional reviewing printed charts beside her laptop',
   },
 ]
+export const defaultPillars: Pillar[] = /* @__PURE__ */ builtInPillars()
 
 const blankPillar: Pillar = {
   slug: '', title: '', summary: '', headline: '', intro: '', includes: [], idealFor: '', serviceSlugs: [], icon: 'briefcase',
@@ -136,7 +138,7 @@ const blankPillar: Pillar = {
 }
 
 /** Service pillars from the portal (Website → Service pillars), or the list above. */
-export const pillars: Pillar[] = listFromCms('pillars', defaultPillars, blankPillar).filter((p) => p.slug && p.title)
+export const pillars: Pillar[] = listFromCms('pillars', __PUBLISHED__.pillars ? [] : defaultPillars, blankPillar).filter((p) => p.slug && p.title)
 
 export function getPillar(slug: string) {
   return pillars.find((p) => p.slug === slug)

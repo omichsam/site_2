@@ -26,6 +26,10 @@ Each release is also named after a place in Kenya, in alphabetical order (see [d
 - **Rules for deleting job applications** (Settings → Privacy & data → Keeping candidate data): delete not-successful and withdrawn applications automatically after 3 to 24 months; keep everything until its vacancy closes (on by default); and allow deleting one finished application by hand, typing its reference and giving a reason, for people with the new *Delete applications* permission. Open applications, hires and anything an invoice points at are never deleted. Each deletion is in the activity log with its reason, without the person's name, and *Data requests* lists the applications due in the next 30 days. The automatic periods are off until you choose them.
 
 ### Changed
+- **Easier to read:** small orange labels on cream, the numbers on service and industry cards, the *Featured* tag, form step numbers and the phone menu's headings now have enough contrast (at least 4.5:1), and the Jobs page's headings follow in order when no role is listed.
+- **Pages load less code:** the first page needs about 139 KB of scripts instead of 149 KB. Built-in services, pillars and industries are left out when the portal has published its own, and the articles' text loads only with the Insights pages.
+- **Pictures are kept by the browser for a week** instead of being checked on every visit. To replace a photo at once, give the new one a new file name.
+- **The website is tested before each change goes live:** every page is opened in a browser at desktop and phone size, checking links, titles, headings, contrast, labels and script errors, and the code of the website and portal is checked for mistakes.
 - **Open jobs are built into the website:** the Jobs page arrives with its roles listed instead of *Loading roles…*, each open role is in the sitemap (`/jobs/?role=…`), and the Careers page gives Google's job search the full description of each role (no end date for roles open until filled). The pages still ask the portal when they open, for roles published or closed since the last build; a role published in between appears there at once and joins the sitemap at the next publish.
 - **Visit counting works again:** the website's security policy allowed only the GoatCounter address in the code, while the portal's site settings named another, so every count was blocked. The build now writes the address from the settings into the policy, and the portal accepts only a valid GoatCounter code (letters, numbers and dashes).
 - **The savings calculator's headings, buttons and field labels can't be emptied:** an empty one left a button with no name (the quality heading was empty on the live site). The portal refuses to save them empty, for website developers too, and the website falls back to its own wording.
@@ -91,6 +95,7 @@ Each release is also named after a place in Kenya, in alphabetical order (see [d
 - **Switch profile:** the team menu links to your employer or job seeker profile when you're signed in to one, and the employer and job seeker menus link back to the team portal.
 
 ### Fixed
+- **The *Page not found* page** no longer tells search engines that the mistyped address is a real page.
 - Inbox submissions whose reference has letters in it (such as `AVG-S0040`) open again instead of going back to the overview.
 
 ### Changed

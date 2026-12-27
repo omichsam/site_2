@@ -193,4 +193,4 @@ export const defaultIndustries: Industry[] = [
 const blankIndustry: Industry = { slug: '', title: '', image: '/images/boardroom.jpg', imageAlt: '', introduction: '', challenges: [], services: [], support: '' }
 
 /** Industries from the portal (Website → Industries), or the list above. */
-export const industries: Industry[] = listFromCms('industries', defaultIndustries, blankIndustry).filter((i) => i.slug && i.title)
+export const industries: Industry[] = listFromCms('industries', __PUBLISHED__.industries ? [] : defaultIndustries, blankIndustry).filter((i) => i.slug && i.title)

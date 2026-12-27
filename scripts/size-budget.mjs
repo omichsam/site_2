@@ -17,7 +17,7 @@ const KB = 1024
 const gz = (file) => gzipSync(readFileSync(file)).length
 
 // The website: the first page needs the entry script, what it preloads, and the main stylesheet. Each page is its own file.
-const SITE = { entry: 150 * KB, css: 32 * KB, page: 30 * KB }
+const SITE = { entry: 145 * KB, css: 32 * KB, page: 30 * KB }
 // The portal: each side loads boot.js, its stylesheets, its script and everything that script imports.
 const SIDES = {
   'job seeker account': { css: ['ui-base.css', 'applicant.css', 'portal.css'], js: 'account.js', budget: 75 * KB },

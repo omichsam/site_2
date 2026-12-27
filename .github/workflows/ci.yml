@@ -1,6 +1,7 @@
 # Checks every pull request before it can reach main (merging to main deploys straight to the live
 # website and portal: deploy.yml). Nothing here touches the live site, portal or database.
-#   1. website → type-check, build with the built-in content, check the page weight budget
+#   1. website → lint (both apps), type-check, build with the built-in content, check the page weight
+#                budget, then test every page: links, titles, headings, contrast and script errors
 #   2. portal  → type-check, then the API tests against a local portal (wrangler dev) with its own
 #                empty local database, sending no email (MAIL_PROVIDER=log)
 # To require these before merging: Settings → Branches → main → Require status checks → "Website" and "Portal".
@@ -33,6 +34,8 @@ jobs:
           cache: npm
       - name: Install
         run: npm ci
+      - name: Lint (website and portal)
+        run: npm run lint
       # No portal address: the build uses the content in src/content, so a pull request never depends
       # on what is published live.
       - name: Build (type-check, bundle, prerender every page)
@@ -41,6 +44,10 @@ jobs:
           VITE_SITE_URL: https://avenyraglobal.com
       - name: Page weight budget
         run: npm run size
+      - name: Browser for the tests
+        run: npx playwright install --with-deps --only-shell chromium
+      - name: Website tests
+        run: npm test
 
   portal:
     name: Portal
