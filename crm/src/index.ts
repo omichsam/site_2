@@ -1,5 +1,5 @@
 import { calendarFeed } from './scheduling'
-import { sendEmployerReports } from './employer'
+import { declineStageRequest, sendEmployerReports, stageRequest } from './employer'
 import { accountRoute, publicAccountRoute } from './accounts'
 import { activityRoute, logActivity, pruneActivity, setActor, settingsDiff, withContext } from './activity'
 import { fireWebhooks, integrationsRoute, publicApi, pruneDeliveries } from './api'
@@ -440,7 +440,7 @@ async function api(req: Request, env: Env, url: URL, ctx: ExecutionContext): Pro
   const ev = path.match(new RegExp(`^/api/enquiries/(${REF})/evaluation$`))
   if (ev) return evaluationRoute(req, env, ev[1], me)
   if (new RegExp(`^/api/enquiries/(${REF})/(screening|references|documents)$`).test(path)) return hiringRoute(req, env, path, url, me, ctx)
-  const m = path.match(new RegExp(`^/api/enquiries/(${REF})(/reply|/notes|/cv|/file/\\d+)?$`))
+  const m = path.match(new RegExp(`^/api/enquiries/(${REF})(/reply|/notes|/cv|/stage-request|/file/\\d+)?$`))
   if (!m) return fail('Not found', 404)
   const e = await getEnquiry(env, m[1])
   // Submissions someone can't see answer as if they didn't exist.
@@ -456,11 +456,12 @@ async function api(req: Request, env: Env, url: URL, ctx: ExecutionContext): Pro
     // Opening a conversation marks it read (for everyone: the inbox is shared).
     if (e.unread && url.searchParams.get('peek') !== '1') await env.DB.prepare('UPDATE enquiries SET unread = 0 WHERE id = ?').bind(e.id).run()
     const msgs = messages.results.map((x) => { const { track_token: _t, ...rest } = x as Record<string, unknown>; return rest })
-    return json({ ok: true, enquiry: { ...publicEnquiry(e), unread: 0, stage: stageOf(s, e), job, offer }, messages: msgs, others: others.results, stages: s.recruitment.stages, candidate, related: await relatedPeople(env, e, me), mail: await conversationExtras(env, e) })
+    return json({ ok: true, enquiry: { ...publicEnquiry(e), unread: 0, stage: stageOf(s, e), job, offer, request: stageRequest(s, e) }, messages: msgs, others: others.results, stages: s.recruitment.stages, candidate, related: await relatedPeople(env, e, me), mail: await conversationExtras(env, e) })
   }
   if (m[2] === '/cv' && req.method === 'GET') return can(me, 'inbox.cv_download') ? downloadCv(env, e, author) : denied('CV files')
   if (m[2]?.startsWith('/file/') && req.method === 'GET') return can(me, 'inbox.cv_download') ? downloadAttachment(env, e, Number(m[2].slice(6)), author) : denied('documents')
   if (!m[2] && req.method === 'PATCH') return can(me, 'inbox.edit') ? updateEnquiry(env, e, (await req.json().catch(() => ({}))) as Record<string, unknown>, author, ctx) : denied('change submissions')
+  if (m[2] === '/stage-request' && req.method === 'POST') return can(me, 'inbox.edit') ? declineStageRequest(env, e, (await req.json().catch(() => ({}))) as Record<string, unknown>, author, ctx) : denied('change submissions')
   if (m[2] === '/reply' && req.method === 'POST') {
     if (!can(me, 'inbox.reply')) return denied('reply by email')
     const body = clean(((await req.json().catch(() => ({}))) as { body?: string }).body, 20000, true)

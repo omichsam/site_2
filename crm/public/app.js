@@ -3534,7 +3534,7 @@ function renderDetail() {
   if (form === 'cv' && (state.detail.stages || []).length) {
     const sts = state.detail.stages
     stepper = statusPick(sts.filter((x) => !isFinal(x)).map((x) => [x.key, x.label]), sts.filter(isFinal).map((x) => [x.key, x.label]), e.stage,
-      (v) => moveStage([e.ref], v, reload), 'Stage')
+      async (v) => { if (await okToEnd(e.name, e.offer?.status, v)) await moveStage([e.ref], v, reload); else reload() }, 'Stage')
   }
 
   // ---- assignment, priority and follow-up ----
@@ -3702,6 +3702,7 @@ function renderDetail() {
             e.withdrawn_at ? h('span', { class: 'tag', title: e.withdraw_reason || '', text: `Withdrawn by the applicant ${dayName(e.withdrawn_at)}` }) : null,
             can('jobs.manage') || can('inbox.edit') ? h('button', { class: 'link-btn', type: 'button', title: 'The applicant’s private page: progress, documents, interview times, offer', onclick: () => copyApplicantLink(e.ref) }, 'Applicant link') : null) : null,
         ),
+        form === 'cv' ? stageRequestPanel(e, () => loadDetail(e.ref)) : null,
         original,
         h('div', { class: 'thread-h' },
           h('h3', {}, 'Conversation', h('span', { class: 'fine', text: ` · ${counts.mail} ${counts.mail === 1 ? 'email' : 'emails'}, ${counts.note} ${counts.note === 1 ? 'note' : 'notes'}` })),
@@ -3752,6 +3753,37 @@ function cvLink(e) {
 }
 
 /** For applications: the vacancy, where it stands, the candidate in brief, and the next recruitment steps. */
+/** An offer that is still open or was accepted; after a withdrawn or declined one the person can be selected again. */
+const liveOffer = (status) => !!status && !['withdrawn', 'declined'].includes(status)
+/** Not successful or Withdrawn also withdraws an open offer: ask first. */
+async function okToEnd(name, offer, stage) {
+  const st = stageList().find((x) => x.key === stage)
+  if (!liveOffer(offer) || offer === 'accepted' || !['lost', 'closed'].includes(st?.status)) return true
+  return confirmDialog({ title: `Move ${name} to ${st.label}?`, warn: offer === 'sent' ? 'They have an offer waiting for their answer. It is withdrawn, leaves their private page and can no longer be accepted. They are not emailed about it.' : 'The offer being prepared for them is withdrawn.', ok: 'Move and withdraw the offer', danger: true })
+}
+/** The employer asked our team to move this candidate to Offer or Hired: do it, start an offer, or decline. */
+function stageRequestPanel(e, reload) {
+  const q = e.request
+  if (!q) return null
+  const decline = async (ev) => {
+    const btn = ev.currentTarget
+    const note = prompt(`Decline the move to ${q.label}? The employer is emailed. Say why, if you like; they see this note:`)
+    if (note === null) return
+    btn.disabled = true
+    try { await call(`/api/enquiries/${e.ref}/stage-request`, { method: 'POST', body: JSON.stringify({ note, at: q.at }), checked: true }); toast('Declined. The stage is unchanged.') } catch (x) { toast(x.message, true) }
+    reload()
+  }
+  const offer = e.offer?.status
+  const sees = q.stage === 'hired' ? 'The candidate sees “Successful” as soon as you move them.' : 'The candidate sees the new stage as soon as you move them. Sending an offer moves them by itself.'
+  return h('section', { class: 'panel pad stack-sm chg-panel', 'aria-label': 'Employer request' },
+    h('div', {}, h('h3', { text: `The employer asks to move ${e.name} to ${q.label}` }),
+      h('p', { class: 'fine', text: `${q.by || 'The employer'}, ${full(q.at)}. ${sees}${offer === 'accepted' ? '' : liveOffer(offer) ? ' Their offer has not been accepted yet.' : ' There is no open offer in the portal.'}` })),
+    can('inbox.edit') ? h('div', { class: 'btn-row' },
+      q.to ? h('button', { class: 'btn btn-primary btn-small', type: 'button', onclick: () => moveStage([e.ref], q.to, reload) }, `Move to ${q.label}`) : null,
+      liveOffer(offer) ? h('a', { class: 'btn btn-quiet btn-small', href: `#/offers/${e.offer.id}` }, 'Open the offer')
+        : can('recruit.offers') || can('jobs.manage') ? h('button', { class: 'btn btn-quiet btn-small', type: 'button', onclick: () => openSelectModal({ ref: e.ref, name: e.name, job: e.job }) }, 'Prepare an offer') : null,
+      h('button', { class: 'btn btn-quiet btn-small', type: 'button', onclick: decline }, 'Decline')) : null)
+}
 function recruitSummary(e, cand, reload) {
   const edit = canRecruit()
   const st = stageList().find((x) => x.key === e.stage)
@@ -3783,13 +3815,13 @@ function recruitSummary(e, cand, reload) {
         h('a', { class: 'btn btn-quiet btn-small', href: `#/screening${e.job_id ? `?job=${e.job_id}` : ''}` }, 'Screen'),
         has('shortlisted') && e.stage !== 'shortlisted' ? action('Shortlist', () => moveStage([e.ref], 'shortlisted', reload)) : null,
         action('Schedule interview', () => openTaskModal({ ref: e.ref, name: e.name, form: 'cv', kind: 'interview', onDone: reload })),
-        e.offer ? h('a', { class: 'btn btn-quiet btn-small', href: `#/offers/${e.offer.id}` }, 'Open the offer')
+        liveOffer(e.offer?.status) ? h('a', { class: 'btn btn-quiet btn-small', href: `#/offers/${e.offer.id}` }, 'Open the offer')
           : can('recruit.offers') ? action('Select for offer', async () => {
             const why = prompt(`Why ${firstName(e.name)}? (shown to whoever approves the offer)`)
             if (!why) return
             try { const r = await call('/api/recruit/offers', { method: 'POST', body: JSON.stringify({ ref: e.ref, recommendation: why }) }); toast('Selected. Complete the offer next.'); location.hash = `#/offers/${r.id}` } catch (x) { toast(x.message, true) }
           }) : null,
-        lost ? action('Not successful…', () => moveStage([e.ref], lost, reload), 'btn-quiet danger') : null) : null))
+        lost ? action('Not successful…', async () => { if (await okToEnd(e.name, e.offer?.status, lost)) moveStage([e.ref], lost, reload) }, 'btn-quiet danger') : null) : null))
 }
 
 /** Earlier submissions from this person, possible duplicates and others at the same organisation. */
@@ -5675,7 +5707,7 @@ const PORTAL_EVENTS = {
   shared: ['Candidates we share', 'When the team shortlists a candidate for them.'],
   reply: ['Candidates’ replies', 'When a candidate answers an email about the job.'],
   booking: ['Interview bookings', 'When a candidate books one of the interview times offered, or cancels it.'],
-  offer: ['Offer answers', 'When a candidate accepts or declines an offer.'],
+  offer: ['Offer answers', 'When a candidate accepts or declines an offer, and our answer when the employer asks for Offer or Hired.'],
   withdrawn: ['Withdrawals', 'When a candidate they are considering withdraws.'],
   vacancy: ['Vacancy updates', 'When a vacancy they posted goes live, is closed or sent back for changes, and when wording changes they asked for are decided.'],
 }
@@ -7351,7 +7383,7 @@ function compareCandidates(res, redraw) {
         h('td', { class: 'c fine', text: a.screen_musts || '–' }),
         cell(a.screen_score), cell(a.score), ...crit.map((c) => cell(a.scores?.[c] ?? null)),
         h('td', { class: 'c fine', text: a.evaluations || '–' }),
-        h('td', {}, a.offer ? offerTag(a.offer) : mayOffer && !['lost', 'closed'].includes(stageList().find((x) => x.key === a.stage)?.status) ? h('button', { class: 'btn btn-quiet btn-small', type: 'button', onclick: () => openSelectModal({ ref: a.ref, name: a.name, job: res.job }) }, 'Select') : null)))))) :
+        h('td', {}, a.offer ? offerTag(a.offer) : null, !liveOffer(a.offer) && mayOffer && !['lost', 'closed'].includes(stageList().find((x) => x.key === a.stage)?.status) ? h('button', { class: 'btn btn-quiet btn-small', type: 'button', onclick: () => openSelectModal({ ref: a.ref, name: a.name, job: res.job }) }, 'Select') : null)))))) :
       h('p', { class: 'fine', text: 'No one is shortlisted yet. Shortlist candidates on the Screening page, or untick “Shortlisted only”.' }))
 }
 
@@ -7363,7 +7395,8 @@ function pipelineBoard(res, redraw) {
   const showFinal = state.showFinal ?? false
   const cols = stagesAll.filter((s) => showFinal || !isFinal(s))
   const move = async (ref, stage) => {
-    await moveStage([ref], stage, redraw)
+    const a = apps.find((x) => x.ref === ref)
+    if (await okToEnd(a?.name || ref, a?.offer, stage)) await moveStage([ref], stage, redraw)
   }
   const finals = stagesAll.filter(isFinal)
   const card = (a) => h('div', { class: `p-card${a.screening ? ' flag' : ''}`, draggable: editable ? 'true' : null, 'data-ref': a.ref,
@@ -7372,6 +7405,7 @@ function pipelineBoard(res, redraw) {
   h('div', { class: 'p-meta fine' }, h('span', { text: agoLong(a.created_at) }), a.location ? h('span', { text: a.location }) : null, a.has_cv ? h('span', { title: 'CV attached', text: '📎' }) : null),
   h('div', { class: 'p-foot' }, stars(a.rating), a.score != null ? h('span', { class: `score s${Math.round(a.score)}`, title: `Scorecard average from ${a.evaluations} ${a.evaluations === 1 ? 'person' : 'people'}`, text: a.score.toFixed(1) }) : null, a.owner ? h('span', { class: 'avatar xxs', title: `Owner: ${a.owner}`, text: initials(a.owner) }) : null),
   a.screening ? h('span', { class: 'tag tag-due', title: a.screening, text: 'Check answers' }) : null,
+  a.stage_request ? h('span', { class: 'tag tag-hot', text: `Employer asks for ${a.stage_request === 'hired' ? 'Hired' : 'Offer'}` }) : null,
   a.screen_decision || a.offer ? h('div', { class: 'chips-row' }, decisionTag(a.screen_decision), offerTag(a.offer)) : null,
   editable ? stageMover({ name: a.name, current: a.stage, onMove: (k) => move(a.ref, k),
     stages: stagesAll.map((s) => ({ key: s.key, label: s.label, tone: s.status === 'won' ? 'good' : s.status === 'lost' ? 'bad' : s.status === 'closed' ? 'muted' : '' })) }) : null)
@@ -9361,7 +9395,7 @@ function applicationCards(e, refresh) {
         h('div', { class: 'card-h' }, h('h3', { text: 'Next steps' })),
         h('div', { class: 'card-b btn-col' },
           edit ? h('button', { class: 'btn btn-quiet btn-small', type: 'button', onclick: () => openInterviewModal({ ref: e.ref, name: e.name, job: e.job, onDone: refresh }) }, '+ Schedule interview') : null,
-          (can('recruit.offers') || can('jobs.manage')) && !e.offer ? h('button', { class: 'btn btn-quiet btn-small', type: 'button', onclick: () => openSelectModal({ ref: e.ref, name: e.name, job: e.job }) }, 'Select as preferred candidate') : null,
+          (can('recruit.offers') || can('jobs.manage')) && !liveOffer(e.offer?.status) ? h('button', { class: 'btn btn-quiet btn-small', type: 'button', onclick: () => openSelectModal({ ref: e.ref, name: e.name, job: e.job }) }, 'Select as preferred candidate') : null,
           e.offer ? h('a', { class: 'btn btn-quiet btn-small', href: `#/offers/${e.offer.id}` }, `Offer: ${OFFER_STATUS[e.offer.status]}`) : null,
           h('a', { class: 'btn btn-quiet btn-small', href: `#/candidates/${e.contact_id}` }, 'Candidate profile'),
           can('recruit.delete') && ['lost', 'closed'].includes(e.status) ? h('button', { class: 'btn btn-quiet btn-small danger-text', type: 'button', onclick: () => deleteApplicationModal(e) }, 'Delete application') : null)),

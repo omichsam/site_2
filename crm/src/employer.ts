@@ -12,6 +12,7 @@
 // and a manager's move changes that stage (recorded as theirs in its history). enquiries.client_stage is
 // no longer read or written; it holds what employers chose before the stages were joined.
 import { logActivity } from './activity'
+import { tellEmployer } from './employer-mail'
 import { openBlob } from './blobs'
 import { getEnquiry, logEvent, logEvents, replyToContact, stageOf, updateEnquiry, type EnquiryRow } from './enquiries'
 import { sendMail } from './mail'
@@ -138,13 +139,39 @@ function columnOf(s: Settings, e: { form: string; stage?: string | null; status:
 function stageForColumn(s: Settings, col: string) {
   return s.recruitment.stages.find((st) => (col === 'new' ? st.status === 'new' : clientColumn(st) === col))?.key ?? null
 }
-/** A manager's move: changes the application's one stage, unless it is already in that column. True if it moved. */
-async function moveToColumn(c: Ctx, e: EnquiryRow, col: string) {
+/** Applicants see Offer and Hired at once, so an employer asks for them and our team makes the move. */
+const ASK_FIRST = ['offer', 'hired']
+/** A manager's move: changes the application's one stage, unless it is already in that column. Offer and Hired
+ *  become a request to our team, and the stage stays. */
+async function moveToColumn(c: Ctx, e: EnquiryRow, col: string): Promise<'moved' | 'asked' | false> {
   if (columnOf(c.s, e) === col) return false
   const key = stageForColumn(c.s, col)
   if (!key) return false
+  if (ASK_FIRST.includes(col)) {
+    if (e.stage_request === col) return false
+    // Only while it is still at the stage the employer saw: our team may be moving it at this moment.
+    const r = await c.env.DB.prepare('UPDATE enquiries SET stage_request = ?, stage_request_by = ?, stage_request_at = ? WHERE id = ? AND stage IS ? AND status = ?')
+      .bind(col, c.who, nowIso(), e.id, e.stage, e.status).run()
+    return r.meta.changes ? 'asked' : false
+  }
   const r = await updateEnquiry(c.env, e, { stage: key }, c.who)
-  return !(r instanceof Response) || r.ok
+  return !(r instanceof Response) || r.ok ? 'moved' : false
+}
+/** What the employer asked for on an application, for our team's screens: the column's name and our stage for it. */
+export function stageRequest(s: Settings, e: EnquiryRow) {
+  if (!e.stage_request || e.withdrawn_at) return null
+  return { stage: e.stage_request, label: STAGE_LABEL[e.stage_request] ?? e.stage_request, to: stageForColumn(s, e.stage_request), by: e.stage_request_by, at: e.stage_request_at }
+}
+/** Our team declines what the employer asked for: the stage stays, and the employer is emailed. (To agree, move the candidate.) */
+export async function declineStageRequest(env: Env, e: EnquiryRow, b: Record<string, unknown>, by: string, ctx: ExecutionContext) {
+  const note = clean(b.note, 1000, true)
+  const r = await env.DB.prepare('UPDATE enquiries SET stage_request = NULL, stage_request_by = NULL, stage_request_at = NULL WHERE id = ? AND stage_request IS NOT NULL AND stage_request_at = ?')
+    .bind(e.id, String(b.at ?? '')).run()
+  if (!r.meta.changes || !e.stage_request) return fail('This request has changed or was already answered. Open the application again.', 409)
+  await logEvent(env, e.id, `Declined the employer’s request to move the candidate to “${STAGE_LABEL[e.stage_request] ?? e.stage_request}”${note ? `: ${note}` : ''}`, by)
+  await logActivity(env, by, 'updated', 'submission', e.ref, `${e.ref}: declined the employer’s request for ${STAGE_LABEL[e.stage_request] ?? e.stage_request}`)
+  ctx.waitUntil(tellEmployer(env, e.id, 'offer', { request: { stage: e.stage_request, done: false, note } }))
+  return json({ ok: true })
 }
 /** When the application last changed stage (ours, which is now theirs too). */
 const STAGE_AT = '(SELECT MAX(h.entered_at) FROM stage_history h WHERE h.enquiry_id = e.id)'
@@ -204,6 +231,7 @@ async function candidates(c: Ctx, f: CandFilter = {}) {
       location: r.c_location || d['Location'] || '', experience: r.c_experience || d['Years of experience'] || '', education: r.c_education || d['Highest qualification'] || '',
       skills: r.c_skills || '', summary: r.c_summary || '', notice: d['Notice period'] || '', salary: d['Salary expectation'] || '',
       email: contact ? r.email : null, phone: contact ? r.phone || d['Phone'] || null : null, cv: !!r.has_cv && (c.full || !!r.client_cv) && c.plan.features.cvDownload,
+      asked: r.stage_request ? { stage: r.stage_request, at: r.stage_request_at } : null,
       notes: r.note_n ?? 0, rating: r.note_avg ? Math.round(r.note_avg * 10) / 10 : null,
       interview: iv ? { date: iv.slice(0, 10), time: iv.slice(11), booked: !!r.iv_booked } : null,
     }
@@ -470,12 +498,21 @@ export async function employerRoute(req: Request, env: Env, s: Settings, sub: st
       .bind(...binds).all<{ id: number; ref: string; st: string }>()).results.filter((r) => r.st !== to)
     // Each move changes the application's one stage, as our team's would.
     const rows: typeof found = []
-    for (const r of found) { const e = await getEnquiry(env, r.ref); if (e && (await moveToColumn(c, e, to))) rows.push(r) }
+    const asked: typeof found = []
+    for (const r of found) {
+      const e = await getEnquiry(env, r.ref)
+      const done = e && (await moveToColumn(c, e, to))
+      if (done) (done === 'asked' ? asked : rows).push(r)
+    }
+    if (asked.length) {
+      await logEvents(env, asked.map((r) => ({ enquiryId: r.id, body: `${c.who} asked our team to move the candidate to “${STAGE_LABEL[to]}”` })), c.who)
+      await notify(env, { perm: 'jobs.manage' }, { kind: 'approval', title: `${company.name} asks to move ${asked.length} candidate${asked.length === 1 ? '' : 's'} to ${STAGE_LABEL[to]}`, body: 'Waiting for our team, on the Overview. The candidates see nothing new until then.', link: asked.length === 1 ? `#/${asked[0].ref}` : '#/' })
+    }
     if (rows.length) {
       await logEvents(env, rows.map((r) => ({ enquiryId: r.id, body: `${c.who} moved the candidate to “${STAGE_LABEL[to]}” in the employer portal` })), c.who)
-      if (['interview', 'offer', 'hired', 'declined'].includes(to)) await notify(env, { perm: 'jobs.manage' }, { kind: 'application', title: `${company.name} moved ${rows.length} candidate${rows.length === 1 ? '' : 's'} to ${STAGE_LABEL[to]}`, body: to === 'declined' ? 'From the employer portal. They have not been told yet.' : 'From the employer portal', link: '#/jobs' })
+      if (['interview', 'declined'].includes(to)) await notify(env, { perm: 'jobs.manage' }, { kind: 'application', title: `${company.name} moved ${rows.length} candidate${rows.length === 1 ? '' : 's'} to ${STAGE_LABEL[to]}`, body: to === 'declined' ? 'From the employer portal. They have not been told yet.' : 'From the employer portal', link: '#/jobs' })
     }
-    return json({ ok: true, moved: rows.length, ...(await dashboard(c)) })
+    return json({ ok: true, moved: rows.length, asked: asked.length, ...(await dashboard(c)) })
   }
 
   // ---------- several interviews at once (the same scheduler as our team's: scheduling.js, ats.ts planInterviews) ----------
@@ -562,10 +599,24 @@ ${sign}
       const b = await body()
       const to = String(b.stage)
       if (!STAGE_LABEL[to] || (to === 'new' && !c.full)) return fail('Choose a stage.')
-      if (to === row.stage) return respond(c)
-      if (!(await moveToColumn(c, e, to))) return fail('This candidate can’t be moved there. Please ask our team.')
+      if (to === row.stage) {
+        // Their present stage, chosen while a request waits: the request is taken back.
+        if (e.stage_request) {
+          await env.DB.prepare('UPDATE enquiries SET stage_request = NULL, stage_request_by = NULL, stage_request_at = NULL WHERE id = ?').bind(e.id).run()
+          await logEvent(env, row.id, `${c.who} took back the request to move the candidate to “${STAGE_LABEL[e.stage_request] ?? e.stage_request}”`, c.who)
+        }
+        return respond(c)
+      }
+      if (e.stage_request === to) return fail('You have already asked for this. Our team will answer soon.')
+      const done = await moveToColumn(c, e, to)
+      if (!done) return fail('This candidate can’t be moved there. Please ask our team.')
+      if (done === 'asked') {
+        await logEvent(env, row.id, `${c.who} asked our team to move the candidate to “${STAGE_LABEL[to]}”`, c.who)
+        await notify(env, { names: await teamNames(env, e), perm: 'jobs.manage' }, { kind: 'approval', title: `${company.name} asks to move ${row.name} to ${STAGE_LABEL[to]}`, body: `${row.job} · the candidate sees nothing new until our team decides`, link: `#/${row.ref}` })
+        return respond(c)
+      }
       await logEvent(env, row.id, `${c.who} moved the candidate to “${STAGE_LABEL[to]}” in the employer portal`, c.who)
-      if (['interview', 'offer', 'hired', 'declined'].includes(to)) {
+      if (['interview', 'declined'].includes(to)) {
         await notify(env, { names: await teamNames(env, e), perm: 'jobs.manage' }, { kind: 'application', title: `${company.name}: ${row.name} → ${STAGE_LABEL[to]}`, body: row.job, link: `#/${row.ref}` })
       }
       return respond(c)

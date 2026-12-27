@@ -35,6 +35,8 @@ Each release is also named after a place in Kenya, in alphabetical order (see [d
   - The team is told when an employer turns down several candidates at once.
   - A vacancy closed by the employer, or from the editor, records its closing date, which the data deletion rules count from. A vacancy past its closing date says so in the employer portal instead of *Live*.
   - Plan end dates and interview times in the employer portal follow Nairobi time.
+  - **Offer and Hired are requests from employers:** choosing either in the employer portal asks our team, and the candidate sees nothing new until then. The request shows on the application, on the pipeline card and under *Employer requests to answer* on the Overview; the team moves the candidate, prepares an offer or declines with a note. The employer is emailed the answer and can take the request back.
+  - Moving someone to *Not successful* withdraws their open offer, so it can no longer be accepted. An accepted offer stays. After a withdrawn or declined offer, the candidate can be selected again.
 - **Google's tags:** the site verification tag no longer repeats its own name, and part-time jobs are marked as part-time for Google's job search.
 - **Easier to read:** small orange labels on cream, the numbers on service and industry cards, the *Featured* tag, form step numbers and the phone menu's headings now have enough contrast (at least 4.5:1), and the Jobs page's headings follow in order when no role is listed.
 - **Pages load less code:** the first page needs about 139 KB of scripts instead of 149 KB. Built-in services, pillars and industries are left out when the portal has published its own, and the articles' text loads only with the Insights pages.

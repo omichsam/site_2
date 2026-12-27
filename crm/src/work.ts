@@ -252,6 +252,15 @@ export async function home(env: Env, url: URL, me: User) {
     }
   })())
 
+  // Employers asking for a move to Offer or Hired: they wait for our team.
+  if (can(me, 'inbox.edit') && can(me, 'inbox.cv')) work.push((async () => {
+    const asked = (await db.prepare(`SELECT e.ref, e.stage_request, e.stage_request_at, c.name, j.title AS job, co.name AS company FROM enquiries e JOIN contacts c ON c.id = e.contact_id JOIN jobs j ON j.id = e.job_id
+      LEFT JOIN companies co ON co.id = j.client_company_id WHERE e.stage_request IS NOT NULL AND e.withdrawn_at IS NULL AND COALESCE(e.mail_folder, '') NOT IN ('spam', 'trash')${and} ORDER BY e.stage_request_at LIMIT 50`)
+      .bind(...sb).all<{ ref: string; stage_request: string; stage_request_at: string; name: string; job: string; company: string | null }>()).results
+    if (asked.length) groups.unshift({ key: 'stage-requests', title: 'Employer requests to answer', items: asked.map((r) => ({
+      title: `${r.name} to ${r.stage_request === 'hired' ? 'Hired' : 'Offer'}`, sub: [r.company, r.job, r.ref].filter(Boolean).join(' · '), link: `#/${r.ref}`, tone: 'hot', when: `Waiting since ${r.stage_request_at}` })) })
+  })())
+
   // Tasks and interviews: mine, due by tomorrow.
   work.push((async () => {
     const rows = await db.prepare(`${TASK_SELECT} WHERE t.done_at IS NULL AND t.assignee = ? AND (t.due_on IS NULL OR t.due_on <= ?) ORDER BY t.due_on IS NULL, t.due_on, t.due_time LIMIT 8`)

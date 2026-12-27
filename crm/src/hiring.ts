@@ -719,7 +719,8 @@ export async function respondToOffer(env: Env, s: Settings, o: OfferRow, e: Enqu
     const items = s.recruitment.onboarding.map((item) => ({ item, done: false }))
     await env.DB.prepare(`UPDATE offers SET status = 'accepted', responded_at = ?, response_note = ?, onboarding = ?, updated_at = ? WHERE id = ?`).bind(now, note || null, JSON.stringify(items), now, o.id).run()
     const hired = s.recruitment.stages.find((x) => x.status === 'won')?.key
-    if (hired) await updateEnquiry(env, e, { stage: hired }, by, ctx)
+    // The employer hears of the answer below, so not also that the stage they asked for is set.
+    if (hired) await updateEnquiry(env, { ...e, stage_request: null }, { stage: hired }, by, ctx)
     await say(`Offer accepted${via}${o.start_date ? ` · starts ${o.start_date}` : ''}`)
     await notify(env, { names: team }, { kind: 'approved', title: `${o.name} accepted the offer`, body: o.position ?? o.job ?? '', link: `#/offers/${o.id}` }, fromCandidate ? '' : by)
     await tell()
