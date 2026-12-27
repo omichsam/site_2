@@ -48,7 +48,6 @@
 
 @media (prefers-reduced-motion: reduce) {
   .drawer, .drawerBackdrop, .drawerNav a svg { transition: none; }
-  .btn { transition: none; }
 }
 
 .page * { box-sizing: border-box; }
@@ -127,6 +126,8 @@
   transition: transform .2s ease, background .2s ease, border-color .2s ease;
   white-space: nowrap;
 }
+/* After .btn, which would otherwise win and keep the fade. */
+@media (prefers-reduced-motion: reduce) { .btn { transition: none; } }
 .btn:focus-visible { outline: 3px solid var(--periwinkle); outline-offset: 3px; }
 
 /* Signal orange with night purple text: 4.6:1 contrast. */

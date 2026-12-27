@@ -59,7 +59,7 @@ const esc = (v) => String(v).replace(/&/g, '&amp;').replace(/"/g, '&quot;').repl
 {
   const { identity, seo, analytics } = settings
   const extra = [
-    seo.googleVerification && `<meta name="google-site-verification" content="${esc(seo.googleVerification)}" />`,
+    seo.googleVerification && `<meta name="google-site-verification" content="${esc(seo.googleVerification.replace(/^google-site-verification=/, ''))}" />`,
     seo.bingVerification && `<meta name="msvalidate.01" content="${esc(seo.bingVerification)}" />`,
   ].filter(Boolean)
   if (/^#[0-9a-f]{3,8}$/i.test(identity.themeColor)) {

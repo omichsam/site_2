@@ -10,7 +10,7 @@
 import { logActivity } from './activity'
 import { aiError, askClaude, getAi } from './assist'
 import { sha256, type User } from './auth'
-import { applicantUrl, type EnquiryRow, getEnquiry, logEvent, replyToContact, stageOf, updateEnquiry } from './enquiries'
+import { applicantUrl, closeOffers, type EnquiryRow, getEnquiry, logEvent, replyToContact, stageOf, updateEnquiry } from './enquiries'
 import { application, fillVars, longDate, OFFER_SELECT, type OfferRow, recruiter, respondToOffer, stageWith } from './hiring'
 import { sendMail } from './mail'
 import { deleteMailData } from './mailbox'
@@ -25,7 +25,7 @@ import { icsFile, meetingLink, placeOf } from './scheduling'
 import * as z from 'zod/v4'
 
 const NAIROBI = 3 * 3600 * 1000
-const today = () => new Date(Date.now() + NAIROBI).toISOString().slice(0, 10)
+export const today = () => new Date(Date.now() + NAIROBI).toISOString().slice(0, 10)
 const nowHm = () => new Date(Date.now() + NAIROBI).toISOString().slice(11, 16)
 const DATE = /^\d{4}-\d{2}-\d{2}$/
 const TIME = /^\d{2}:\d{2}$/
@@ -156,10 +156,13 @@ export async function applicantRoute(req: Request, env: Env, url: URL, ctx: Exec
 
   switch (action) {
     case 'withdraw': {
-      if (final) return fail('This application is already closed.')
+      // By what they see: someone turned down but not told yet still sees "Under review", and may withdraw.
+      if (publicStep(s, stage, e).final) return fail('This application is already closed.')
       const reason = clean(b.reason, 500, true)
       const to = stageWith(s, 'withdrawn', 'closed')
+      const offer = await env.DB.prepare(`SELECT created_by, status FROM offers WHERE enquiry_id = ? AND status IN ('selection', 'approval', 'prepared', 'sent') LIMIT 1`).bind(e.id).first<{ created_by: string | null; status: string }>()
       if (to) await updateEnquiry(env, e, { stage: to }, who, ctx)
+      else await closeOffers(env, e.id, who)
       await env.DB.prepare('UPDATE enquiries SET withdrawn_at = ?, withdraw_reason = ? WHERE id = ?').bind(nowIso(), reason || null, e.id).run()
       // Upcoming interviews are cancelled and booked times freed for others.
       const upcoming = await env.DB.prepare(`SELECT id FROM tasks WHERE enquiry_id = ? AND kind IN ('interview','assessment') AND done_at IS NULL`).bind(e.id).all<{ id: number }>()
@@ -167,10 +170,14 @@ export async function applicantRoute(req: Request, env: Env, url: URL, ctx: Exec
       await logEvent(env, e.id, `The applicant withdrew their application${reason ? `: ${reason}` : ''}`, who)
       await logActivity(env, who, 'updated', 'submission', e.ref, `${e.ref}: withdrawn by the applicant`, { source: 'website' })
       const t = await team()
-      await notify(env, { names: t.names, perm: t.names.length ? undefined : 'jobs.manage' }, { kind: 'returned', title: `${e.name} withdrew their application`, body: `${t.job}${reason ? ` · ${reason}` : ''}`, link: `#/${e.ref}` })
+      if (offer?.created_by) t.names.push(offer.created_by)
+      await notify(env, { names: t.names, perm: t.names.length ? undefined : 'jobs.manage' }, { kind: 'returned', title: `${e.name} withdrew their application`, body: `${t.job}${offer ? ' · their offer is withdrawn too' : ''}${reason ? ` · ${reason}` : ''}`, link: `#/${e.ref}` })
+      // The employer hears only about someone they were considering, not every new applicant. The reason stays with our team.
+      if (e.status !== 'lost' && (e.client_shared_at || s.recruitment.stages.find((x) => x.key === stage)?.status === 'in_progress')) ctx.waitUntil(tellEmployer(env, e.id, 'withdrawn'))
       return json({ ok: true, ...(await applicantView(env, s, (await getEnquiry(env, e.ref)) ?? e)) })
     }
     case 'book': {
+      if (e.status === 'lost' && !publicStep(s, stage, e).final) return fail('That time is no longer available. Please reply to our email.', 409)
       if (final) return fail('This application is already closed.')
       const slotId = Number(b.slot) || 0
       const slot = await env.DB.prepare('SELECT * FROM interview_slots WHERE id = ?').bind(slotId).first<SlotRow>()
@@ -194,9 +201,11 @@ export async function applicantRoute(req: Request, env: Env, url: URL, ctx: Exec
       if (slot.task_id) await cancelInterview(env, slot.task_id, who)
       else await env.DB.prepare('UPDATE interview_slots SET enquiry_id = NULL, booked_at = NULL WHERE id = ?').bind(slot.id).run()
       await logEvent(env, e.id, `The applicant cancelled their ${roundLabel(s, slot.round, slot.kind).toLowerCase()} on ${slot.starts_on} at ${slot.starts_at}`, who)
+      ctx.waitUntil(tellEmployer(env, e.id, 'booking', { when: `${slot.starts_on} at ${slot.starts_at}`, cancelled: true }))
       return json({ ok: true, ...(await applicantView(env, s, e)) })
     }
     case 'offer': {
+      if (e.withdrawn_at || e.status === 'closed') return fail('This application is closed, so its offer can’t be answered. Please reply to our email if you would still like to discuss it.')
       const o = await env.DB.prepare(`${OFFER_SELECT} WHERE o.enquiry_id = ? ORDER BY o.id DESC LIMIT 1`).bind(e.id).first<OfferRow>()
       if (!o || o.status !== 'sent') return fail('There is no offer waiting for your answer.')
       if (o.expiry_date && o.expiry_date < today()) return fail('This offer has expired. Please reply to our email if you would still like to discuss it.')
@@ -247,7 +256,7 @@ async function applicantView(env: Env, s: Settings, e: EnquiryRow) {
       WHERE t.enquiry_id = ? AND t.kind IN ('interview','assessment') AND COALESCE(t.attendance, '') <> 'cancelled' AND (t.due_on IS NULL OR t.due_on >= ?) ORDER BY t.due_on, t.due_time`)
     .bind(e.id, today()).all<{ id: number; kind: string; round: string | null; due_on: string | null; due_time: string | null; format: string | null; location: string | null; meeting_link: string | null; slot_id: number | null; minutes: number | null; starts_on: string | null; starts_at: string | null }>()).results
   // Times offered to this applicant that they haven't chosen from yet.
-  const open = step.final ? [] : (await env.DB.prepare(`SELECT sl.* FROM interview_slots sl JOIN slot_invites i ON i.batch = sl.batch AND i.enquiry_id = ?
+  const open = step.final || e.status === 'lost' ? [] : (await env.DB.prepare(`SELECT sl.* FROM interview_slots sl JOIN slot_invites i ON i.batch = sl.batch AND i.enquiry_id = ?
       WHERE sl.enquiry_id IS NULL AND (sl.starts_on > ? OR (sl.starts_on = ? AND sl.starts_at > ?))
         AND NOT EXISTS (SELECT 1 FROM interview_slots b WHERE b.batch = sl.batch AND b.enquiry_id = ?) ORDER BY sl.starts_on, sl.starts_at LIMIT 60`)
     .bind(e.id, today(), today(), nowHm(), e.id).all<SlotRow>()).results
@@ -272,7 +281,7 @@ async function applicantView(env: Env, s: Settings, e: EnquiryRow) {
       link: t.format === 'virtual' ? t.meeting_link : null, minutes: t.minutes, slot: t.slot_id, canCancel: !!t.slot_id && canCancel({ starts_on: t.starts_on ?? '', starts_at: t.starts_at ?? '' }),
     })),
     choose: [...batches.values()],
-    offer: o ? { status: o.status, position: o.position, startDate: o.start_date, expiryDate: o.expiry_date, expired: o.status === 'sent' && !!o.expiry_date && o.expiry_date < today(), letter: o.status === 'declined' ? null : o.letter, respondedAt: o.responded_at } : null,
+    offer: o && !(o.status === 'sent' && (e.withdrawn_at || e.status === 'closed')) ? { status: o.status, position: o.position, startDate: o.start_date, expiryDate: o.expiry_date, expired: o.status === 'sent' && !!o.expiry_date && o.expiry_date < today(), letter: o.status === 'declined' ? null : o.letter, respondedAt: o.responded_at } : null,
     canWithdraw: !step.final,
     privacy: { pool: !!cand?.pool_consent, keepUntil: cand?.keep_until ?? null, eraseRequested: !!cand?.erase_requested_at, poolMonths: s.recruitment.poolMonths },
   }
@@ -846,7 +855,7 @@ export async function applicationRetention(env: Env) {
   return { deleted: due.length }
 }
 
-const addMonths = (d: string, m: number) => { const x = new Date(`${d}T12:00:00Z`); x.setUTCMonth(x.getUTCMonth() + m); return x.toISOString().slice(0, 10) }
+export const addMonths = (d: string, m: number) => { const x = new Date(`${d}T12:00:00Z`); x.setUTCMonth(x.getUTCMonth() + m); return x.toISOString().slice(0, 10) }
 const addDays = (d: string, n: number) => { const x = new Date(`${d}T12:00:00Z`); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10) }
 
 /**

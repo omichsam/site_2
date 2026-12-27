@@ -5674,8 +5674,10 @@ const PORTAL_EVENTS = {
   application: ['New applications', 'Each time someone applies for one of their vacancies (if they see every applicant).'],
   shared: ['Candidates we share', 'When the team shortlists a candidate for them.'],
   reply: ['Candidates’ replies', 'When a candidate answers an email about the job.'],
-  booking: ['Interview bookings', 'When a candidate picks one of the interview times offered.'],
-  vacancy: ['Vacancy updates', 'When a vacancy they posted goes live, or the team sends it back for changes.'],
+  booking: ['Interview bookings', 'When a candidate books one of the interview times offered, or cancels it.'],
+  offer: ['Offer answers', 'When a candidate accepts or declines an offer.'],
+  withdrawn: ['Withdrawals', 'When a candidate they are considering withdraws.'],
+  vacancy: ['Vacancy updates', 'When a vacancy they posted goes live, is closed or sent back for changes, and when wording changes they asked for are decided.'],
 }
 
 function renderPortalSettings(box, id) {
@@ -7275,7 +7277,7 @@ async function renderJobEditor(id) {
     const show = (v) => (v == null || String(v).trim() === '' ? '(empty)' : String(v))
     const decide = (action) => async (e) => {
       if (dirty) { toast('Save or undo your own changes to this vacancy first.', true); return }
-      const note = action === 'decline' ? prompt('Decline these changes? Add a note for the record (optional):') : ''
+      const note = action === 'decline' ? prompt('Decline these changes? The employer is emailed. Say why, if you like; they see this note:') : ''
       if (note === null) return
       e.currentTarget.disabled = true
       try {

@@ -5,6 +5,7 @@
 import { logActivity } from './activity'
 import type { User } from './auth'
 import { createEnquiry, type EnquiryRow, getEnquiry, logEvent, replyToContact, stageOf, updateEnquiry } from './enquiries'
+import { tellEmployer } from './employer-mail'
 import { notify } from './notify'
 import { can, canSee, denied, inboxScope } from './permissions'
 import { criteriaOf, OUTCOMES, screeningOf } from './recruitment'
@@ -712,6 +713,8 @@ export async function respondToOffer(env: Env, s: Settings, o: OfferRow, e: Enqu
   const team = [o.created_by, o.recommended_by]
   const via = fromCandidate ? ' (by the candidate, from their link)' : ''
   const say = async (text: string) => { await logEvent(env, o.enquiry_id, text, by); await logActivity(env, by, 'updated', 'submission', o.ref, `${o.ref}: ${text}`, fromCandidate ? { source: 'website' } : {}) }
+  // The employer hears the answer too, without the candidate's note.
+  const tell = () => { const p = tellEmployer(env, o.enquiry_id, 'offer', { accepted: accept }); if (ctx) ctx.waitUntil(p); return ctx ? undefined : p }
   if (accept) {
     const items = s.recruitment.onboarding.map((item) => ({ item, done: false }))
     await env.DB.prepare(`UPDATE offers SET status = 'accepted', responded_at = ?, response_note = ?, onboarding = ?, updated_at = ? WHERE id = ?`).bind(now, note || null, JSON.stringify(items), now, o.id).run()
@@ -719,6 +722,7 @@ export async function respondToOffer(env: Env, s: Settings, o: OfferRow, e: Enqu
     if (hired) await updateEnquiry(env, e, { stage: hired }, by, ctx)
     await say(`Offer accepted${via}${o.start_date ? ` · starts ${o.start_date}` : ''}`)
     await notify(env, { names: team }, { kind: 'approved', title: `${o.name} accepted the offer`, body: o.position ?? o.job ?? '', link: `#/offers/${o.id}` }, fromCandidate ? '' : by)
+    await tell()
     // All positions filled? Suggest closing the vacancy.
     const job = o.job_id ? await env.DB.prepare(`SELECT openings, status, (SELECT COUNT(*) FROM offers x WHERE x.job_id = jobs.id AND x.status = 'accepted') AS filled FROM jobs WHERE id = ?`).bind(o.job_id).first<{ openings: number | null; status: string; filled: number }>() : null
     return { status: 'accepted', allFilled: !!job && job.status !== 'closed' && job.filled >= (job.openings || 1), jobId: o.job_id }
@@ -726,6 +730,7 @@ export async function respondToOffer(env: Env, s: Settings, o: OfferRow, e: Enqu
   await env.DB.prepare(`UPDATE offers SET status = 'declined', responded_at = ?, response_note = ?, updated_at = ? WHERE id = ?`).bind(now, note || null, now, o.id).run()
   await say(`Offer declined${via}${note ? `: ${note}` : ''}`)
   await notify(env, { names: team }, { kind: 'returned', title: `${o.name} declined the offer`, body: note || undefined, link: `#/offers/${o.id}` }, fromCandidate ? '' : by)
+  await tell()
   return { status: 'declined' }
 }
 
