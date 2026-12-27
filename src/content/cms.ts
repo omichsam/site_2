@@ -15,6 +15,8 @@ export interface CmsData {
   media?: Record<string, [number, number]>
   /** Share images that exist in public/og (without .jpg). */
   ogFiles?: string[]
+  /** Open vacancies from the portal (GET /api/jobs) at build time; missing when never pulled. */
+  jobs?: unknown[]
 }
 
 const files = import.meta.glob<CmsData>('./cms.json', { eager: true, import: 'default' })

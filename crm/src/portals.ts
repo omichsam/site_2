@@ -29,7 +29,7 @@ import { getEnquiry, logEvent, stageOf, type EnquiryRow } from './enquiries'
 import { publicStep, wantedDocs } from './ats'
 import { MAIL_EVENTS, PERSON_DEFAULTS, tellEmployer, type MailPrefs } from './employer-mail'
 import { clientBilling } from './payments'
-import { CLIENT_STAGES, companyPlan, companySettings, saveCompanySettings, demoCandidate, demoEmployer, demoEmployerList, employerData, employerRoute } from './employer'
+import { CLIENT_STAGES, firstJobInput, postFirstJob, companyPlan, companySettings, saveCompanySettings, demoCandidate, demoEmployer, demoEmployerList, employerData, employerRoute } from './employer'
 import { sendMail } from './mail'
 import { phoneRoute, phoneStatus } from './phone'
 import { notify } from './notify'
@@ -754,13 +754,15 @@ async function clientRoute(req: Request, env: Env, path: string, a: Account, bod
 
 // ---------------- employer sign-up (pending client accounts) ----------------
 
-interface Signup { company: string; website: string; phone: string; jobTitle: string; size: string; needs: string }
+interface Signup { company: string; website: string; phone: string; jobTitle: string; size: string; needs: string
+  /** A vacancy written while waiting for approval (the employer portal's fields); posted for review on approval. */
+  firstJob?: Record<string, unknown> | null }
 const SIZES = ['1–10', '11–50', '51–200', '201–1,000', 'More than 1,000']
 
 function pendingData(s: Settings, a: Account) {
   return {
     pending: true, stage: a.signup_at ? 'review' : 'details', sentAt: a.signup_at,
-    signup: { company: '', website: '', phone: '', jobTitle: a.job_title ?? '', size: '', needs: '', ...parse<Partial<Signup>>(a.signup, {}) },
+    signup: { company: '', website: '', phone: '', jobTitle: a.job_title ?? '', size: '', needs: '', firstJob: null, ...parse<Partial<Signup>>(a.signup, {}) },
     sizes: SIZES, agency: s.senderName, contactEmail: s.senderEmail, me: { name: a.name, email: a.email }, password: passwordInfo(a),
   }
 }
@@ -771,10 +773,28 @@ async function pendingRoute(req: Request, env: Env, s: Settings, sub: string, a:
   if (sub === '' && req.method === 'GET') return json({ ok: true, ...pendingData(s, a) })
   if (sub === '/password' && (req.method === 'POST' || req.method === 'DELETE')) return (await passwordChange(env, req, a, body, me)) ?? json({ ok: true, ...pendingData(s, a) })
   if (sub === '/username' && req.method === 'POST') return (await usernameChange(env, a, body)) ?? json({ ok: true, ...pendingData(s, a) })
+  // While they wait: their first vacancy, kept with the sign-up and sent to our team for review once we approve them.
+  if (sub === '/first-job' && (req.method === 'POST' || req.method === 'DELETE')) {
+    if (!a.signup_at) return fail('Send your company details first.')
+    const d = parse<Partial<Signup>>(a.signup, {})
+    if (req.method === 'POST') {
+      const b = await body()
+      const v = firstJobInput(b)
+      if (typeof v === 'string') return fail(v)
+      if (await overLimit(env, `pfirstjob:${a.id}`, 20, 86400)) return fail('You have changed this vacancy several times today. Please try again tomorrow.', 429)
+      // Kept in the employer portal's own field names, so it is checked again on approval exactly as written.
+      d.firstJob = Object.fromEntries(Object.entries(b).filter(([k]) => ['title', 'location', 'employmentType', 'workMode', 'openings', 'closingDate', 'summary', 'description', 'responsibilities', 'qualifications'].includes(k)).map(([k, x]) => [k, typeof x === 'string' ? x.slice(0, 8000) : x]))
+    } else d.firstJob = null
+    await env.DB.prepare('UPDATE portal_accounts SET signup = ? WHERE id = ?').bind(JSON.stringify(d), a.id).run()
+    a.signup = JSON.stringify(d)
+    await logActivity(env, me, 'updated', 'company', null, `${a.name || a.email} ${req.method === 'POST' ? `wrote a first vacancy while waiting for approval: ${String(d.firstJob?.title ?? '')}` : 'removed the first vacancy from their sign-up'}`, { source: 'website' })
+    return json({ ok: true, ...pendingData(s, a) })
+  }
   if (sub === '/signup' && req.method === 'POST') {
     const b = await body()
     const name = clean(b.name, 120)
-    const d: Signup = { company: clean(b.company, 160), website: clean(b.website, 200), phone: clean(b.phone, 40), jobTitle: clean(b.jobTitle, 80), size: SIZES.includes(String(b.size)) ? String(b.size) : '', needs: clean(b.needs, 2000, true) }
+    const d: Signup = { company: clean(b.company, 160), website: clean(b.website, 200), phone: clean(b.phone, 40), jobTitle: clean(b.jobTitle, 80), size: SIZES.includes(String(b.size)) ? String(b.size) : '', needs: clean(b.needs, 2000, true),
+      firstJob: parse<Partial<Signup>>(a.signup, {}).firstJob ?? null }
     if (!name) return fail('Enter your full name.')
     if (!d.company) return fail('Enter your company’s name.')
     if (!d.phone) return fail('Enter a phone number we can reach you on.')
@@ -822,10 +842,13 @@ export async function clientsStaffRoute(req: Request, env: Env, path: string, me
     const a = await env.DB.prepare('SELECT * FROM portal_accounts WHERE id = ?').bind(Number(openAs[1])).first<Account>()
     if (!a) return fail('That account no longer exists.', 404)
     if (a.status !== 'active') return fail('This account is paused. Reactivate it first.', 409)
+    // Staff see personal data there: a reason is required and kept in the security log.
+    const reason = clean(typeof b.reason === 'string' ? b.reason : '', 240)
+    if (reason.length < 5) return fail('Say why you are opening their portal.')
     const token = randomHex(32)
     await env.DB.prepare('INSERT INTO portal_sessions (token_hash, account_id, expires_at, user_agent, staff_id, staff_name) VALUES (?, ?, ?, ?, ?, ?)')
       .bind(await sha256(token), a.id, new Date(Date.now() + 2 * 3600e3).toISOString(), (req.headers.get('user-agent') ?? '').slice(0, 200), me.id, me.name).run()
-    await logActivity(env, me.name, 'portal.open_as', 'user', a.id, `Opened the ${a.kind === 'client' ? 'employer' : 'job seeker'} portal as ${a.name || a.email}`, { category: 'security' })
+    await logActivity(env, me.name, 'portal.open_as', 'user', a.id, `Opened the ${a.kind === 'client' ? 'employer' : 'job seeker'} portal as ${a.name || a.email}. Reason: ${reason}`, { category: 'security' })
     return json({ ok: true, side: a.kind }, 200, { 'set-cookie': `${COOKIE}=${token}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${2 * 3600}` })
   }
 
@@ -1022,8 +1045,11 @@ export async function clientsStaffRoute(req: Request, env: Env, path: string, me
       const company = (await env.DB.prepare('SELECT name FROM companies WHERE id = ?').bind(companyId).first<{ name: string }>())!.name
       await env.DB.prepare('UPDATE portal_accounts SET company_id = ?, invited_by = ? WHERE id = ?').bind(companyId, me.name, u.id).run()
       await logActivity(env, me.name, 'updated', 'company', companyId, `Employer sign-up approved: ${name} now has client portal access for ${company}`)
+      // The vacancy they wrote while waiting goes to Recruitment → Vacancies for review, like any an employer posts.
+      const first = d.firstJob ? await postFirstJob(env, s, { ...u, company_id: companyId }, d.firstJob) : null
+      if (typeof first === 'string') await logActivity(env, me.name, 'updated', 'company', companyId, `${company}: the vacancy written at sign-up could not be added (${first}); ask them to post it from their portal`)
       await emailClient(env, u.email, `${s.senderName}: your client portal is ready`,
-        `Dear ${(u.name || '').split(/\s+/)[0] || 'there'},\n\nYour ${s.senderName} client portal for ${company} is ready. There you can follow your vacancies, see the candidates we put forward, tell us what you think of them, and ask for a new vacancy.\n\nSign in at ${crm(env)}/client with this email address.\n\n${s.senderName}`)
+        `Dear ${(u.name || '').split(/\s+/)[0] || 'there'},\n\nYour ${s.senderName} client portal for ${company} is ready. There you can follow your vacancies, see the candidates we put forward, tell us what you think of them, and ask for a new vacancy.${typeof first === 'number' ? `\n\nThe vacancy you wrote while waiting, ${String(d.firstJob?.title ?? '')}, is now with our team for review. You can follow it under Vacancies.` : ''}\n\nSign in at ${crm(env)}/client with this email address.\n\n${s.senderName}`)
       return json({ ok: true, companyId })
     }
     if (req.method === 'DELETE') {
@@ -1158,13 +1184,11 @@ export async function clientsStaffRoute(req: Request, env: Env, path: string, me
       const feedback = await env.DB.prepare(`SELECT author, decision, note, created_at FROM client_feedback WHERE enquiry_id = ?
           UNION ALL SELECT author, CASE WHEN rating IS NULL THEN 'note' ELSE 'rating' || rating END, note, created_at FROM client_notes WHERE enquiry_id = ? ORDER BY created_at DESC`).bind(e.id, e.id)
         .all<{ author: string; decision: string; note: string | null; created_at: string }>()
-      const cs = await env.DB.prepare('SELECT client_stage FROM enquiries WHERE id = ?').bind(e.id).first<{ client_stage: string | null }>()
       const users = job?.client_company_id ? await env.DB.prepare(`SELECT COUNT(*) AS n FROM portal_accounts WHERE kind = 'client' AND company_id = ? AND status = 'active'`).bind(job.client_company_id).first<{ n: number }>() : null
       return json({
         ok: true, client: job?.client_company_id ? { id: job.client_company_id, name: job.name, users: users?.n ?? 0 } : null,
         shared: !!e.client_shared_at, sharedAt: e.client_shared_at, sharedBy: e.client_shared_by, cv: !!e.client_cv, hasCv: !!e.cv_key,
         feedback: feedback.results.map((f) => ({ ...f, label: DECISIONS[f.decision] ?? (f.decision.startsWith('rating') ? '★'.repeat(Number(f.decision.slice(6))) : 'Note') })),
-        clientStage: cs?.client_stage ? CLIENT_STAGES.find(([k]) => k === cs.client_stage)?.[1] ?? cs.client_stage : null,
         canShare: can(me, 'jobs.manage'), canShareCv: can(me, 'jobs.manage') && can(me, 'inbox.cv_download'),
       })
     }

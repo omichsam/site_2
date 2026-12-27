@@ -23,11 +23,11 @@ import MobileCollapse from '../components/MobileCollapse'
 
 const c = copy.home
 
-/** The sign-in cards still on the website (each can be archived on its own: Website → Archive). */
+/** The sign-in cards still on the website (each can be archived on its own: Website → Archive).
+ *  Staff sign in at the portal's own address, so there is no team card here. */
 const portalCards = ([
   ['applicant', c.portals.applicant, `${CRM_API}/account`, <CompassIcon key="a" size={18} />, 'featured'],
   ['client', c.portals.client, `${CRM_API}/client`, <TeamIcon key="c" size={18} />, 'dark'],
-  ['recruiter', c.portals.recruiter, `${CRM_API}/`, <CheckIcon key="s" size={16} />, 'ghost'],
 ] as const).filter(([part]) => sectionShown('home', `portals.${part}`))
 
 // The last two words of the headline ("in Kenya.") carry the accent on phones.
@@ -338,7 +338,7 @@ export default function HomePage() {
         </section>}
       </Archivable>
 
-      {/* ================= PORTALS (sign in: applicants, employers, staff) ================= */}
+      {/* ================= PORTALS (sign in: job seekers and employers) ================= */}
       <Archivable page="home" part="portals">
         {CRM_API && portalCards.length > 0 && <section id="portals" className={`${styles.section} ${styles.sectionAlt}`}>
           <div className={styles.wrap}>
@@ -349,7 +349,7 @@ export default function HomePage() {
               </div>
               <p>{c.portals.text}</p>
             </Reveal>
-            {/* Three compact cards: icon and title, one line, one button. */}
+            {/* Compact cards: icon and title, one line, one button. */}
             <div className={styles.portalGrid} style={{ '--cols': portalCards.length } as CSSProperties}>
               {portalCards.map(([, p, href, iconEl, tone], i) => (
                 <Reveal key={href} delay={i * 90} className={`${styles.portalCard} ${tone === 'featured' ? styles.portalCardFeatured : ''}`}>

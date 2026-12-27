@@ -419,7 +419,7 @@
    "portals": {
     "eyebrow": "Sign in",
     "title": "Your portal with Avenyra",
-    "text": "One place for candidates, clients and our team.",
+    "text": "One place for job seekers and employers.",
     "applicant": {
      "title": "Job seekers",
      "text": "Track applications and apply in a few clicks.",
@@ -431,12 +431,6 @@
      "text": "Follow vacancies and review shortlists.",
      "cta": "Sign in or sign up",
      "note": "New employers are confirmed within a working day."
-    },
-    "recruiter": {
-     "title": "Avenyra team",
-     "text": "Vacancies, interviews and the inbox.",
-     "cta": "Staff sign-in",
-     "note": "For Avenyra staff accounts."
     }
    },
    "insights": {
@@ -748,6 +742,8 @@
    "noMatch": "No roles match your search.",
    "apply": "Apply",
    "applyNote": "You will sign in with a code we email you, then send your application with your saved profile and CV.",
+   "applyNoteGuest": "One short form, no account needed. You get a reference by email.",
+   "applyWithAccount": "Have an account? Apply with your saved profile",
    "poolTitle": "Not the right role yet?",
    "poolText": "Join the talent pool and we will contact you when a role that suits you opens.",
    "poolButton": "Join the talent pool"
@@ -787,7 +783,7 @@
    },
    "jobs": {
     "title": "Jobs",
-    "description": "Open vacancies approved for publication by Avenyra Global. Read the full details and apply through your applicant account."
+    "description": "Open vacancies approved for publication by Avenyra Global. Read the full details and apply in one short form."
    },
    "talentPool": {
     "title": "Talent Pool",
@@ -1426,6 +1422,20 @@
     "cta": "Get a tailored proposal",
     "ctaLink": "/contact?enquiry=consultation&solution=remote-staffing-managed-workforce",
     "qualityTitle": "Lower cost, same standard of work",
+    "figuresOpen": "Your figures",
+    "figuresClosed": "Adjust your figures",
+    "marketLabel": "Where would you otherwise hire?",
+    "roleLabel": "Role",
+    "teamLabel": "Team size",
+    "overheadLabel": "Include office, equipment and recruiting costs",
+    "savingLabel": "Estimated saving a year",
+    "noSaving": "No saving on these figures",
+    "homeBar": "Hiring in {market}",
+    "kenyaBar": "Your team in Kenya, with Avenyra Global",
+    "perPersonHome": "Per person a month, {market}",
+    "perPersonKenya": "Per person a month, Kenya",
+    "howTitle": "How we estimate this",
+    "ratesNote": "Currencies are converted at approximate rates.",
     "quality": [
      {
       "title": "Vetted before you meet them",
@@ -2171,12 +2181,6 @@
     "path": "/",
     "part": "portals.client",
     "label": "Client portal card"
-   },
-   {
-    "page": "home",
-    "path": "/",
-    "part": "portals.recruiter",
-    "label": "Staff portal card"
    },
    {
     "page": "home",

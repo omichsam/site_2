@@ -20,6 +20,15 @@ export function stageByStatus(s: Settings, status: Status, current?: string | nu
 /** The stage to show for an application. Older rows (and stages since removed) follow their status. */
 export const stageOf = (s: Settings, e: { form: string; stage?: string | null; status: Status }) =>
   e.form !== 'cv' ? null : e.stage && s.recruitment.stages.some((x) => x.key === e.stage) ? e.stage : stageByStatus(s, e.status)
+/** SQL for "this application is at stage `key`", matching stageOf: a row with no known stage counts at the first stage for its status. */
+export function stageWhere(s: Settings, key: string, alias = 'e'): { sql: string; binds: unknown[] } | null {
+  const st = s.recruitment.stages.find((x) => x.key === key)
+  if (!st) return null
+  const known = s.recruitment.stages.map((x) => x.key)
+  const own = `${alias}.form = 'cv' AND ${alias}.stage = ?`
+  if (stageByStatus(s, st.status) !== key) return { sql: own, binds: [key] }
+  return { sql: `${alias}.form = 'cv' AND (${alias}.stage = ? OR ((${alias}.stage IS NULL OR ${alias}.stage NOT IN (${known.map(() => '?').join(', ')})) AND ${alias}.status = ?))`, binds: [key, ...known, st.status] }
+}
 export const stageLabel = (s: Settings, key: string | null) => s.recruitment.stages.find((x) => x.key === key)?.label ?? key ?? ''
 
 export interface NewEnquiry {

@@ -11,6 +11,7 @@
     "images": "node scripts/optimize-images.mjs",
     "og": "vite build --ssr src/entry-server.tsx --outDir dist-server && node scripts/make-og.mjs",
     "content": "node scripts/pull-content.mjs --dev",
+    "size": "node scripts/size-budget.mjs",
     "cms:defaults": "vite build --ssr src/cms-defaults.ts --outDir dist-server/defaults && node scripts/export-defaults.mjs"
   },
   "dependencies": {

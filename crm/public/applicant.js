@@ -1,4 +1,4 @@
-import { ask } from './portal-kit.js'
+import { ask, loadReason } from './portal-kit.js'
 import { CANCELLED, confirmAndSend } from './check-first.js'
 import { niceSelects } from './nice-select.js'
 niceSelects()
@@ -23,17 +23,42 @@ const h = (tag, attrs = {}, ...kids) => {
 const day = (d) => (d ? new Date(`${d.slice(0, 10)}T12:00:00`).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) : '')
 const when = (iso) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })
 
-async function api(path = '', body = null, form = null) {
+async function api(path = '', body = null, form = null, checked = false) {
   const url = `/api/applicant/${token}${path}`
   const res = body || form
-    ? await confirmAndSend('POST', `/api/applicant${path}`, body, (extra) => fetch(url, form ? { method: 'POST', body: form, headers: extra } : { method: 'POST', headers: { 'content-type': 'application/json', ...extra }, body: JSON.stringify(body) }))
+    ? await confirmAndSend('POST', `/api/applicant${path}`, body, (extra) => fetch(url, form ? { method: 'POST', body: form, headers: extra } : { method: 'POST', headers: { 'content-type': 'application/json', ...extra }, body: JSON.stringify(body) }), { checked })
     : await fetch(url)
   const data = await res.json().catch(() => ({}))
-  if (!res.ok || !data.ok) throw new Error(data.error || 'Something went wrong. Please try again.')
+  if (!res.ok || !data.ok) { const e = new Error(data.error || 'Something went wrong. Please try again.'); e.fromServer = !!data.error; e.needCode = !!data.needCode; e.to = data.to || ''; throw e }
   return data
 }
+
+/** Withdrawing, answering an offer and asking for deletion need a code we email them (anyone with the link can
+ *  open this page). Sends the code, asks for it, and gives it back; '' when they cancel. */
+async function askCode(to, again = '', send = true) {
+  const sent = send ? await api('/code', {}).catch((e) => e) : { to }
+  if (sent instanceof Error) { msg = { text: sent.message, err: true }; draw(state); return '' }
+  const field = h('input', { class: 'code-input', inputmode: 'numeric', autocomplete: 'one-time-code', maxlength: '6', pattern: '[0-9]*', 'aria-label': '6-digit code' })
+  const ok = await ask({ title: 'Enter the code we emailed you', ok: 'Confirm', risky: false, icon: 'lock', field,
+    text: `${again ? `${again} ` : ''}To check it is you, we sent a 6-digit code to ${sent.to || to}. It works for 15 minutes.` })
+  return ok ? field.value.replace(/\D/g, '') : ''
+}
+
 async function act(path, body, done, form = null) {
-  try { const d = await api(path, body, form); msg = { text: done }; draw(d) } catch (e) { if (e.message === CANCELLED) return; msg = { text: e.message, err: true }; draw(state) }
+  let checked = false
+  for (let tries = 0; tries < 4; tries++) {
+    try { const d = await api(path, body, form, checked); msg = { text: done }; draw(d); return } catch (e) {
+      if (e.message === CANCELLED) return
+      // Asked for a code (or the code was wrong): get one and try again, without asking "are you sure" twice.
+      if (e.needCode && body) {
+        // A wrong code: ask again for the same one; a new code only at first, or after too many wrong tries.
+        const code = await askCode(e.to, body.code ? e.message : '', !body.code || /^Too many/.test(e.message))
+        if (!code) return
+        body = { ...body, code }; checked = true; continue
+      }
+      msg = { text: e instanceof TypeError ? loadReason(e) : e.message, err: true }; draw(state); return
+    }
+  }
 }
 
 let state = null
@@ -42,7 +67,10 @@ let account = null
 fetch('/api/p/me', { credentials: 'same-origin' }).then((r) => r.json()).then((x) => { if (x?.kind === 'applicant') { account = x; if (state) draw(state) } }).catch(() => {})
 async function load() {
   if (!/^[a-f0-9]{32}$/.test(token)) { app.replaceChildren(h('div', { class: 'card' }, h('h1', { text: 'Link not complete' }), h('p', { text: 'Please open the full link from the email we sent you.' }))); return }
-  try { draw(await api()) } catch (e) { app.replaceChildren(h('div', { class: 'card' }, h('h1', { text: 'We couldn’t open your application' }), h('p', { text: e.message }))) }
+  try { draw(await api()) } catch (e) {
+    app.replaceChildren(h('div', { class: 'card', role: 'alert' }, h('h1', { text: 'We couldn’t open your application' }), h('p', { text: loadReason(e) }),
+      h('button', { class: 'btn primary', type: 'button', onclick: (ev) => { ev.currentTarget.disabled = true; load() } }, 'Try again')))
+  }
 }
 
 function draw(d) {
@@ -51,7 +79,7 @@ function draw(d) {
   const a = d.application
   const parts = [
     h('p', { class: 'brand-row' }, h('span', { class: 'brand' }, h('img', { class: 'brand-mark', src: '/brand/avenyra-mark.png', alt: '', width: 26, height: 28 }), d.company),
-      h('a', { href: '/account', class: 'fine', text: account ? '← All your applications' : 'Sign in to see all your applications' })),
+      h('a', { href: '/account', class: 'fine', text: account ? '← All your applications' : 'Follow all your applications in one place: sign in or create an account' })),
     h('div', {}, h('h1', { text: `Hello ${a.name}` }), h('p', { class: 'muted', text: a.job ? `Your application for ${a.job.title}${a.job.location ? ` (${a.job.location})` : ''} · reference ${a.ref}` : `Your CV with us · reference ${a.ref}` })),
     msg ? h('p', { class: `msg${msg.err ? ' err' : ''}`, role: 'status', text: msg.text }) : null,
     h('section', { class: 'card' }, h('h2', { text: 'Where your application is' }), h('p', {}, h('span', { class: `status ${d.step.key}`, text: d.step.label })),
@@ -86,7 +114,7 @@ function draw(d) {
       h('p', { class: 'fine', text: [o.position, o.startDate ? `Starts ${day(o.startDate)}` : '', o.status === 'sent' && o.expiryDate ? `Please answer by ${day(o.expiryDate)}` : '', o.respondedAt ? `Answered ${when(o.respondedAt)}` : ''].filter(Boolean).join(' · ') }),
       o.letter ? h('div', { class: 'letter', text: o.letter }) : null,
       o.status === 'sent' && !o.expired ? [h('label', {}, 'Message to us', note), h('div', { class: 'btns' },
-        h('button', { class: 'primary', type: 'button', onclick: async () => { if (await ask({ title: 'Accept this offer??', ok: 'Accept offer', danger: false })) act('/offer', { accept: true, note: note.value }, 'Congratulations! We have let the team know, and they will be in touch about your start.') } }, 'Accept the offer'),
+        h('button', { class: 'primary', type: 'button', onclick: async () => { if (await ask({ title: 'Accept this offer?', ok: 'Accept offer', danger: false })) act('/offer', { accept: true, note: note.value }, 'Congratulations! We have let the team know, and they will be in touch about your start.') } }, 'Accept the offer'),
         h('button', { class: 'quiet', type: 'button', onclick: async () => { if (await ask({ title: 'Decline this offer?', text: 'This can’t be undone here.', ok: 'Decline offer', danger: true })) act('/offer', { accept: false, note: note.value }, 'Thank you for letting us know.') } }, 'Decline'))] : null,
       o.expired ? h('p', { class: 'msg err', text: 'This offer has expired. Please reply to our email if you would still like to discuss it.' }) : null))
   }

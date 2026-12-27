@@ -1,0 +1,90 @@
+# Checks every pull request before it can reach main (merging to main deploys straight to the live
+# website and portal: deploy.yml). Nothing here touches the live site, portal or database.
+#   1. website → type-check, build with the built-in content, check the page weight budget
+#   2. portal  → type-check, then the API tests against a local portal (wrangler dev) with its own
+#                empty local database, sending no email (MAIL_PROVIDER=log)
+# To require these before merging: Settings → Branches → main → Require status checks → "Website" and "Portal".
+name: Checks
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+env:
+  WRANGLER_SEND_METRICS: "false"
+
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  website:
+    name: Website
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install
+        run: npm ci
+      # No portal address: the build uses the content in src/content, so a pull request never depends
+      # on what is published live.
+      - name: Build (type-check, bundle, prerender every page)
+        run: npm run build
+        env:
+          VITE_SITE_URL: https://avenyraglobal.com
+      - name: Page weight budget
+        run: npm run size
+
+  portal:
+    name: Portal
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: crm
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: crm/package-lock.json
+      - name: Install
+        run: npm ci
+      - name: Type-check
+        run: npm run typecheck
+      - name: Unit tests
+        run: npm run test:unit
+      - name: Local settings (test values only)
+        run: |
+          {
+            echo "ADMIN_PASSWORD=ci-$(openssl rand -hex 12)"
+            echo "SESSION_SECRET=$(openssl rand -hex 32)"
+            echo "SETUP_KEY=$(openssl rand -hex 16)"
+            echo "MAIL_PROVIDER=log"
+            echo "SITE_ORIGIN=http://localhost:5180"
+            echo "CRM_URL=http://localhost:8787"
+            echo "TEAM_EMAIL=team@example.com"
+          } > .dev.vars
+      - name: Local database
+        run: npx wrangler d1 migrations apply avenyra-crm --local
+      - name: Start the local portal
+        run: |
+          nohup npx wrangler dev --port 8787 > ../wrangler-dev.log 2>&1 &
+          for i in $(seq 1 60); do
+            curl -sf -m 3 http://localhost:8787/api/session > /dev/null && exit 0
+            sleep 2
+          done
+          echo "The local portal did not start:"; cat ../wrangler-dev.log; exit 1
+      - name: API tests
+        run: npm test
+      - name: Portal log (on failure)
+        if: failure()
+        run: tail -200 ../wrangler-dev.log || true

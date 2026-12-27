@@ -4,13 +4,16 @@
 //  - 'shortlist' (default): only candidates the team has shared, without contact details unless
 //    the CV is shared;
 //  - 'full': every applicant on the company's vacancies, with contact details and CVs.
-// Managers move candidates through the employer's own pipeline (client_stage, separate from the
-// team's recruitment stage), add notes and ratings, propose interview times (the candidate picks
+// Managers move candidates through the pipeline, add notes and ratings, propose interview times (the candidate picks
 // one in their applicant account), post vacancies (they wait for the team's review) and invite
 // colleagues. Viewers look only.
+//
+// One stage per application: the employer's columns (CLIENT_STAGES) are a view of our recruitment stage,
+// and a manager's move changes that stage (recorded as theirs in its history). enquiries.client_stage is
+// no longer read or written; it holds what employers chose before the stages were joined.
 import { logActivity } from './activity'
 import { openBlob } from './blobs'
-import { getEnquiry, logEvent, logEvents, replyToContact, type EnquiryRow } from './enquiries'
+import { getEnquiry, logEvent, logEvents, replyToContact, stageOf, updateEnquiry, type EnquiryRow } from './enquiries'
 import { sendMail } from './mail'
 import { INBOX_DEFAULTS, MAIL_EVENTS, type CompanySettings, type MailPrefs } from './employer-mail'
 import { notify } from './notify'
@@ -23,7 +26,7 @@ import { employerPolicy, PLAN_FEATURES, settings, type EmployerPlan, type PlanFe
 import { type Env, clean, fail, isEmail, json, nowIso, overLimit, randomHex } from './util'
 
 export const CLIENT_STAGES: [string, string][] = [
-  ['new', 'New applicants'], ['shortlisted', 'Shortlisted'], ['interview', 'Interview'], ['offer', 'Offer'], ['hired', 'Hired'], ['declined', 'Not suitable'],
+  ['new', 'New applicants'], ['shortlisted', 'Shortlisted'], ['interview', 'Interview'], ['offer', 'Offer'], ['hired', 'Hired'], ['declined', 'Not successful'],
 ]
 const STAGE_LABEL = Object.fromEntries(CLIENT_STAGES)
 const JOB_STATUS: Record<string, string> = { draft: 'Returned for changes', pending: 'Waiting for review', approved: 'Approved, going live soon', open: 'Live', paused: 'Paused', closed: 'Closed' }
@@ -97,20 +100,58 @@ export async function saveCompanySettings(env: Env, company: Pick<Company, 'id' 
 const UPGRADE = (c: Ctx, what: string) => fail(`${what} isn’t part of your ${c.plan.expired ? c.plan.free.name : c.plan.name} plan. Contact ${c.s.senderName} at ${c.s.senderEmail} to add it.`, 402)
 
 type CandRow = EnquiryRow & {
-  client_stage: string | null; client_stage_at: string | null; client_shared_at: string | null; client_cv: number; has_cv: number
+  stage_at: string | null; client_shared_at: string | null; client_cv: number; has_cv: number
   job_title: string; c_location: string | null; c_education: string | null; c_experience: string | null; c_skills: string | null; c_summary: string | null; phone: string | null
   note_n: number; note_avg: number | null; iv_booked: string | null; iv_offered: string | null
 }
 
-/** The employer's stage of an application, in SQL and in code: their own, else shortlisted once we shared it, else new. */
-const STAGE_SQL = `COALESCE(e.client_stage, CASE WHEN e.client_shared_at IS NOT NULL THEN 'shortlisted' ELSE 'new' END)`
-const stageOfCand = (r: { client_stage: string | null; client_shared_at: string | null }) => r.client_stage || (r.client_shared_at ? 'shortlisted' : 'new')
+/** The employer's column for one of our stages: Applied and Screening are New applicants, Interview and Assessment are
+ *  Interview, and so on. Stages are set in Settings, so this goes by each one's status, then its name. */
+export function clientColumn(st: { key: string; label: string; status: string }): string {
+  if (st.status === 'new' || st.status === 'contacted') return 'new'
+  if (st.status === 'won') return 'hired'
+  if (st.status === 'lost' || st.status === 'closed') return 'declined'
+  const words = `${st.key} ${st.label}`.toLowerCase()
+  return /offer/.test(words) ? 'offer' : /interview|assess/.test(words) ? 'interview' : 'shortlisted'
+}
+const lit = (v: string) => `'${v.replace(/'/g, "''")}'`
+/** The employer's stage of an application, in SQL: the column of our stage (older rows: of their status), and at
+ *  least Shortlisted once we shared the candidate, as before. */
+function stageSql(s: Settings) {
+  const byKey = CLIENT_STAGES.map(([col]) => {
+    const keys = s.recruitment.stages.filter((st) => clientColumn(st) === col).map((st) => lit(st.key))
+    return keys.length ? `WHEN e.stage IN (${keys.join(', ')}) THEN '${col}'` : ''
+  }).filter(Boolean).join(' ')
+  const working = s.recruitment.stages.find((st) => st.status === 'in_progress')
+  const base = `CASE ${byKey} WHEN e.status = 'won' THEN 'hired' WHEN e.status IN ('lost', 'closed') THEN 'declined' WHEN e.status = 'in_progress' THEN '${working ? clientColumn(working) : 'shortlisted'}' ELSE 'new' END`
+  return `(CASE WHEN (${base}) = 'new' AND e.client_shared_at IS NOT NULL THEN 'shortlisted' ELSE (${base}) END)`
+}
+/** The same in code, for one application. */
+function columnOf(s: Settings, e: { form: string; stage?: string | null; status: EnquiryRow['status']; client_shared_at?: string | null }) {
+  const st = s.recruitment.stages.find((x) => x.key === stageOf(s, e))
+  const col = st ? clientColumn(st) : 'new'
+  return col === 'new' && e.client_shared_at ? 'shortlisted' : col
+}
+/** Our stage for an employer's column: the first of ours in it. */
+function stageForColumn(s: Settings, col: string) {
+  return s.recruitment.stages.find((st) => (col === 'new' ? st.status === 'new' : clientColumn(st) === col))?.key ?? null
+}
+/** A manager's move: changes the application's one stage, unless it is already in that column. True if it moved. */
+async function moveToColumn(c: Ctx, e: EnquiryRow, col: string) {
+  if (columnOf(c.s, e) === col) return false
+  const key = stageForColumn(c.s, col)
+  if (!key) return false
+  const r = await updateEnquiry(c.env, e, { stage: key }, c.who)
+  return !(r instanceof Response) || r.ok
+}
+/** When the application last changed stage (ours, which is now theirs too). */
+const STAGE_AT = '(SELECT MAX(h.entered_at) FROM stage_history h WHERE h.enquiry_id = e.id)'
 const FROM = `FROM enquiries e JOIN jobs j ON j.id = e.job_id JOIN contacts ct ON ct.id = e.contact_id LEFT JOIN candidates cd ON cd.contact_id = e.contact_id`
 
 /** Which applications to list. Lists are paged on the server, so a vacancy can have thousands. */
 export interface CandFilter { ref?: string; refs?: string[]; job?: number; stage?: string; q?: string; unreviewed?: boolean; sort?: string; limit?: number; offset?: number }
 const SORT: Record<string, string> = {
-  recent: 'COALESCE(e.client_stage_at, e.client_shared_at, e.created_at) DESC, e.id DESC',
+  recent: `COALESCE(${STAGE_AT}, e.client_shared_at, e.created_at) DESC, e.id DESC`,
   applied: 'e.created_at DESC, e.id DESC',
   oldest: 'e.created_at ASC, e.id ASC',
   rating: 'note_avg IS NULL, note_avg DESC, e.created_at DESC',
@@ -125,7 +166,7 @@ function scope(c: Ctx, f: CandFilter = {}) {
   if (f.ref) { w.push('e.ref = ?'); b.push(f.ref) }
   if (f.refs?.length) { w.push(`e.ref IN (${f.refs.map(() => '?').join(',')})`); b.push(...f.refs) }
   if (f.job) { w.push('e.job_id = ?'); b.push(f.job) }
-  if (f.stage) { w.push(`${STAGE_SQL} = ?`); b.push(f.stage) }
+  if (f.stage) { w.push(`${stageSql(c.s)} = ?`); b.push(f.stage) }
   if (f.unreviewed) w.push('NOT EXISTS (SELECT 1 FROM client_notes n WHERE n.enquiry_id = e.id)')
   const q = (f.q ?? '').trim().slice(0, 80)
   if (q) {
@@ -142,7 +183,7 @@ async function candidates(c: Ctx, f: CandFilter = {}) {
   const { where, binds } = scope(c, f)
   const t = today()
   const limit = Math.min(Math.max(Math.trunc(f.limit ?? 50), 1), 200)
-  const rows = (await c.env.DB.prepare(`SELECT e.*, ct.name, ct.email, ct.phone, e.cv_key IS NOT NULL AS has_cv, j.title AS job_title,
+  const rows = (await c.env.DB.prepare(`SELECT e.*, ct.name, ct.email, ct.phone, e.cv_key IS NOT NULL AS has_cv, j.title AS job_title, ${STAGE_AT} AS stage_at,
       cd.location AS c_location, cd.education AS c_education, cd.experience AS c_experience, cd.skills AS c_skills, cd.summary AS c_summary,
       (SELECT COUNT(*) FROM client_notes n WHERE n.enquiry_id = e.id) AS note_n,
       (SELECT AVG(n.rating) FROM client_notes n WHERE n.enquiry_id = e.id) AS note_avg,
@@ -155,7 +196,7 @@ async function candidates(c: Ctx, f: CandFilter = {}) {
     const contact = c.full || r.client_cv
     const iv = r.iv_booked || r.iv_offered
     return {
-      id: r.id, ref: r.ref, name: r.name, jobId: r.job_id, job: r.job_title, stage: stageOfCand(r), stageAt: r.client_stage_at, applied: r.created_at, shared: r.client_shared_at,
+      id: r.id, ref: r.ref, name: r.name, jobId: r.job_id, job: r.job_title, stage: columnOf(c.s, r), stageAt: r.stage_at, applied: r.created_at, shared: r.client_shared_at,
       location: r.c_location || d['Location'] || '', experience: r.c_experience || d['Years of experience'] || '', education: r.c_education || d['Highest qualification'] || '',
       skills: r.c_skills || '', summary: r.c_summary || '', notice: d['Notice period'] || '', salary: d['Salary expectation'] || '',
       email: contact ? r.email : null, phone: contact ? r.phone || d['Phone'] || null : null, cv: !!r.has_cv && (c.full || !!r.client_cv) && c.plan.features.cvDownload,
@@ -169,7 +210,7 @@ type Cand = Awaited<ReturnType<typeof candidates>>[number]
 /** How many applications match, by stage (the filter's own stage is ignored). */
 async function stageCounts(c: Ctx, f: CandFilter = {}) {
   const { where, binds } = scope(c, { ...f, stage: undefined })
-  const rows = (await c.env.DB.prepare(`SELECT ${STAGE_SQL} AS st, COUNT(*) AS n ${FROM} WHERE ${where} GROUP BY st`).bind(...binds).all<{ st: string; n: number }>()).results
+  const rows = (await c.env.DB.prepare(`SELECT ${stageSql(c.s)} AS st, COUNT(*) AS n ${FROM} WHERE ${where} GROUP BY st`).bind(...binds).all<{ st: string; n: number }>()).results
   return Object.fromEntries(CLIENT_STAGES.map(([k]) => [k, rows.find((r) => r.st === k)?.n ?? 0])) as Record<string, number>
 }
 
@@ -194,7 +235,7 @@ async function dashboard(c: Ctx) {
   const weekAgo = new Date(Date.now() - 7 * 864e5).toISOString()
   const { where, binds } = scope(c)
   // Every figure is counted in the database, so it stays right however many people apply.
-  const grid = (await env.DB.prepare(`SELECT e.job_id, ${STAGE_SQL} AS st, COUNT(*) AS n, SUM(e.created_at >= ?) AS wk ${FROM} WHERE ${where} GROUP BY e.job_id, st`)
+  const grid = (await env.DB.prepare(`SELECT e.job_id, ${stageSql(s)} AS st, COUNT(*) AS n, SUM(e.created_at >= ?) AS wk ${FROM} WHERE ${where} GROUP BY e.job_id, st`)
     .bind(weekAgo, ...binds).all<{ job_id: number; st: string; n: number; wk: number }>()).results
   const byStage = Object.fromEntries(CLIENT_STAGES.map(([k]) => [k, grid.filter((g) => g.st === k).reduce((n, g) => n + g.n, 0)])) as Record<string, number>
   const unreviewed = (await env.DB.prepare(`SELECT COUNT(*) AS n ${FROM} WHERE ${scope(c, { stage: 'shortlisted', unreviewed: true }).where}`)
@@ -202,7 +243,7 @@ async function dashboard(c: Ctx) {
   const now = Date.now()
   const weekly = (await env.DB.prepare(`SELECT CAST((julianday(?) - julianday(e.created_at)) / 7 AS INTEGER) AS wk, COUNT(*) AS n ${FROM} WHERE ${where} AND e.created_at >= ? GROUP BY wk`)
     .bind(new Date(now).toISOString(), ...binds, new Date(now - 56 * 864e5).toISOString()).all<{ wk: number; n: number }>()).results
-  const hires = await env.DB.prepare(`SELECT COUNT(*) AS n, AVG(julianday(e.client_stage_at) - julianday(e.created_at)) AS days ${FROM} WHERE ${where} AND e.client_stage = 'hired' AND e.client_stage_at IS NOT NULL`)
+  const hires = await env.DB.prepare(`SELECT COUNT(*) AS n, AVG(julianday(${STAGE_AT}) - julianday(e.created_at)) AS days ${FROM} WHERE ${where} AND ${stageSql(s)} = 'hired'`)
     .bind(...binds).first<{ n: number; days: number | null }>()
   const review = await candidates(c, { stage: 'shortlisted', unreviewed: true, limit: 6 })
   const fresh = c.full ? await candidates(c, { stage: 'new', sort: 'applied', limit: 6 }) : []
@@ -352,6 +393,19 @@ async function createJob(c: Ctx, v: JobVals, how = 'in the employer portal') {
   return id
 }
 
+/** A new employer's first vacancy, written while their account waits for our approval: checked like any posted one. */
+export const firstJobInput = (b: Record<string, unknown>) => jobInput(b, true)
+
+/** Once we approve the employer, the vacancy they wrote while waiting goes to our team for review, like any they post.
+ *  Checked again (a closing date may have passed meanwhile); the id, or the reason it couldn't be added. */
+export async function postFirstJob(env: Env, s: Settings, a: Account, raw: Record<string, unknown>): Promise<number | string> {
+  const v = jobInput(raw, true)
+  if (typeof v === 'string') return v
+  const c = await context(env, s, a)
+  if (!c) return 'The company was not found.'
+  return createJob(c, v, 'while their account was waiting for approval')
+}
+
 async function context(env: Env, s: Settings, a: Account): Promise<Ctx | null> {
   const company = await env.DB.prepare('SELECT id, name, portal_access, plan, plan_until, plan_features, plan_seats, logo_at, portal_settings FROM companies WHERE id = ?').bind(a.company_id).first<Company>()
   if (!company) return null
@@ -402,11 +456,12 @@ export async function employerRoute(req: Request, env: Env, s: Settings, sub: st
     if (!refs.length) return fail('Choose at least one candidate.')
     if (!STAGE_LABEL[to] || (to === 'new' && !c.full)) return fail('Choose a stage.')
     const { where, binds } = scope(c, { refs })
-    const rows = (await env.DB.prepare(`SELECT e.id, ${STAGE_SQL} AS st FROM enquiries e JOIN jobs j ON j.id = e.job_id JOIN contacts ct ON ct.id = e.contact_id LEFT JOIN candidates cd ON cd.contact_id = e.contact_id WHERE ${where}`)
-      .bind(...binds).all<{ id: number; st: string }>()).results.filter((r) => r.st !== to)
+    const found = (await env.DB.prepare(`SELECT e.id, e.ref, ${stageSql(c.s)} AS st FROM enquiries e JOIN jobs j ON j.id = e.job_id JOIN contacts ct ON ct.id = e.contact_id LEFT JOIN candidates cd ON cd.contact_id = e.contact_id WHERE ${where}`)
+      .bind(...binds).all<{ id: number; ref: string; st: string }>()).results.filter((r) => r.st !== to)
+    // Each move changes the application's one stage, as our team's would.
+    const rows: typeof found = []
+    for (const r of found) { const e = await getEnquiry(env, r.ref); if (e && (await moveToColumn(c, e, to))) rows.push(r) }
     if (rows.length) {
-      const at = nowIso()
-      await env.DB.batch(rows.map((r) => env.DB.prepare('UPDATE enquiries SET client_stage = ?, client_stage_at = ? WHERE id = ?').bind(to, at, r.id)))
       await logEvents(env, rows.map((r) => ({ enquiryId: r.id, body: `${c.who} moved the candidate to “${STAGE_LABEL[to]}” in the employer portal` })), c.who)
       if (['interview', 'offer', 'hired'].includes(to)) await notify(env, { perm: 'jobs.manage' }, { kind: 'application', title: `${company.name} moved ${rows.length} candidate${rows.length === 1 ? '' : 's'} to ${STAGE_LABEL[to]}`, body: 'From the employer portal', link: '#/jobs' })
     }
@@ -451,8 +506,21 @@ export async function employerRoute(req: Request, env: Env, s: Settings, sub: st
           WHERE i.enquiry_id = ? ORDER BY s.starts_on DESC, s.starts_at DESC LIMIT 40`).bind(row.id).all<{ starts_on: string; starts_at: string; minutes: number; format: string | null; location: string | null; meeting_link: string | null; enquiry_id: number | null }>()).results
       const d = parse<Record<string, string>>(e.details, {})
       const answers = c.full ? Object.entries(d).filter(([k, v]) => v && !/consent|privacy|talent ?pool|^cv$/i.test(k)).slice(0, 30) : []
+      // The conversation with the candidate, for plans with messaging: what the company's people sent from this
+      // portal, and the candidate's replies since the company first wrote. Our team's own emails and anything the
+      // candidate wrote before then stay with our team.
+      let conversation: { from: 'us' | 'them'; author: string; body: string; at: string }[] = []
+      if (c.plan.features.messages) {
+        const ours = `% (${company.name})`
+        const first = await env.DB.prepare(`SELECT MIN(created_at) AS at FROM messages WHERE enquiry_id = ? AND kind = 'out' AND author LIKE ?`).bind(row.id, ours).first<{ at: string | null }>()
+        if (first?.at) {
+          const rows = (await env.DB.prepare(`SELECT kind, author, body, created_at FROM messages WHERE enquiry_id = ? AND created_at >= ? AND ((kind = 'out' AND author LIKE ?) OR kind = 'in')
+              ORDER BY created_at LIMIT 100`).bind(row.id, first.at, ours).all<{ kind: string; author: string | null; body: string; created_at: string }>()).results
+          conversation = rows.map((m) => ({ from: m.kind === 'in' ? 'them' : 'us', author: m.kind === 'in' ? row.name : String(m.author ?? '').replace(/ \([^)]*\)$/, ''), body: m.body.slice(0, 6000), at: m.created_at }))
+        }
+      }
       return json({
-        ok: true, candidate: row, answers, message: c.full ? e.message : null,
+        ok: true, candidate: row, answers, message: c.full ? e.message : null, conversation,
         notes: [...notes.map((n) => ({ author: n.author, note: n.note, rating: n.rating, at: n.created_at })),
           ...old.map((f) => ({ author: f.author, note: [{ interview: 'Would like to interview', maybe: 'Maybe', decline: 'Not for us' }[f.decision] ?? f.decision, f.note].filter(Boolean).join(': '), rating: null, at: f.created_at }))]
           .sort((x, y) => y.at.localeCompare(x.at)),
@@ -484,7 +552,7 @@ ${sign}
       const to = String(b.stage)
       if (!STAGE_LABEL[to] || (to === 'new' && !c.full)) return fail('Choose a stage.')
       if (to === row.stage) return respond(c)
-      await env.DB.prepare('UPDATE enquiries SET client_stage = ?, client_stage_at = ? WHERE id = ?').bind(to, nowIso(), row.id).run()
+      if (!(await moveToColumn(c, e, to))) return fail('This candidate can’t be moved there. Please ask our team.')
       await logEvent(env, row.id, `${c.who} moved the candidate to “${STAGE_LABEL[to]}” in the employer portal`, c.who)
       if (['interview', 'offer', 'hired', 'declined'].includes(to)) {
         await notify(env, { names: await teamNames(env, e), perm: 'jobs.manage' }, { kind: 'application', title: `${company.name}: ${row.name} → ${STAGE_LABEL[to]}`, body: row.job, link: `#/${row.ref}` })
@@ -525,7 +593,7 @@ ${sign}
       const first = row.name.split(/\s+/)[0]
       const text = `Dear ${first},\n\nThank you for applying for ${row.job}. ${company.name} would like to invite you to an interview${format === 'virtual' ? ' by video call' : format === 'phone' ? ' by phone' : ''}.\n\nPlease choose a time that suits you here: ${crm(env)}/my-application#${token}\n\nYou can also do it from your applicant account at ${crm(env)}/account.${clean(b.message, 2000, true) ? `\n\n${clean(b.message, 2000, true)}` : ''}\n\nKind regards,\n${s.senderName}`
       if (b.email !== false) await replyToContact(env, e, text, `${s.senderName} for ${company.name}`)
-      if (['new', 'shortlisted'].includes(row.stage)) await env.DB.prepare('UPDATE enquiries SET client_stage = ?, client_stage_at = ? WHERE id = ?').bind('interview', nowIso(), row.id).run()
+      if (['new', 'shortlisted'].includes(row.stage)) await moveToColumn(c, e, 'interview')
       await logEvent(env, row.id, `${c.who} offered ${times.length} interview ${times.length === 1 ? 'time' : 'times'} from the employer portal`, c.who)
       await notify(env, { names: await teamNames(env, e), perm: 'jobs.manage' }, { kind: 'application', title: `${company.name} invited ${row.name} to interview`, body: row.job, link: `#/${row.ref}` })
       return respond(c, 201)
@@ -843,7 +911,9 @@ export async function sendEmployerReports(env: Env) {
         const between = `e.created_at >= ? AND e.created_at < ?`
         const end = new Date(Date.parse(`${r.to}T00:00:00Z`) + 864e5).toISOString().slice(0, 10)
         const fresh = (await env.DB.prepare(`SELECT COUNT(*) AS n ${FROM} WHERE ${sc.where} AND ${between}`).bind(...sc.binds, r.from, end).first<{ n: number }>())?.n ?? 0
-        const moved = (await env.DB.prepare(`SELECT e.client_stage AS k, COUNT(*) AS n ${FROM} WHERE ${sc.where} AND e.client_stage_at >= ? AND e.client_stage_at < ? GROUP BY e.client_stage`).bind(...sc.binds, r.from, end).all<{ k: string; n: number }>()).results
+        // Moves in the period, from the stage history, counted by the column each stage belongs to.
+        const entered = (await env.DB.prepare(`SELECT h.stage AS k, COUNT(*) AS n ${FROM} JOIN stage_history h ON h.enquiry_id = e.id WHERE ${sc.where} AND h.entered_at >= ? AND h.entered_at < ? GROUP BY h.stage`).bind(...sc.binds, r.from, end).all<{ k: string; n: number }>()).results
+        const moved = CLIENT_STAGES.map(([col]) => ({ k: col, n: entered.filter((x) => { const st = s.recruitment.stages.find((y) => y.key === x.k); return st && clientColumn(st) === col }).reduce((t, x) => t + x.n, 0) }))
         const counts = await stageCounts(c, {})
         const d = await dashboard(c)
         const upcoming = d.interviews.filter((i) => i.booked && i.date >= today).slice(0, 15)

@@ -10,7 +10,7 @@
 // New employers sign up here too: they send their company details, then wait for the team to
 // link their account to a company (until then they see only the sign-up steps).
 import {
-  afterSignIn, ago, api, appShell, applyDisplay, ask, authShell, avatar, busy, choice, closePanel, day, demoBanner, displayCard, empty, flash, h, ICON, initials,
+  afterSignIn, ago, api, appShell, applyDisplay, ask, authShell, avatar, busy, choice, closePanel, day, demoBanner, displayCard, empty, flash, h, ICON, initials, loadFailed,
   kpi, me as meNow, pageHead, panel, part, photoPicker, profileSwitch, saveDisplay, securityCards, setCard, setRow, settingsLayout, signInPage, signOut, starPicker, stars, svg, toggle, when,
 } from './portal-kit.js'
 import { openQuickPost, openSheetImport, postJob } from './job-posting.js'
@@ -21,6 +21,8 @@ import { stageMover } from './stage-move.js'
 const app = document.getElementById('app')
 let data = null
 let editing = false
+/** While waiting for approval: whether the first-vacancy form is open. */
+let firstOpen = false
 /** Pages our team switched off or renamed for this company (Admin → Portals → Portal pages). */
 let pageCfg = { hidden: [], labels: {} }
 const PAGES = ['dashboard', 'jobs', 'candidates', 'interviews', 'reports', 'team', 'plan', 'settings']
@@ -62,7 +64,7 @@ async function start() {
     data.pending ? drawPending() : render()
   } catch (e) {
     if (e.signedOut) app.replaceChildren(signInPage('client', afterSignIn('client', start)))
-    else app.replaceChildren(h('section', { class: 'card' }, h('h1', { text: 'Something went wrong' }), h('p', { text: e.message })))
+    else app.replaceChildren(loadFailed(e, start))
   }
 }
 
@@ -172,7 +174,7 @@ function pipelineCard() {
   const rows = [
     ...(data.company.access === 'full' ? [['Applications received', data.counts.total, '#candidates'], ['Under screening', k.new || 0, '#candidates?stage=new']] : [['Candidates shared with you', data.counts.total, '#candidates']]),
     ['Shortlisted', k.shortlisted || 0, '#candidates?stage=shortlisted'], ['Interview stage', k.interview || 0, '#candidates?stage=interview'],
-    ['Offers made', k.offer || 0, '#candidates?stage=offer'], ['Hired', k.hired || 0, '#candidates?stage=hired'], ['Not suitable', k.declined || 0, '#candidates?stage=declined'],
+    ['Offers made', k.offer || 0, '#candidates?stage=offer'], ['Hired', k.hired || 0, '#candidates?stage=hired'], ['Not successful', k.declined || 0, '#candidates?stage=declined'],
   ]
   const max = Math.max(1, ...rows.map((r) => r[1]))
   return h('section', { class: 'card' }, h('div', { class: 'card-h' }, h('h2', { text: 'Recruitment pipeline' }), h('a', { class: 'link', href: '#candidates', text: 'All candidates' })),
@@ -261,12 +263,21 @@ function jobs() {
         mgr('postJobs') && !data.jobs.length ? h('a', { class: 'btn primary', href: '#jobs/new' }, svg(ICON.plus, 18), 'Post a vacancy') : null))
 }
 
+/** Where a vacancy they posted is on its way to the careers page: Sent → Our review → Live. Shown until it is live. */
+function jobProgress(j) {
+  if (!j.byClient || !['pending', 'draft', 'approved'].includes(j.status)) return null
+  const steps = [['Sent', 'done'], [j.status === 'draft' ? 'Back to you' : 'Our review', j.status === 'approved' ? 'done' : 'now'], ['Live', j.status === 'approved' ? 'now' : '']]
+  return h('ol', { class: 'stepper small', 'aria-label': 'Progress' }, ...steps.map(([t, st], i) =>
+    h('li', { class: st || null, 'aria-current': st === 'now' ? 'step' : null }, h('span', { class: 'dot' }, st === 'done' ? svg(ICON.check, 12) : String(i + 1)), h('span', { text: t }))))
+}
+
 function jobCard(j) {
   const st = data.stages.map((s) => [s, j.byStage[s.key] || 0])
   return h('article', { class: 'card job-card' },
     h('div', { class: 'job-top' },
       h('div', {}, h('h3', { text: j.title }), h('p', { class: 'fine', text: [j.ref, j.location, j.workMode, j.type, j.openings ? `${j.openings} position${j.openings === 1 ? '' : 's'}` : ''].filter(Boolean).join(' · ') })),
       h('span', { class: `pill ${JOB_TONE[j.status] ?? ''}`, text: j.statusLabel })),
+    jobProgress(j),
     j.status === 'draft' ? h('p', { class: 'note warn', text: `${data.agency} sent this back with questions. We’ll be in touch; change it and send it again when you’re ready.` }) : null,
     j.status === 'pending' ? h('p', { class: 'note', text: `${data.agency} is reviewing this vacancy. You can still change it until it’s published.` }) : null,
     j.pendingChanges ? h('p', { class: 'note', text: `${data.agency} is reviewing your changes to the wording (sent ${ago(j.pendingSince)}). The live vacancy keeps its current wording until then.` }) : null,
@@ -421,7 +432,7 @@ function candidates() {
       pageHead(job.title, [job.ref, job.location, job.workMode, `${plural(job.openings || 1, 'position')}`, job.closing ? `closes ${when(job.closing)}` : '', job.statusLabel].filter(Boolean).join(' · '),
         can('export') ? h('button', { class: 'btn quiet', type: 'button', onclick: exportCsv }, svg(ICON.download, 16), 'Export') : null,
         job.slug && job.status === 'open' ? h('a', { class: 'btn quiet', href: `/jobs#role/${job.slug}`, target: '_blank', rel: 'noopener' }, 'View advert') : null))
-    : pageHead(view.stage ? stageLabel(view.stage) : 'Candidates', `${accessNote()}${lay() === 'board' && mgr('pipeline') ? ' Drag a card to change its stage.' : ''}`,
+    : pageHead(view.stage ? stageLabel(view.stage) : 'Candidates', `${accessNote()}${lay() === 'board' && mgr('pipeline') ? ' Drag a card to change its stage: our team sees the same stage.' : ''}`,
       can('export') ? h('button', { class: 'btn quiet', type: 'button', onclick: exportCsv }, svg(ICON.download, 16), 'Export') : null)
   return h('div', { class: 'stack-lg cand-page' }, head,
     lay() === 'list' ? h('div', { id: 'stage-tabs', class: 'stage-tabs', role: 'tablist', 'aria-label': 'Stage' }) : null,
@@ -510,7 +521,7 @@ function stageSelect(c, cls = '') {
 
 async function moveTo(c, stage) {
   const sure = stage === 'declined'
-    ? await ask({ title: `Mark ${c.name} as not suitable?`, text: 'They leave your active pipeline. You can move them back later.', ok: 'Not suitable', danger: true })
+    ? await ask({ title: `Mark ${c.name} as not successful?`, text: 'They leave the active pipeline, for you and for our team. The candidate is not emailed. You can move them back later.', ok: 'Not successful', danger: true })
     : await ask({ title: `Move ${c.name} to ${stageLabel(stage)}?`, ok: 'Move', icon: 'board', risky: false })
   if (!sure) { drawCandidates(); if (route().arg) openCandidate(route().arg); return }
   const r = await busy(null, () => api(`/client/candidate/${c.ref}/stage`, { method: 'POST', body: { stage } }))
@@ -600,7 +611,7 @@ function candidateDetail(d, p) {
     d.answers?.length ? sec('Application answers', h('dl', { class: 'facts' }, ...d.answers.flatMap(([k, v]) => [h('dt', { text: k }), h('dd', { class: 'pre', text: String(v) })]))) : null,
     d.message ? sec('Cover letter', h('p', { class: 'pre', text: d.message })) : null,
     sec('Interview', interviewBox(c, d)),
-    manager() && data.policy?.messages?.on !== false ? sec('Message', can('messages') ? messageBox(c) : locked('Messaging candidates')) : null,
+    manager() && data.policy?.messages?.on !== false ? sec('Messages', can('messages') ? messageBox(c, d, p) : locked('Messaging candidates')) : null,
     sec(`Notes and ratings${d.notes.length ? ` (${d.notes.length})` : ''}`, notesBox(c, d)))
 }
 
@@ -952,6 +963,7 @@ const EVENT_NAMES = {
   shared: ['Candidates we share', `When ${'{agency}'} shortlists a candidate for you.`],
   reply: ['Candidates’ replies', 'When a candidate answers an email about the job; the reply is included if your plan has messaging.'],
   booking: ['Interview bookings', 'When a candidate picks one of the interview times you offered.'],
+  vacancy: ['Vacancy updates', `When a vacancy you posted goes live, or ${'{agency}'} sends it back for changes.`],
 }
 const eventName = (k) => [EVENT_NAMES[k][0], EVENT_NAMES[k][1].replace('{agency}', data.agency)]
 
@@ -1107,16 +1119,25 @@ function reportsTab() {
     }))))
 }
 
-function messageBox(c) {
+/** The conversation with a candidate (what your company sent from here, and their replies), and a box to write. */
+function messageBox(c, d, p) {
   const text = h('textarea', { rows: 4, maxlength: 5000, placeholder: `Write to ${c.name.split(/\s+/)[0]}…`, 'aria-label': 'Message' })
   const send = h('button', { class: 'btn primary small', type: 'submit', text: 'Send email' })
-  const form = h('form', { class: 'note-form' }, text, h('div', { class: 'nf-foot' }, h('span', { class: 'fine', text: `Sent from ${data.agency}’s address, signed with your name. Replies come to our team, who pass them on.` }), send))
+  const form = h('form', { class: 'note-form' }, text, h('div', { class: 'nf-foot' }, h('span', { class: 'fine', text: `Sent from ${data.agency}’s address, signed with your name. Their replies show here.` }), send))
   form.addEventListener('submit', async (e) => {
     e.preventDefault()
     const r = await busy(send, () => api(`/client/candidate/${c.ref}/message`, { method: 'POST', body: { body: text.value } }))
-    if (r) { text.value = ''; flash(`Your message to ${c.name} is on its way.`) }
+    if (r) {
+      flash(`Your message to ${c.name} is on its way.`)
+      // Show it in the conversation.
+      const fresh = await api(`/client/candidate/${encodeURIComponent(c.ref)}`).catch(() => null)
+      if (fresh) p.setBody(candidateDetail(fresh, p)); else text.value = ''
+    }
   })
-  return form
+  const list = (d.conversation || []).map((m) => h('li', { class: `msg-item ${m.from}` },
+    h('div', { class: 'msg-meta' }, h('b', { text: m.from === 'them' ? m.author : `${m.author} (your company)` }), h('span', { class: 'fine', text: ` · ${ago(m.at)}` })),
+    h('p', { class: 'pre', text: m.body })))
+  return h('div', { class: 'stack' }, list.length ? h('ul', { class: 'msg-list' }, ...list) : null, form)
 }
 
 // ---------------- reports and export ----------------
@@ -1170,8 +1191,43 @@ function reviewView() {
       h('p', { class: 'muted signin-sub' }, 'We’ll email ', h('b', { text: data.me.email }), ' as soon as your client portal is ready, usually within one working day.')),
     h('dl', { class: 'summary' }, ...rows.flatMap(([k, v]) => [h('dt', { text: k }), h('dd', { class: 'pre', text: v })])),
     h('div', { class: 'btns' }, h('button', { class: 'quiet', type: 'button', text: 'Edit details', onclick: () => { editing = true; drawPending() } }), h('button', { class: 'quiet', type: 'button', text: 'Sign out', onclick: signOut })),
+    firstJobCard(),
     h('p', { class: 'fine signin-note' }, 'Questions in the meantime? Write to ', h('a', { href: `mailto:${data.contactEmail}`, text: data.contactEmail }), '.'),
   ]
+}
+
+/** While they wait: their first vacancy. Kept with the sign-up, and sent to our team for review the moment we approve them. */
+function firstJobCard() {
+  const j = data.signup.firstJob
+  const head = h('div', { class: 'signin-head' }, h('h2', { text: 'While you wait: your first vacancy' }),
+    h('p', { class: 'muted signin-sub', text: 'Write it now and it goes to our team for review as soon as your account is approved. Nothing is published before that.' }))
+  if (j && !firstOpen) {
+    return h('section', { class: 'first-job' }, head,
+      h('dl', { class: 'summary' }, h('dt', { text: 'Vacancy' }), h('dd', { text: j.title }), ...(j.location ? [h('dt', { text: 'Location' }), h('dd', { text: j.location })] : []), h('dt', { text: 'Summary' }), h('dd', { class: 'pre', text: j.summary || '' })),
+      h('div', { class: 'btns' },
+        h('button', { class: 'quiet', type: 'button', text: 'Edit vacancy', onclick: () => { firstOpen = true; drawPending() } }),
+        h('button', { class: 'quiet', type: 'button', text: 'Remove', onclick: async (e) => { const r = await busy(e.target, () => api('/client/first-job', { method: 'DELETE' })); if (r) { data = r; drawPending(); flash('Removed.') } } })))
+  }
+  if (!firstOpen) return h('section', { class: 'first-job' }, head, h('button', { class: 'quiet wide', type: 'button', text: 'Write your first vacancy', onclick: () => { firstOpen = true; drawPending() } }))
+  const v = j || {}
+  const f = (name, label, attrs = {}) => h('label', {}, label, h(attrs.rows ? 'textarea' : 'input', { name, value: v[name] ?? '', ...attrs }))
+  const save = h('button', { class: 'primary wide', type: 'submit', text: 'Save vacancy' })
+  const form = h('form', { class: 'stack' },
+    f('title', 'Job title', { required: true, maxlength: 120, placeholder: 'e.g. Customer Service Agent' }),
+    h('div', { class: 'grid2' }, f('location', 'Location', { maxlength: 120, placeholder: 'e.g. Nairobi' }), f('openings', 'How many people', { type: 'number', min: 1, max: 999, value: v.openings ?? 1 })),
+    h('div', { class: 'grid2' }, f('employmentType', 'Type of work', { maxlength: 60, placeholder: 'e.g. Full-time' }), f('closingDate', 'Closing date (optional)', { type: 'date' })),
+    f('summary', 'Summary: one or two sentences', { required: true, rows: 2, maxlength: 400 }),
+    f('description', 'About the role', { required: true, rows: 5, maxlength: 8000 }),
+    f('responsibilities', 'Main responsibilities (optional, one per line)', { rows: 4, maxlength: 4000 }),
+    f('qualifications', 'Requirements (optional, one per line)', { rows: 4, maxlength: 4000 }),
+    save, h('button', { class: 'quiet wide', type: 'button', text: 'Cancel', onclick: () => { firstOpen = false; drawPending() } }))
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault()
+    if (!form.reportValidity()) return
+    const r = await busy(save, () => api('/client/first-job', { method: 'POST', body: Object.fromEntries(new FormData(form).entries()) }))
+    if (r) { data = r; firstOpen = false; drawPending(); flash('Saved. It goes to our team for review once your account is approved.') }
+  })
+  return h('section', { class: 'first-job' }, head, form)
 }
 
 window.addEventListener('hashchange', () => { if (data && !data.pending) render() })

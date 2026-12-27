@@ -24,6 +24,16 @@ export async function publicEvent(req: Request, env: Env) {
   if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors })
   if (await overLimit(env, `events:${clientIp(req)}`, 120, 600)) return new Response(null, { status: 204, headers: cors })
   const data = (await req.text().then((t) => JSON.parse(t.slice(0, 2000))).catch(() => null)) as Record<string, unknown> | null
+  if (data?.kind === 'error') {
+    // A script error on the website: written to the Worker's log (Cloudflare → Workers → avenyra-crm →
+    // Logs, kept 3 days on the free plan), not the database. The path only, and the message cut short.
+    const page = clean(data.page, 120).split('?')[0].replace(/[^\w\-/]/g, '').slice(0, 80) || '/'
+    console.error(JSON.stringify({
+      websiteError: clean(data.message, 300), source: clean(data.source, 200).split('?')[0], line: Number(data.line) || 0,
+      page, browser: clean(req.headers.get('user-agent'), 160),
+    }))
+    return new Response(null, { status: 204, headers: cors })
+  }
   const form = String(data?.form ?? '')
   const type = String(data?.type ?? '')
   if (!EVENT_FORMS.includes(form) || !EVENT_TYPES.includes(type)) return new Response(null, { status: 204, headers: cors })

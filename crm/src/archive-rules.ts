@@ -39,6 +39,10 @@ export const itemKey = (doc: string, item: unknown) => {
 /** What identifies a card in a list: its content (without the mark). */
 export const cardKey = (card: unknown) => (isObj(card) ? fingerprint(JSON.stringify(withoutMark(card))) : '')
 
+/** Sections the website no longer has. An archive document saved before they went may still list them:
+ *  they are accepted (and ignored by the website) so they never block a save, and dropped at the next change. */
+export const RETIRED_SECTIONS = new Set(['home.portals.recruiter'])
+
 /** Why the archive document can't be saved, or null. */
 export function archiveProblem(value: unknown, ARCHIVABLE: Catalogue): string | null {
   if (!isObj(value) || !Array.isArray(value.pages) || !Array.isArray(value.sections)) return 'The archive must list pages and sections.'
@@ -53,6 +57,7 @@ export function archiveProblem(value: unknown, ARCHIVABLE: Catalogue): string | 
   }
   for (const s of value.sections) {
     const k = isObj(s) ? `${s.page}.${s.part}` : ''
+    if (RETIRED_SECTIONS.has(k)) continue
     if (!parts.has(k)) return `The section ${k} can’t be archived.`
     if (seen.has(k)) return `${k} is archived twice.`
     for (const f of ['deleted', 'hidden']) if (isObj(s) && f in s && typeof s[f] !== 'boolean') return `${k}: ${f} must be true or false.`

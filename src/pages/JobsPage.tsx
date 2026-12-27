@@ -7,19 +7,42 @@ import Reveal from '../components/Reveal'
 import PageHero from '../components/PageHero'
 import { ArrowRightIcon, CheckIcon, PinIcon, TeamIcon } from '../components/icons'
 import { CONTACT } from '../content/company'
-import { jobs as builtInJobs } from '../content/jobs'
+import { jobs as builtInJobs, jobsPulled } from '../content/jobs'
 import { CRM_API, externalApply, useLiveCareers, type LiveJob } from '../lib/portal'
 import { longDate } from '../lib/format'
+import { canonicalUrl } from '../lib/seo'
 import { copy } from '../content/copy'
+import { sectionShown } from '../content/archive'
+import { linkLive } from '../content/live'
 import JobText from '../components/JobText'
 
 const c = copy.jobs
 
-/** Where Apply goes: the job's application in the applicant portal, or an email without the portal. */
-export const applyHref = (job: LiveJob) =>
-  externalApply(job) ?? (CRM_API
-    ? `${CRM_API}/account#apply=${encodeURIComponent(job.slug)}`
-    : `mailto:${CONTACT.email}?subject=${encodeURIComponent(`Application: ${job.title}`)}&body=${encodeURIComponent('Please attach your CV (PDF or DOCX) before sending.')}`)
+/** Whether the Careers page's application form can take this job's application (no account needed). */
+const guestForm = () => !!CRM_API && sectionShown('careers', 'cv') && linkLive('/careers')
+
+/** The job's application in the applicant portal: for people who already have an account and a saved CV. */
+export const accountApplyHref = (job: LiveJob) => `${CRM_API}/account#apply=${encodeURIComponent(job.slug)}`
+
+/**
+ * Where Apply goes. Everyone gets the same short form, with no account needed first: the Careers page's
+ * application form, opened for this job (/careers?job=…), which asks the job's own questions. The
+ * employer's own page or email when they take applications themselves; the applicant portal when the
+ * form is off the website; an email without the portal.
+ */
+export const applyHref = (job: LiveJob) => {
+  const away = externalApply(job)
+  if (away) return away
+  if (guestForm()) {
+    // Keep where the visit came from (a job board, a social post) for the recruitment reports.
+    const from = typeof window === 'undefined' ? null : new URLSearchParams(window.location.search)
+    const source = from?.get('source') || from?.get('utm_source') || ''
+    return `/careers?${new URLSearchParams({ job: job.slug, ...(source ? { source } : {}) })}#submit-cv`
+  }
+  return CRM_API
+    ? accountApplyHref(job)
+    : `mailto:${CONTACT.email}?subject=${encodeURIComponent(`Application: ${job.title}`)}&body=${encodeURIComponent('Please attach your CV (PDF or DOCX) before sending.')}`
+}
 
 // Jobs: every open vacancy, with search and a field filter. Opening one shows
 // its full details on this page (/jobs?role=<slug>), so roles published in the
@@ -27,7 +50,8 @@ export const applyHref = (job: LiveJob) =>
 export default function JobsPage() {
   const careers = useLiveCareers()
   const jobs: LiveJob[] = careers?.jobs ?? builtInJobs
-  const loading = !!CRM_API && careers === null
+  // Built with the portal's list: show it at once (the live list replaces it when it arrives).
+  const loading = !!CRM_API && careers === null && !jobsPulled
   const { search } = useLocation()
   const navigate = useNavigate()
   // Read ?role= after the first render, so the prerendered list hydrates cleanly.
@@ -160,7 +184,22 @@ function PoolBand() {
 
 /** One role in full: details on the left, a sticky Apply card on the right (below the title on phones). */
 function JobView({ job }: { job: LiveJob }) {
-  useEffect(() => { document.title = `${job.title} | Jobs | Avenyra Global` }, [job.title])
+  // The role's own address and summary while it is open, so a crawler that runs the page sees this
+  // role (its address is in the sitemap) rather than the list; the list's are put back on leaving.
+  useEffect(() => {
+    const title = document.title
+    const canonical = document.head.querySelector<HTMLLinkElement>('link[rel="canonical"]')
+    const description = document.head.querySelector<HTMLMetaElement>('meta[name="description"]')
+    const was = { href: canonical?.href, text: description?.content }
+    document.title = `${job.title} | Jobs | Avenyra Global`
+    if (canonical) canonical.href = canonicalUrl(`/jobs?role=${encodeURIComponent(job.slug)}`)
+    if (description && job.summary) description.content = job.summary
+    return () => {
+      document.title = title
+      if (canonical && was.href) canonical.href = was.href
+      if (description && was.text !== undefined) description.content = was.text
+    }
+  }, [job.title, job.slug, job.summary])
   const lists: [string, string[] | undefined][] = [
     ['Key responsibilities', job.responsibilities], ['Minimum qualifications', job.qualifications],
     ['Skills', job.skills], ['Competencies', job.competencies], ['What we offer', job.benefits],
@@ -219,7 +258,9 @@ function JobView({ job }: { job: LiveJob }) {
           <aside className={styles.jobViewSide}>
             <div className={styles.jobApplyCard}>
               <a href={applyHref(job)} className={`${styles.btn} ${styles.btnPrimary}`} rel="noopener" target={job.apply?.method === 'link' ? '_blank' : undefined}>{c.apply} <ArrowRightIcon /></a>
-              <p className={styles.jobApplyNote}>{job.apply?.method === 'link' ? 'You apply on the employer’s own website.' : job.apply?.method === 'email' || !CRM_API ? 'Your email app opens. Attach your CV before sending.' : c.applyNote}</p>
+              <p className={styles.jobApplyNote}>{job.apply?.method === 'link' ? 'You apply on the employer’s own website.' : job.apply?.method === 'email' || !CRM_API ? 'Your email app opens. Attach your CV before sending.' : guestForm() ? c.applyNoteGuest : c.applyNote}</p>
+              {/* People with an account can still send their saved profile and CV in a few clicks. */}
+              {!job.apply?.method || job.apply.method === 'portal' ? (CRM_API && guestForm() && <a href={accountApplyHref(job)} className={styles.jobApplyNote} rel="noopener">{c.applyWithAccount}</a>) : null}
               <dl className={styles.jobFactsList}>
                 {facts.filter(([, v]) => v).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}
               </dl>

@@ -18,7 +18,7 @@ import type { User } from './auth'
 import { logActivity } from './activity'
 import { can, denied } from './permissions'
 import { type Env, clean, fail, json, nowIso } from './util'
-import { ITEM_DOCS, cardKey, editorMove, findIn, isObj, itemKey, itemState, markId, stateOf, twinOf, type Catalogue, type Obj, type State } from './archive-rules'
+import { ITEM_DOCS, RETIRED_SECTIONS, cardKey, editorMove, findIn, isObj, itemKey, itemState, markId, stateOf, twinOf, type Catalogue, type Obj, type State } from './archive-rules'
 
 export { ITEM_DOCS, archivedKeys, withoutArchiveDetails } from './archive-rules'
 
@@ -139,7 +139,8 @@ export async function archiveRoute(req: Request, env: Env, me: User, deps: Archi
     const st = await deps.load('archive')
     const value = structuredClone(isObj(st.current) ? st.current : { pages: [], sections: [] }) as { pages: Obj[]; sections: Obj[] }
     value.pages = Array.isArray(value.pages) ? value.pages : []
-    value.sections = Array.isArray(value.sections) ? value.sections : []
+    // Sections the website no longer has (RETIRED_SECTIONS) go at the first change after they were removed.
+    value.sections = Array.isArray(value.sections) ? value.sections.filter((x) => !RETIRED_SECTIONS.has(`${x.page}.${x.part}`)) : []
     let what = ''
     if (b.what === 'page') {
       const p = ARCHIVABLE.pages.find((x) => x.path === b.path)

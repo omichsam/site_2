@@ -32,6 +32,7 @@ export default function SavingsCalculator() {
 
   const m = markets[marketIdx] ?? markets[0]
   const r = roles[roleIdx] ?? roles[0]
+  const withMarket = (t: string) => t.replace('{market}', m.label)
   const rate = m.perUsd
   const sliderMax = savings.team.sliderMax
   const typicalLocal = Math.round((r.usSalaryUsd * (m.salaryVsUsPercent / 100) * rate) / 1000) * 1000
@@ -65,14 +66,14 @@ export default function SavingsCalculator() {
           {/* ---- inputs ---- */}
           <button type="button" className={s.inputsToggle} aria-expanded={inputsOpen} aria-controls={`${id}-inputs`} onClick={() => setInputsOpen((v) => !v)}>
             <span className={s.inputsToggleText}>
-              <b>{inputsOpen ? 'Your figures' : 'Adjust your figures'}</b>
+              <b>{inputsOpen ? c.figuresOpen : c.figuresClosed}</b>
               <small>{m.label} · {r.label} · {team} {team === 1 ? 'person' : 'people'}</small>
             </span>
             <span className={s.chev} aria-hidden="true" />
           </button>
           <form id={`${id}-inputs`} className={`${s.inputs} ${inputsOpen ? s.open : ''}`} onSubmit={(e) => e.preventDefault()} aria-label="Your team">
             <label className={s.field}>
-              <span>Where would you otherwise hire?</span>
+              <span>{c.marketLabel}</span>
               <select value={marketIdx} onChange={(e) => pickMarket(e.target.value)}>
                 {regions.map((region) => (
                   <optgroup key={region} label={region}>
@@ -82,13 +83,13 @@ export default function SavingsCalculator() {
               </select>
             </label>
             <label className={s.field}>
-              <span>Role</span>
+              <span>{c.roleLabel}</span>
               <select value={roleIdx} onChange={(e) => pickRole(e.target.value)}>
                 {roles.map((x, i) => <option key={i} value={i}>{x.label}</option>)}
               </select>
             </label>
             <div className={s.field}>
-              <label htmlFor={`${id}-team`}>Team size</label>
+              <label htmlFor={`${id}-team`}>{c.teamLabel}</label>
               <div className={s.rangeRow}>
                 <input id={`${id}-team`} type="range" min={1} max={sliderMax} value={Math.min(team, sliderMax)}
                   style={{ '--fill': `${Math.min(100, ((team - 1) / (sliderMax - 1)) * 100)}%` } as CSSProperties} onChange={(e) => setTeam(Number(e.target.value))} aria-valuetext={`${team} ${team === 1 ? 'person' : 'people'}`} />
@@ -104,38 +105,38 @@ export default function SavingsCalculator() {
             </label>
             <label className={s.check}>
               <input type="checkbox" checked={withOverhead} onChange={(e) => setWithOverhead(e.target.checked)} />
-              <span>Include office, equipment and recruiting costs</span>
+              <span>{c.overheadLabel}</span>
             </label>
           </form>
 
           {/* ---- results ---- */}
           <div className={s.results} aria-live="polite">
-            <p className={s.saveLabel}>Estimated saving a year</p>
+            <p className={s.saveLabel}>{c.savingLabel}</p>
             <p className={s.saveFigure}>{money.format(saved)}</p>
-            <p className={s.savePct}>{pct > 0 ? <><b>{pct}% less</b> for a team of {team} {team === 1 ? 'person' : 'people'}</> : 'No saving on these figures'}</p>
+            <p className={s.savePct}>{pct > 0 ? <><b>{pct}% less</b> for a team of {team} {team === 1 ? 'person' : 'people'}</> : c.noSaving}</p>
 
             <div className={s.bars} role="img" aria-label={`Yearly cost: ${m.label} ${money.format(home)}; Kenya with Avenyra Global ${money.format(away)}.`}>
               <div className={s.barRow}>
-                <div className={s.barHead}><span>Hiring in {m.label}</span><b>{money.format(home)}</b></div>
+                <div className={s.barHead}><span>{withMarket(c.homeBar)}</span><b>{money.format(home)}</b></div>
                 <div className={s.track}><div className={`${s.bar} ${s.barHome}`} style={{ width: '100%' }} /></div>
               </div>
               <div className={s.barRow}>
-                <div className={s.barHead}><span>Your team in Kenya, with Avenyra Global</span><b>{money.format(away)}</b></div>
+                <div className={s.barHead}><span>{c.kenyaBar}</span><b>{money.format(away)}</b></div>
                 <div className={s.track}><div className={`${s.bar} ${s.barKenya}`} style={{ width: `${Math.max(2, awayShare)}%` }} /></div>
               </div>
             </div>
 
             <dl className={s.perPerson}>
-              <div><dt>Per person a month, {m.label}</dt><dd>{money.format((per.home * rate) / 12)}</dd></div>
-              <div><dt>Per person a month, Kenya</dt><dd>{money.format((per.away * rate) / 12)}</dd></div>
+              <div><dt>{withMarket(c.perPersonHome)}</dt><dd>{money.format((per.home * rate) / 12)}</dd></div>
+              <div><dt>{c.perPersonKenya}</dt><dd>{money.format((per.away * rate) / 12)}</dd></div>
             </dl>
 
             <details className={s.how}>
-              <summary>How we estimate this</summary>
+              <summary>{c.howTitle}</summary>
               <ul>
                 <li>{m.label}: the salary above, plus about {Math.round(m.onCostPercent)}% in employer costs (social security, pension, insurance, benefits){withOverhead ? `, plus about ${money.format(m.overheadUsd * rate)} per person for office, equipment and recruiting` : ''}.</li>
                 <li>Kenya: a typical salary of about {money.format(per.kenyaSalary * rate)} a year for this role, plus statutory employer costs (about {Math.round(kenya.onCostPercent)}%), Avenyra Global’s recruitment, HR, payroll and management support{withOverhead ? `, and about ${money.format(kenya.overheadUsd * rate)} for equipment, internet and workspace` : ''}.</li>
-                <li>Currencies are converted at approximate rates.</li>
+                <li>{c.ratesNote}</li>
               </ul>
             </details>
 

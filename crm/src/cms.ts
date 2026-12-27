@@ -106,6 +106,18 @@ export interface WebsiteSettings {
 const parse = (s: string | null) => { if (s === null) return null; try { return JSON.parse(s) } catch { return null } }
 
 /** Word limits sent with a document. The savings calculator's figures and lists aren't wording: only its "text" part has limits. */
+/** Documents with a fixed shape (page wording, company details, the calculator): text the website gained after a
+ *  version was saved still shows in the editor, filled with its built-in wording. Lists keep what was saved. */
+const FIXED_SHAPE = (key: string) => key.startsWith('copy.') || key === 'company' || key === 'savings'
+const isPlain = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
+function withNewFields(def: unknown, v: unknown): unknown {
+  if (!isPlain(def) || !isPlain(v)) return v
+  const out: Record<string, unknown> = { ...v }
+  for (const [k, d] of Object.entries(def)) out[k] = k in v ? withNewFields(d, v[k]) : d
+  return out
+}
+const completeDoc = (key: string, v: unknown) => (v != null && FIXED_SHAPE(key) ? withNewFields(DEFAULTS[key], v) : v)
+
 function docLimits(key: string, value: unknown, custom: Record<string, number>) {
   const all = wordLimits(value, DEFAULTS[key], custom)
   return key === 'savings' ? Object.fromEntries(Object.entries(all).filter(([p]) => p.startsWith('text.'))) : all
@@ -250,8 +262,8 @@ export async function cmsRoute(req: Request, env: Env, path: string, url: URL, m
     }
 
     if (!action && req.method === 'GET') {
-      const draft = parse(row?.draft ?? null)
-      const published = parse(row?.published ?? null)
+      const draft = completeDoc(key, parse(row?.draft ?? null))
+      const published = completeDoc(key, parse(row?.published ?? null))
       const custom = await customLimits(env, key)
       return json({
         ok: true, key, default: DEFAULTS[key], draft, published,
@@ -520,6 +532,11 @@ function checkDoc(key: string, value: unknown): string | null {
   const size = JSON.stringify(value).length
   if (size > MAX_DOC) return `This is too long to save (${Math.round(size / 1000)} KB; the limit is ${MAX_DOC / 1000} KB). Split it, or move long text into separate articles or pages.`
   if (key === 'savings') return savingsProblem(value)
+  if (key === 'settings') {
+    // The website builds its address (and the address its security policy allows) from this code.
+    const gc = String((value as { analytics?: { goatcounter?: unknown } }).analytics?.goatcounter ?? '').trim()
+    if (gc && !/^[a-z0-9][a-z0-9-]*$/i.test(gc)) return 'GoatCounter code: only the part before .goatcounter.com, in letters, numbers and dashes (for example “avenyra”), or empty to switch counting off.'
+  }
   if (key === 'archive') return archiveProblem(value, ARCHIVABLE)
   if (key === 'pages') {
     const slugs = new Set<string>()

@@ -45,6 +45,21 @@ export interface SavingsData {
     ctaLink: string
     qualityTitle: string
     quality: { title: string; text: string }[]
+    /** The calculator's own labels. {market} is the country chosen. */
+    figuresOpen: string
+    figuresClosed: string
+    marketLabel: string
+    roleLabel: string
+    teamLabel: string
+    overheadLabel: string
+    savingLabel: string
+    noSaving: string
+    homeBar: string
+    kenyaBar: string
+    perPersonHome: string
+    perPersonKenya: string
+    howTitle: string
+    ratesNote: string
   }
   team: {
     /** Team size the calculator starts with. */
@@ -74,6 +89,20 @@ export const defaultSavings: SavingsData = {
     cta: 'Get a tailored proposal',
     ctaLink: '/contact?enquiry=consultation&solution=remote-staffing-managed-workforce',
     qualityTitle: 'Lower cost, same standard of work',
+    figuresOpen: 'Your figures',
+    figuresClosed: 'Adjust your figures',
+    marketLabel: 'Where would you otherwise hire?',
+    roleLabel: 'Role',
+    teamLabel: 'Team size',
+    overheadLabel: 'Include office, equipment and recruiting costs',
+    savingLabel: 'Estimated saving a year',
+    noSaving: 'No saving on these figures',
+    homeBar: 'Hiring in {market}',
+    kenyaBar: 'Your team in Kenya, with Avenyra Global',
+    perPersonHome: 'Per person a month, {market}',
+    perPersonKenya: 'Per person a month, Kenya',
+    howTitle: 'How we estimate this',
+    ratesNote: 'Currencies are converted at approximate rates.',
     quality: [
       { title: 'Vetted before you meet them', text: 'Skills tests, interviews and reference checks by our recruiters. You only see a shortlist.' },
       { title: 'Managed locally', text: 'An Avenyra HR lead in Nairobi handles onboarding, attendance, leave and day-to-day people matters.' },
@@ -113,6 +142,9 @@ const validCurrency = (c: string) => {
   try { new Intl.NumberFormat('en-GB', { style: 'currency', currency: c }); return true } catch { return false }
 }
 
+/** Wording that names a heading, button or field. Keep in step with SAVINGS_NAMED_TEXT in crm/src/savings-rules.ts. */
+const SAVINGS_NAMED_TEXT = ['title', 'cta', 'ctaLink', 'qualityTitle', 'figuresOpen', 'figuresClosed', 'marketLabel', 'roleLabel', 'teamLabel', 'overheadLabel', 'savingLabel', 'howTitle'] as const
+
 export function tidySavings(raw: SavingsData): SavingsData {
   const d = defaultSavings
   const markets = (Array.isArray(raw.markets) ? raw.markets : [])
@@ -125,8 +157,12 @@ export function tidySavings(raw: SavingsData): SavingsData {
     .filter((r) => r && typeof r === 'object' && str(r.label) && num(r.usSalaryUsd, 1, 1e8, 0) > 0 && num(r.kenyaMonthlyUsd, 1, 1e7, 0) > 0)
     .map((r) => ({ label: str(r.label), usSalaryUsd: r.usSalaryUsd, kenyaMonthlyUsd: r.kenyaMonthlyUsd }))
   const sliderMax = Math.round(num(raw.team?.sliderMax, 2, 500, d.team.sliderMax))
+  // Headings, buttons and field labels name a control: empty, a button or field would have no name.
+  const text = { ...d.text, ...(raw.text && typeof raw.text === 'object' ? raw.text : {}) }
+  for (const k of SAVINGS_NAMED_TEXT) text[k] = str(text[k], d.text[k])
   return {
     ...raw,
+    text,
     show: raw.show !== false,
     team: { sliderMax, start: Math.round(num(raw.team?.start, 1, 500, d.team.start)) },
     kenya: {

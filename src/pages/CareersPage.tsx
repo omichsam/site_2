@@ -57,7 +57,7 @@ export default function CareersPage() {
   const [jobSlug, setJobSlug] = useState('')
   const apply = (slug: string) => {
     // Employers who take applications themselves: their page, or an email.
-    const job = live?.find((j) => j.slug === slug)
+    const job = jobs.find((j) => j.slug === slug)
     const away = job ? externalApply(job) : null
     if (away) { if (job?.apply?.method === 'link') window.open(away, '_blank', 'noopener'); else window.location.href = away; return }
     setJobSlug(slug)

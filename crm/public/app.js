@@ -3,6 +3,7 @@ import { signInAnywhere } from './side-pick.js'
 import { stageMover } from './stage-move.js'
 import { CANCELLED, confirmAndSend } from './check-first.js'
 import { applyOptions, fromPrefill, nearest, openDocImport as sharedDocImport, openQuickPost as sharedQuickPost, openSheetImport as sharedSheetImport, postJob as postJobChooser } from './job-posting.js'
+import { renderBilling, renderSystem } from './admin.js'
 // Avenyra Portal: the website's forms in one place. Plain JavaScript, no build
 // step. Everything shown is set with textContent, so nothing a visitor types
 // can run as code here.
@@ -10,7 +11,8 @@ import { applyOptions, fromPrefill, nearest, openDocImport as sharedDocImport, o
 // ---------- words ----------
 const STATUS = {
   enquiry: { new: 'New', contacted: 'Contacted', in_progress: 'In progress', won: 'Won', lost: 'Lost', closed: 'Closed' },
-  cv: { new: 'New', contacted: 'Screening', in_progress: 'Shortlisted', won: 'Placed', lost: 'Not suitable', closed: 'Closed' },
+  // Groups of recruitment stages (the stage itself shows on each application): see src/util.ts CV_STATUS_LABEL.
+  cv: { new: 'New', contacted: 'Screening', in_progress: 'In progress', won: 'Hired', lost: 'Not successful', closed: 'Closed' },
 }
 const MAIN_STEPS = ['new', 'contacted', 'in_progress']
 const OUTCOMES = ['won', 'lost', 'closed']
@@ -181,15 +183,20 @@ function navModel(item = navItem) {
       item('tasks', '#/tasks', 'check', 'Tasks'),
       // People and their companies: one link; the Contacts page opens Companies.
       can('contacts.view') ? item('contacts', '#/contacts', 'users', 'Contacts') : null]],
-    ['recruit', 'Recruitment', [
-      seesRecruit() ? item('recruit', '#/recruit', 'chart', 'Pipeline') : null,
-      can('jobs.view') || can('jobs.manage') || can('jobs.publish') ? item('jobs', '#/jobs', 'briefcase', 'Vacancies') : null,
-      can('inbox.cv') ? item('talent', '#/talent', 'users', 'Candidates') : null,
-      can('inbox.cv') ? item('screening', '#/screening', 'filter', 'Screening') : null,
-      seesRecruit() ? item('interviews', '#/interviews', 'chat', 'Interviews') : null,
-      can('recruit.offers') || can('jobs.publish') ? item('offers', '#/offers', 'mail', 'Offers') : null,
-      can('inbox.cv') ? item('pool', '#/pool', 'shield', 'Talent pool') : null,
-    ]],
+    // Four items: the pipeline (with the stage worklists folded under it), vacancies, candidates and the talent pool.
+    // Screening, Interviews and Offers are steps of one pipeline, so they sit under it rather than beside it.
+    ['recruit', 'Recruitment', (() => {
+      const steps = [
+        can('inbox.cv') ? ['screening', '#/screening', 'filter', 'Screening'] : null,
+        seesRecruit() ? ['interviews', '#/interviews', 'chat', 'Interviews'] : null,
+        can('recruit.offers') || can('jobs.publish') ? ['offers', '#/offers', 'mail', 'Offers'] : null].filter(Boolean)
+      return [
+        // Without the pipeline page, the steps someone may use stay as items of their own.
+        ...(seesRecruit() ? [parent('recruit', '#/recruit', 'chart', 'Pipeline', steps.map(([k, href, , t]) => sub(k, href, t)), false)] : steps.map(([k, href, ic, t]) => item(k, href, ic, t))),
+        can('jobs.view') || can('jobs.manage') || can('jobs.publish') ? item('jobs', '#/jobs', 'briefcase', 'Vacancies') : null,
+        can('inbox.cv') ? item('talent', '#/talent', 'users', 'Candidates') : null,
+        can('inbox.cv') ? item('pool', '#/pool', 'shield', 'Talent pool') : null]
+    })()],
     ['website', 'Website', [
       can('website.edit') || can('website.publish') ? item('website', '#/website', 'globe', 'Pages and content') : null,
       can('media.manage') ? item('media', '#/media', 'image', 'Images') : null,
@@ -651,8 +658,8 @@ function parseHash() {
   const [path, query = ''] = raw.split('?')
   const params = new URLSearchParams(query)
   if (/^(AVG|CV)-[A-Z0-9]+$/.test(path)) return { page: 'inbox', ref: path }
-  if (path === 'inbox' || path === 'contact' || path === 'cvs') {
-    return { page: 'inbox', ref: null, form: path === 'contact' ? 'enquiry' : path === 'cvs' ? 'cv' : '', ...Object.fromEntries(INBOX_FILTERS.map((k) => [k, params.get(k)])) }
+  if (path === 'inbox' || path === 'contact' || path === 'cvs' || path === 'all') {
+    return { page: 'inbox', ref: null, form: path === 'contact' ? 'enquiry' : path === 'cvs' ? 'cv' : path === 'all' ? 'all' : '', ...Object.fromEntries(INBOX_FILTERS.map((k) => [k, params.get(k)])) }
   }
   const job = path.match(/^jobs\/(new|\d+)$/)
   if (job) return { page: 'job', id: job[1] }
@@ -703,20 +710,23 @@ async function route() {
   state.actSecurity = !!r.security
   state.selectedRefs = state.selectedRefs || new Set()
   if (r.page === 'inbox' && 'form' in r) {
-    state.form = r.form
+    // The plain Inbox is enquiries and email: applications live under Recruitment (#/cvs or #/all brings them back).
+    // A mail folder or label still shows everything in it.
+    state.form = r.form === 'all' ? '' : r.form || (r.box || r.label || !can('inbox.contact') ? '' : 'enquiry')
     for (const k of INBOX_FILTERS) state[k] = r[k] || ''
     // A mail folder or label shows everything in it; the workflow opens on the person's chosen view.
     state.view = r.view || (r.box || r.label ? 'all' : state.user?.prefs?.inboxView || 'open')
     if (r.box && r.label) state.label = ''
     // Filters that belong to one form only.
     if (r.form !== 'cv') { state.job = ''; state.stage = '' }
-    if (!r.form) state.type = ''
+    if (!state.form) state.type = ''
     state.selectedRefs.clear()
   }
   state.selected = r.ref ?? null
-  // Opened from a link (an email, the Overview): if it belongs to another form, show all submissions.
+  // Opened from a link (an email, the Overview, a recruitment list): show it beside its own list, so an application
+  // opens among applications (its home under Recruitment) and an enquiry among enquiries.
   const refForm = r.ref ? (r.ref.startsWith('CV-') ? 'cv' : 'enquiry') : null
-  if (refForm && state.form && state.form !== refForm) { state.form = ''; state.type = ''; state.job = ''; state.stage = '' }
+  if (refForm && state.form && state.form !== refForm) { state.form = refForm; state.type = ''; state.job = ''; state.stage = ''; state.box = ''; state.label = '' }
   state.docKey = r.key ?? null
   state.leaveGuard = null
   window.onbeforeunload = null
@@ -782,7 +792,8 @@ window.addEventListener('hashchange', () => {
   if (/^#\/forgot/.test(location.hash)) renderForgot()
   else start()
 })
-const inboxHash = (form = state.form) => (form === 'enquiry' ? '#/contact' : form === 'cv' ? '#/cvs' : '#/inbox')
+/** The address for a form. Plain #/inbox means enquiries; #/all means everything. In a mail folder or label (scoped) #/inbox shows everything. */
+const inboxHash = (form = state.form, scoped = !!(state.box || state.label)) => (form === 'cv' ? '#/cvs' : form === 'enquiry' ? (scoped ? '#/contact' : '#/inbox') : (scoped ? '#/inbox' : '#/all'))
 
 // ---------- frame: side menu, top bar, phone tabs ----------
 const PAGE_TITLES = { overview: 'Overview', users: 'Users', user: 'Users', roles: 'Roles and access', account: 'My account', settings: 'Settings', roadmap: 'Coming next', system: 'System', billing: 'Billing', jobs: 'Vacancies', job: 'Vacancies', analytics: 'Analytics', tasks: 'Tasks', talent: 'Candidates', setup: 'Setup guide',
@@ -2900,7 +2911,8 @@ async function renderSystemTabs(websiteBox, systemBox) {
 /** Which menu entry matches the page on screen. The tab bar on phones only knows the main sections. */
 function navKey() {
   if (state.page === 'inbox') {
-    return 'inbox'
+    // Applications belong to Recruitment: the list of them, and an application, light up Candidates.
+    return state.form === 'cv' && can('inbox.cv') ? 'talent' : 'inbox'
   }
   if (state.page === 'settings' || state.page === 'setup') return state.page === 'settings' && state.settingsTab === 'portals' && state.user?.role === 'admin' ? 'settings-portals' : 'settings'
   if (state.page === 'portal-pages') return 'settings-portals'
@@ -2924,7 +2936,7 @@ function updateNav() {
   document.querySelectorAll('.nav-list > .nav-group').forEach((g) => g.classList.toggle('has-current', !!g.querySelector('[aria-current="page"]')))
   navRail()
   const title = document.getElementById('title')
-  if (title) title.textContent = (state.page === 'analytics' ? AN_TITLES[state.anTab] : state.page === 'activity' && state.actSecurity ? 'Security events' : PAGE_TITLES[state.page]) || (state.form ? (state.form === 'cv' ? 'CVs' : 'Contact form') : 'Inbox')
+  if (title) title.textContent = (state.page === 'analytics' ? AN_TITLES[state.anTab] : state.page === 'activity' && state.actSecurity ? 'Security events' : PAGE_TITLES[state.page]) || (state.form === 'cv' ? 'Job applications' : 'Inbox')
   document.title = `${title?.textContent || 'Portal'} · ${portalName()}`
   // Open the menu group (and sub-items) holding the current page, unless this person closed it on purpose.
   const cur = document.querySelector('.nav-list [aria-current="page"]')
@@ -2954,7 +2966,9 @@ function updateNav() {
   const s = state.stats
   if (!s) return
   const mc = state.mail?.counts || {}
-  const counts = { inbox: s.needs_reply, 'inbox-reply': s.needs_reply, 'inbox-due': s.due, enquiry: s.forms.enquiry.needs_reply, cv: s.forms.cv.needs_reply,
+  // The Inbox badge counts what the plain Inbox shows: enquiries and email (applications have their own counts).
+  const ib = can('inbox.contact') ? s.forms.enquiry : s
+  const counts = { inbox: ib.needs_reply, 'inbox-reply': ib.needs_reply, 'inbox-due': ib.due, enquiry: s.forms.enquiry.needs_reply, cv: s.forms.cv.needs_reply,
     'box-inbox': mc.inbox_unread, 'box-drafts': mc.drafts, 'box-scheduled': mc.scheduled, 'box-spam': mc.spam }
   const titles = { 'box-inbox': 'unread', 'box-drafts': 'drafts', 'box-scheduled': 'waiting to be sent', 'box-spam': 'in Spam' }
   document.querySelectorAll('[data-count]').forEach((el) => {
@@ -3062,7 +3076,7 @@ function viewCount(key) {
   const f = state.form ? s.forms[state.form] : s
   if (key === 'needs_reply') return f.needs_reply
   if (key === 'open') return f.open
-  if (key === 'due') return state.form ? null : s.due
+  if (key === 'due') return f.due ?? null
   if (key === 'all') return f.total
   if (key === 'unassigned') return f.unassigned ?? null
   if (key === 'urgent') return f.urgent ?? null
@@ -3078,7 +3092,7 @@ function inboxLink(changes, form = state.form) {
     if (!v || (k === 'view' && v === (cur.box || cur.label ? 'all' : 'open'))) continue
     p.set(k, v)
   }
-  return `${inboxHash(form)}${p.toString() ? `?${p}` : ''}`
+  return `${inboxHash(form, !!(cur.box || cur.label))}${p.toString() ? `?${p}` : ''}`
 }
 
 const SORTS = [['activity', 'Latest activity'], ['waiting', 'Waiting longest'], ['priority', 'Priority first'], ['newest', 'Newest received'], ['oldest', 'Oldest received']]
@@ -3152,7 +3166,7 @@ function renderFilters() {
   const job = state.job && (state.jobs || []).find((j) => String(j.id) === String(state.job))
   const bothForms = can('inbox.contact') && can('inbox.cv')
   const lbl = state.label ? labelById(state.label) : null
-  const title = state.box ? BOX_NAME[state.box] || 'Inbox' : lbl ? lbl.name : state.form === 'cv' ? 'Job applications' : state.form === 'enquiry' ? 'Enquiries' : 'Inbox'
+  const title = state.box ? BOX_NAME[state.box] || 'Inbox' : lbl ? lbl.name : state.form === 'cv' ? 'Job applications' : state.form ? 'Inbox' : 'Everything'
   const folderView = !!(state.box || state.label)
   const tray = ['priority', 'from', 'to', 'stage', 'type', 'job'].filter((k) => state[k]).length + ((state.sort || 'activity') !== 'activity' ? 1 : 0) + (['done', 'all'].includes(state.view) ? 1 : 0)
   const search = document.getElementById('list-search')
@@ -3169,7 +3183,7 @@ function renderFilters() {
         h('button', { class: `icon-btn sm${state.showFilters || tray ? ' on' : ''}`, type: 'button', title: 'More filters and sorting', 'aria-label': 'More filters and sorting', 'aria-expanded': String(!!state.showFilters), onclick: () => { state.showFilters = !state.showFilters; renderFilters() } },
           icon('filter'), tray ? h('span', { class: 'dot-n', text: tray }) : null),
         h('button', { class: 'icon-btn sm', type: 'button', title: 'Refresh', 'aria-label': 'Refresh', onclick: async (e) => { e.currentTarget.classList.add('spin'); await refresh(); toast('Up to date') } }, icon('refresh')))),
-    bothForms && !DRAFT_BOXES.includes(state.box) ? h('div', { class: 'form-switch', role: 'group', 'aria-label': 'Submission type' }, ...[['', 'All'], ['enquiry', 'Enquiries'], ['cv', 'Applications']].map(([fk, t]) => {
+    bothForms && !DRAFT_BOXES.includes(state.box) ? h('div', { class: 'form-switch', role: 'group', 'aria-label': 'Submission type' }, ...[['enquiry', 'Enquiries and email'], ['cv', 'Applications'], ['', 'All']].map(([fk, t]) => {
       const n = s ? (fk ? s.forms[fk].needs_reply : s.needs_reply) : 0
       return h('a', { href: inboxLink({ type: '', job: '', stage: '' }, fk), 'aria-current': state.form === fk ? 'true' : 'false' }, t, n ? h('span', { class: 'c hot', title: `${n} need a reply`, text: n }) : null)
     })) : null,
@@ -3372,7 +3386,7 @@ function rowItem(e) {
         h('span', { class: 'l2' }, h('span', { class: 'l2-main' }, e.organisation ? h('b', { text: e.organisation }) : null, e.organisation ? ' · ' : null,
           e.form === 'cv' && !state.form ? h('span', { class: 'kind-mark cv', title: 'Application', text: 'CV' }) : null,
           h('span', { class: e.form === 'cv' ? 'vac' : null, text: subject })),
-          e.form === 'cv' ? (() => { const st = stageList().find((x) => x.key === e.stage) || stageList()[0]; return st ? h('span', { class: `stage-chip st-${st.status}`, text: st.label }) : null })() : null),
+          e.form === 'cv' ? (() => { const st = stageList().find((x) => x.key === e.stage) || stageList().find((x) => x.status === e.status) || stageList()[0]; return st ? h('span', { class: `stage-chip st-${st.status}`, text: st.label }) : null })() : null),
         mailSnip ? h('span', { class: 'l-snip', text: mailSnip }) : null,
         // Only what helps decide what to open next. Status, stage, rating and the rest are inside.
         h('span', { class: 'l3' },
@@ -3457,7 +3471,7 @@ document.addEventListener('keydown', (ev) => {
 
 // ---------- one submission ----------
 function renderDetailEmpty() {
-  const s = state.stats
+  const s = state.stats && state.form ? state.stats.forms[state.form] : state.stats
   document.getElementById('detail')?.replaceChildren(h('div', { class: 'card empty detail-empty' }, icon('inbox'),
     h('b', { text: s && s.needs_reply ? `${s.needs_reply} waiting for a reply` : 'All caught up' }),
     h('span', { class: 'fine', text: 'Pick a message on the left to read it.' }),
@@ -4012,6 +4026,7 @@ const FIELD_LABELS = {
   emptyTitle: 'Title when there are no jobs', emptyText: 'Text when there are no jobs', emptyButton: 'Button when there are no jobs', emptyLink: 'Link text when there are no jobs', emptyLinkHref: 'Link when there are no jobs', apply: 'Apply button',
   whyKenya: 'Why Kenya', why: 'Why Avenyra', strip: 'Strip under the hero', showcase: 'Panel beside the headline', foot: 'Footer line', chip: 'Chip', link: 'Link text', noteTitle: 'Note title', noteText: 'Note text', photoTag: 'Photo tag', photoTitle: 'Photo title', photo2: 'Second photo',
   audience: 'Line under the buttons', hero: 'Opening section', meta: 'Search & sharing', publishers: 'Who can publish',
+  portals: 'Portal sign-in cards', applicant: 'Job seekers card', client: 'Employers card', cta: 'Button text', note: 'Small note under the button',
 }
 // The savings calculator's own names apply only while its editor is open (cta, show, label… mean other things elsewhere).
 const humanize = (k) => (state.page === 'doc' && state.docKey === 'savings' && SAVINGS_LABELS[k]) || FIELD_LABELS[k] || String(k).replace(/([a-z])([A-Z])/g, '$1 $2').replace(/^./, (c) => c.toUpperCase())
@@ -4598,6 +4613,12 @@ function notPublishedNote(res) {
 function archiveRows(a) {
   const pageName = (path) => a.pages.find((p) => p.path === path)?.label || (path === '/' ? 'Home page' : path)
   const sectionOf = (s) => a.sections.find((x) => x.page === s.page && x.part === s.part.split('.')[0])
+  // Whether taking this part off would leave its page (a section) or its section (a part of one) with nothing else on:
+  // every sibling is already off. Asked before hiding, and said in the archive and delete confirmations.
+  const othersOff = (s, parent) => {
+    const sibs = a.sections.filter((x) => x !== s && x.page === s.page && (parent ? x.part.startsWith(`${parent.part}.`) : !x.part.includes('.')))
+    return sibs.length > 0 && sibs.every((x) => x.state !== 'on')
+  }
   return [
     ...a.pages.map((p) => ({ group: 'Pages', kind: 'Page', name: p.label, where: `${p.path}${p.note ? ` (${p.note})` : ''}`, ...p,
       off: `It leaves the website, its menus and the sitemap${p.note ? `, ${p.note}` : ''}, and every link to it goes too: buttons disappear, and links in text become plain words.`,
@@ -4607,6 +4628,9 @@ function archiveRows(a) {
       return { group: `Sections of ${pageName(s.path)}`, kind: parent ? 'Part of a section' : 'Section', name: s.label, sub: !!parent,
         where: parent ? `${parent.label} section · ${pageName(s.path)}` : `${pageName(s.path)} (${s.path})`, ...s,
         parentOff: parent && parent.state !== 'on' ? parent.label : '',
+        empties: s.state !== 'on' || (parent && parent.state !== 'on') || !othersOff(s, parent) ? ''
+          : parent ? `Every other part of the ${parent.label} section is already off the website. Check the section still makes sense with what is left, or hide the whole section.`
+            : `Every other section of the ${pageName(s.path).replace(/ page$/, '')} page is already off the website, so only the page’s heading will be left. Consider hiding the page instead.`,
         off: parent ? `It leaves the ${parent.label} section of ${pageName(s.path)}; the rest of the section stays.` : `The whole section leaves the ${pageName(s.path).replace(/ page$/, '')} page. Its words and photos are kept.`,
         body: { what: 'section', page: s.page, part: s.part } }
     }),
@@ -4639,7 +4663,7 @@ function archiveKit(a, opts = {}) {
         r.liveState === 'on' ? `It leaves the live website when you publish. Until then it is a draft, and the live website doesn’t change.` : move ? 'This takes effect when you publish.' : 'It is already off the live website.',
         KEPT[to],
       ],
-      warn: (r.linkedFrom || []).length ? `The content links to it in ${r.linkedFrom.join(', ')}. Those links are hidden while it is off the website: check those places still read well.` : '',
+      warn: [(r.linkedFrom || []).length ? `The content links to it in ${r.linkedFrom.join(', ')}. Those links are hidden while it is off the website: check those places still read well.` : '', r.empties || ''].filter(Boolean).join(' '),
       ok: r.state === 'deleted' ? 'Move to archive' : `${to === 'deleted' ? 'Delete' : 'Archive'}${r.kind === 'Page' ? ' page' : r.kind === 'Section' ? ' section' : ''}`,
       danger: to === 'deleted',
     })
@@ -4654,10 +4678,14 @@ function archiveKit(a, opts = {}) {
   async function act(r, to) {
     if (opts.before && !opts.before()) return
     if (KEPT[to] && !(await ask(r, to))) return
+    // Hiding needs no confirmation, except when it would leave a page or a section with nothing else on it.
+    if (to === 'hidden' && r.empties && !(await confirmDialog({ title: `Hide “${r.name}”?`, tag: r.kind, where: r.where,
+      points: [r.off, r.liveState === 'on' ? 'It leaves the live website when you publish.' : 'It is already off the live website.', 'Show brings it back at any time.'],
+      warn: r.empties, ok: 'Hide' }))) return
     try {
       // `from`: the state the page showed, so a change someone else made meanwhile isn't overridden.
       // Confirmed here already, so the general "check before sending" question isn't asked again.
-      const res = await call('/api/cms/archive', { method: 'POST', body: JSON.stringify({ ...r.body, to, from: r.state }), checked: KEPT[to] ? true : undefined })
+      const res = await call('/api/cms/archive', { method: 'POST', body: JSON.stringify({ ...r.body, to, from: r.state }), checked: KEPT[to] || (to === 'hidden' && r.empties) ? true : undefined })
       toast(res.unchanged ? `“${r.name}” ${SAME[to]}.` : DONE[to](r, r.state))
       state.cms = null
       opts.after?.()
@@ -4812,6 +4840,9 @@ const SAVINGS_LABELS = {
   perUsd: 'Rate per US dollar', salaryVsUsPercent: 'Salaries vs US (%)', onCostPercent: 'Employer costs (%)', overheadUsd: 'Office, equipment and recruiting (US$ a year)',
   serviceFeePercent: 'Avenyra service fee (%)', usSalaryUsd: 'US salary (US$ a year)', kenyaMonthlyUsd: 'Kenya salary (US$ a month)',
   qualityTitle: 'Quality heading', quality: 'Quality points', disclaimer: 'Small print', cta: 'Button text', ctaLink: 'Button link',
+  figuresOpen: 'Phones: heading over the figures (open)', figuresClosed: 'Phones: button to open the figures', marketLabel: 'Country question', roleLabel: 'Role label', teamLabel: 'Team size label',
+  overheadLabel: 'Office costs tick box', savingLabel: 'Saving heading', noSaving: 'When there is no saving', homeBar: 'Bar for the other country ({market} is its name)', kenyaBar: 'Bar for Kenya',
+  perPersonHome: 'Monthly cost, other country ({market} is its name)', perPersonKenya: 'Monthly cost, Kenya', howTitle: '“How we estimate” heading', ratesNote: 'Note on exchange rates',
 }
 
 /** The website's sums (src/components/SavingsCalculator.tsx), for the preview: yearly cost of a team, in the country's currency. */
@@ -5679,6 +5710,7 @@ const PORTAL_EVENTS = {
   shared: ['Candidates we share', 'When the team shortlists a candidate for them.'],
   reply: ['Candidates’ replies', 'When a candidate answers an email about the job.'],
   booking: ['Interview bookings', 'When a candidate picks one of the interview times offered.'],
+  vacancy: ['Vacancy updates', 'When a vacancy they posted goes live, or the team sends it back for changes.'],
 }
 
 function renderPortalSettings(box, id) {
@@ -6174,7 +6206,7 @@ function signupsPanel(d) {
       approve.disabled = true
       try {
         const r = await call(`/api/clients/signups/${u.id}`, { method: 'POST', body: JSON.stringify(pick.value === 'new' ? {} : { companyId: Number(pick.value) }) })
-        toast(`${u.name || u.email} can now use the client portal. We emailed them.`)
+        toast(`${u.name || u.email} can now use the client portal. We emailed them.${u.firstJob?.title ? ` Their vacancy “${u.firstJob.title}” is waiting for review under Vacancies.` : ''}`)
         location.hash = `#/companies/${r.companyId}`
       } catch (x) { toast(x.message, true); approve.disabled = false }
     } })
@@ -6188,7 +6220,8 @@ function signupsPanel(d) {
       h('div', { class: 'su-main' },
         h('b', { text: `${u.name || u.email}${u.company ? ` · ${u.company}` : ''}` }),
         h('span', { class: 'fine', text: `${facts} · signed up ${ago(u.at)}` }),
-        u.needs ? h('p', { class: 'su-needs', text: `Hiring for: ${u.needs}` }) : null),
+        u.needs ? h('p', { class: 'su-needs', text: `Hiring for: ${u.needs}` }) : null,
+        u.firstJob?.title ? h('p', { class: 'su-needs', text: `First vacancy written while waiting: ${u.firstJob.title}. Approving sends it to Recruitment → Vacancies for review.` }) : null),
       d.canManage ? h('div', { class: 'su-acts' }, pick, approve, decline) : null)
   }
   return h('section', { class: 'panel signups' },
@@ -6441,6 +6474,7 @@ async function renderTalent(mode = 'talent') {
       : `Everyone who has sent a CV or applied, one line per person: a candidate is a person, linked to each application they made. ${data.total} ${data.total === 1 ? 'person' : 'people'}${any ? ' match' : ''}.`,
       can('jobs.manage') ? h('button', { class: 'btn btn-quiet', type: 'button', onclick: () => openApplicationModal({ onDone: (ref) => { location.hash = `#/${ref}` } }) }, '+ Add application') : null,
       can('recruit.privacy') || canRecruit() ? h('button', { class: 'btn btn-quiet', type: 'button', onclick: showDataRequests }, 'Data requests') : null,
+      pool ? null : h('a', { class: 'btn btn-quiet', href: '#/cvs?view=all', title: 'One line per application, filtered by stage' }, icon('filter'), 'Applications by stage'),
       h('a', { class: 'btn btn-quiet', href: '#/jobs' }, icon('briefcase'), 'Vacancies')),
     search,
     h('div', { class: 'toolbar filters-row' },
@@ -7588,7 +7622,34 @@ async function renderSettingsHome() {
       can('users.manage') ? link('#/users', 'users', 'Users', 'Invite people and change their access.') : null,
       can('roles.manage') ? link('#/roles', 'shield', 'Roles and access', 'What each role can see and do.') : null,
       link('#/account', 'users', 'My account', 'Your profile, password and preferences.')),
+    // Admins: which settings anyone has changed, to see which ones could become fixed defaults.
+    state.user?.role === 'admin' ? h('div', { class: 'set-grid' },
+      h('button', { class: 'set-card', type: 'button', onclick: settingsChangesModal }, h('span', { class: 'set-ic' }, icon('activity')),
+        h('span', {}, h('b', { text: 'Changed from the default' }), h('span', { class: 'fine', text: 'Which settings differ from how the portal came, who saved them last and when.' })), h('span', { class: 'go', text: '›' }))) : null,
   ))
+}
+
+/** Every setting against its default: changed ones with who saved them and when, then the ones nobody has changed.
+ *  Settings nobody changes are candidates to become fixed defaults (and leave the Settings pages). */
+function settingsChangesModal() {
+  const d = state.settings
+  if (!d?.defaults) { toast('Settings are still loading. Try again in a moment.', true); return }
+  // Key order doesn't count as a change.
+  const norm = (v) => JSON.stringify(v, (_, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.keys(x).sort().map((k) => [k, x[k]])) : x))
+  const nice = (k) => { const w = k.replace(/([a-z0-9])([A-Z])/g, '$1 $2').toLowerCase(); return w.charAt(0).toUpperCase() + w.slice(1) }
+  const rows = Object.keys(d.defaults).map((k) => ({ k, changed: norm(d.settings[k]) !== norm(d.defaults[k]), saved: d.meta?.updated?.[k] || null }))
+  const changed = rows.filter((r) => r.changed).sort((a, b) => (b.saved?.at || '').localeCompare(a.saved?.at || ''))
+  const same = rows.filter((r) => !r.changed)
+  openModal('Settings changed from the default', h('div', { class: 'stack' },
+    h('p', { class: 'fine', text: `${changed.length} of ${rows.length} settings differ from how the portal came. A setting saved but put back to its default counts as unchanged. The activity log has each change in full.` }),
+    changed.length ? h('div', { class: 'table-wrap flat' }, h('table', { class: 'utable' },
+      h('thead', {}, h('tr', {}, h('th', { text: 'Setting' }), h('th', { text: 'Last saved by' }), h('th', { text: 'When' }))),
+      h('tbody', {}, ...changed.map((r) => h('tr', {}, h('td', {}, h('b', { text: nice(r.k) }), h('small', { class: 'fine block', text: r.k })),
+        h('td', { text: r.saved?.by || '–' }), h('td', { class: 'fine', text: r.saved?.at ? agoLong(r.saved.at) : '–' }))))))
+      : h('p', { class: 'fine', text: 'Nothing has been changed yet.' }),
+    same.length ? h('details', {}, h('summary', { text: `Never changed (${same.length})` }),
+      h('p', { class: 'fine', text: same.map((r) => nice(r.k)).join(' · ') })) : null,
+    h('div', { class: 'btn-row' }, can('activity.view') ? h('a', { class: 'btn btn-quiet', href: '#/activity', text: 'Open the activity log' }) : null)), true)
 }
 
 // ---------- Setup guide ----------
@@ -7677,8 +7738,8 @@ function renderOverview() {
     h('span', { class: 'v' }, String(value), dl ? h('span', { class: `chg ${dl.cls}`, text: dl.text }) : null),
     sub ? h('span', { class: 's', text: sub }) : null)
   const kpis = [
-    k.pending ? kpi(k.pending.value ? 'hot' : '', 'Waiting for a reply', k.pending.value, k.pending.oldest ? `Longest: ${k.pending.oldest.name}, ${agoLong(k.pending.oldest.last_inbound_at)}` : 'Everyone has had a reply', '#/inbox?view=needs_reply') : null,
-    k.followUps ? kpi(k.followUps.overdue ? 'warn' : '', 'Follow-ups due', k.followUps.value, k.followUps.overdue ? `${k.followUps.overdue} overdue` : 'None overdue', '#/inbox?view=due') : null,
+    k.pending ? kpi(k.pending.value ? 'hot' : '', 'Waiting for a reply', k.pending.value, k.pending.oldest ? `Longest: ${k.pending.oldest.name}, ${agoLong(k.pending.oldest.last_inbound_at)}` : 'Everyone has had a reply', '#/all?view=needs_reply') : null,
+    k.followUps ? kpi(k.followUps.overdue ? 'warn' : '', 'Follow-ups due', k.followUps.value, k.followUps.overdue ? `${k.followUps.overdue} overdue` : 'None overdue', '#/all?view=due') : null,
     k.enquiries && !o?.pulse ? kpi('', 'Enquiries', k.enquiries.value, `vs ${k.enquiries.previous} the ${d.days} days before`, '#/contact?view=all', delta(k.enquiries.value, k.enquiries.previous)) : null,
     k.applicants && !o?.pulse ? kpi('', 'Applicants', k.applicants.value, `${k.applicants.active} in progress now`, '#/cvs?view=all', delta(k.applicants.value, k.applicants.previous)) : null,
     k.vacancies ? kpi('', 'Open vacancies', k.vacancies.value, [k.vacancies.pending ? `${k.vacancies.pending} to approve` : '', k.vacancies.closingSoon ? `${k.vacancies.closingSoon} closing this week` : '', k.vacancies.drafts ? `${k.vacancies.drafts} drafts` : ''].filter(Boolean).join(' · ') || 'None closing soon', '#/jobs') : null,
@@ -7700,7 +7761,7 @@ function renderOverview() {
     d.groups.length ? h('div', { class: 'ac-groups' }, ...d.groups.map((g) => h('div', { class: 'ac-group' },
       h('div', { class: 'ac-h' }, h('b', { text: g.title }), g.more ? h('a', { class: 'fine', href: g.more, text: 'See all' }) : null),
       h('ul', { class: 'todo' }, ...g.items.map((it) => h('li', {}, h('a', { href: it.link },
-        h('span', { class: `avatar sm ${it.form ? `form-${it.form}` : 'task'}`, text: g.key === 'tasks' ? '✓' : g.key === 'approve' || g.key === 'closing' ? '◆' : initials(it.title) }),
+        h('span', { class: `avatar sm ${it.form ? `form-${it.form}` : 'task'}`, text: g.key === 'tasks' ? '✓' : g.key === 'approve' || g.key === 'offers' || g.key === 'closing' ? '◆' : initials(it.title) }),
         h('span', { class: 't' }, h('b', { text: it.title }), h('span', { text: it.sub })),
         h('span', { class: 'r' }, it.when ? h('span', { class: `tag ${toneTag[it.tone] || ''}`, text: when(it.when) }) : null))))))))
       : h('div', { class: 'empty' }, icon('check'), h('b', { text: 'You’re all caught up.' }), h('span', { class: 'fine', text: 'Nothing is waiting for you. New work appears here as it comes in.' })))
@@ -8225,7 +8286,7 @@ const SEARCH_PAGES = () => [
 function globalSearch(input, pop) {
   let active = -1
   let results = []
-  const go = (link) => { pop.hidden = true; input.blur(); if (link.startsWith('inbox-q:')) { state.q = link.slice(8); location.hash = inboxHash() ; if (state.page === 'inbox') refresh() } else location.hash = link }
+  const go = (link) => { pop.hidden = true; input.blur(); if (link.startsWith('inbox-q:')) { state.q = link.slice(8); location.hash = inboxHash('', false); if (state.page === 'inbox') refresh() } else location.hash = link }
   const draw = (groups, q) => {
     const pages = SEARCH_PAGES().filter(([t]) => t.toLowerCase().includes(q.toLowerCase())).slice(0, 4)
     results = []
@@ -8254,7 +8315,7 @@ function globalSearch(input, pop) {
   })
   input.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') { pop.hidden = true; input.blur() }
-    if (pop.hidden || !results.length) { if (e.key === 'Enter' && input.value.trim()) { state.q = input.value.trim(); location.hash = inboxHash() } return }
+    if (pop.hidden || !results.length) { if (e.key === 'Enter' && input.value.trim()) { state.q = input.value.trim(); location.hash = inboxHash('', false) } return }
     if (e.key === 'ArrowDown') { e.preventDefault(); active = (active + 1) % results.length; mark() }
     if (e.key === 'ArrowUp') { e.preventDefault(); active = (active - 1 + results.length) % results.length; mark() }
     if (e.key === 'Enter' && active >= 0) { e.preventDefault(); go(results[active].link) }
@@ -8462,8 +8523,15 @@ async function renderRecruitOverview() {
       k.pendingApproval ? kpi('Waiting for approval', k.pendingApproval, 'Vacancies and selections', can('jobs.publish') ? '#/jobs?filter=pending' : '#/jobs', 'warn') : null),
     h('div', { class: 'dash-grid' },
       h('div', { class: 'col-left' },
+        // Where everyone is now: the one shared stage, the same word the application, the lists and the employer portal show.
+        // Each line opens the applications list filtered to that stage; the application itself is where the work happens.
+        d.stages?.length ? h('section', { class: 'panel' },
+          h('div', { class: 'panel-h' }, h('h3', { text: 'Where everyone is now' }), h('span', { class: 'fine', text: 'Applications by current stage' })),
+          h('ul', { class: 'funnel-list big pad' }, ...d.stages.map((p) => h('li', {}, h('a', { href: `#/cvs?view=all&stage=${encodeURIComponent(p.key)}` },
+            h('span', { class: 'lbl', text: p.label }), h('b', { text: p.n }),
+            h('span', { class: 'track', 'aria-hidden': 'true' }, h('span', { class: 'fill sw-cv', style: `width:${p.n ? Math.max(3, (p.n / Math.max(1, ...d.stages.map((x) => x.n))) * 100) : 0}%` }))))))) : null,
         h('section', { class: 'panel' },
-          h('div', { class: 'panel-h' }, h('h3', { text: 'Recruitment pipeline' }), h('span', { class: 'fine', text: 'All applications' })),
+          h('div', { class: 'panel-h' }, h('h3', { text: 'Recruitment pipeline' }), h('span', { class: 'fine', text: 'How many ever reached each step' })),
           h('ul', { class: 'funnel-list big pad' }, ...d.pipeline.map((p) => h('li', {}, h('a', { href: pipeHref[p.key] },
             h('span', { class: 'lbl', text: p.label }), h('b', { text: p.n }),
             h('span', { class: 'track', 'aria-hidden': 'true' }, h('span', { class: 'fill sw-cv', style: `width:${p.n ? Math.max(3, (p.n / top) * 100) : 0}%` }))))))),
@@ -8616,7 +8684,7 @@ async function renderScreening(params = {}) {
   const shortlisted = d.items.filter((x) => x.screen_decision === 'shortlist')
   const row = (x, i) => h('tr', { class: sel.has(x.ref) ? 'selected' : null },
     d.canEdit ? h('td', { class: 'pick' }, h('input', { type: 'checkbox', 'aria-label': `Select ${x.name}`, checked: sel.has(x.ref) ? true : null, onchange: (e) => { if (e.target.checked) sel.add(x.ref); else sel.delete(x.ref); redraw() } })) : null,
-    h('td', {}, h(x.blind ? 'span' : 'a', { class: 'cell-main', href: x.blind ? null : `#/candidates/${x.contact_id}` }, h('span', { class: 'avatar xs form-cv', text: x.blind ? '?' : initials(x.name) }),
+    h('td', {}, h(x.blind ? 'span' : 'a', { class: 'cell-main', href: x.blind ? null : `#/${x.ref}` }, h('span', { class: 'avatar xs form-cv', text: x.blind ? '?' : initials(x.name) }),
       h('span', {}, h('b', { text: x.name }), h('small', { class: 'fine block', text: [x.location, x.experience ? `${x.experience} experience` : '', x.qualification].filter(Boolean).join(' · ') || x.email }))),
       x.flags ? h('span', { class: 'tag tag-due', title: x.flags, text: 'Check answers' }) : null,
       x.knockouts?.length ? h('span', { class: 'tag tag-hot', title: x.knockouts.join('; '), text: 'Did not meet' }) : null),
@@ -11019,15 +11087,32 @@ function filesCard(e) {
  * "Open as" (admins): opens an employer's or job seeker's portal as them, in this tab, to see what they
  * see and act for them. The portal shows a banner with the way back; the log names you on all of it.
  */
+/** Open someone's portal as them. Staff then see personal data, so a short reason is asked for first and kept in
+ *  the security log with the visit (Activity → Security events). */
 async function openAs(account) {
   const side = account.kind === 'applicant' ? 'job seeker' : 'employer'
-  if (!confirm(`Open ${account.name || account.email}'s ${side} portal as them?
-
-What you do there is done for them and logged with your name. It lasts 2 hours, or until you go back to the team portal.`)) return
-  try {
-    const r = await call(`/api/clients/open-as/${account.id}`, { method: 'POST', body: '{}' })
-    location.assign(`/?as=${r.side}`)
-  } catch (x) { toast(x.message, true) }
+  const who = account.name || account.email
+  const reasons = ['They asked for help', 'Checking a problem they reported', 'Setting up their account', 'Checking what they see']
+  const pick = h('select', { 'aria-label': 'Reason' }, ...options([['', 'Choose a reason…'], ...reasons.map((r) => [r, r]), ['other', 'Something else…']], ''))
+  const note = h('input', { type: 'text', maxlength: '200', placeholder: 'A few words (required for “Something else”)', 'aria-label': 'More detail' })
+  const err = h('p', { class: 'error', role: 'alert' })
+  const close = openModal(`Open ${who}’s portal`, h('form', { class: 'stack', onsubmit: async (ev) => {
+    ev.preventDefault()
+    const extra = note.value.trim()
+    if (!pick.value) return fill(err, 'Choose a reason.')
+    if (pick.value === 'other' && extra.length < 5) return fill(err, 'Say in a few words why you are opening it.')
+    const reason = pick.value === 'other' ? extra : extra ? `${pick.value}: ${extra}` : pick.value
+    try {
+      const r = await call(`/api/clients/open-as/${account.id}`, { method: 'POST', body: JSON.stringify({ reason }) })
+      close(); location.assign(`/?as=${r.side}`)
+    } catch (x) { fill(err, x.message) }
+  } },
+    h('p', { class: 'fine', text: `You will see their ${side} portal as they do. What you do there is done for them and logged with your name. It lasts 2 hours, or until you go back to the team portal.` }),
+    h('label', { class: 'field' }, 'Why are you opening it?', pick),
+    h('label', { class: 'field' }, 'More detail (optional)', note),
+    h('p', { class: 'fine', text: 'The reason is kept in the security log with this visit.' }),
+    err,
+    h('div', { class: 'btn-row' }, h('button', { class: 'btn btn-quiet', type: 'button', onclick: () => close() }, 'Cancel'), h('button', { class: 'btn btn-primary', type: 'submit' }, 'Open their portal'))))
 }
 const openAsBtn = (account, cls = 'link-btn') => state.user?.role === 'admin' && account.status !== 'disabled' && account.status !== 'paused'
   ? h('button', { class: cls, type: 'button', title: 'See their portal exactly as they do, and act for them', onclick: () => openAs(account) }, 'Open as them') : null
@@ -11075,7 +11160,7 @@ function clientPortalPanel(companyId, company) {
             : h('a', { class: 'btn btn-quiet btn-small', href: d.portal, target: '_blank', rel: 'noopener' }, 'Open the portal', h('span', { 'aria-hidden': 'true', text: ' ↗' }))
         })()),
       h('div', { class: 'pad cp-body' },
-        h('p', { class: 'fine cp-intro', text: `People at ${company.name} sign in to follow their vacancies, move candidates through their own pipeline, rate them, propose interview times and post new vacancies (which wait for your review before they go live).` }),
+        h('p', { class: 'fine cp-intro', text: `People at ${company.name} sign in to follow their vacancies, move candidates through the stages (the same ones you see here), rate them, propose interview times and post new vacancies (which wait for your review before they go live).` }),
         planSection(companyId, company, d, draw),
         h('div', { class: 'cp-sect' },
           h('h4', { text: 'What they see of the applicants' }),
@@ -11203,7 +11288,7 @@ function clientCard(e) {
             : [h('button', { class: 'btn btn-primary btn-small', type: 'button', text: 'Share with client', onclick: () => set(true, false) }),
               d.canShareCv && d.hasCv ? h('button', { class: 'btn btn-quiet btn-small', type: 'button', text: 'Share with the CV', onclick: () => set(true, true) }) : null]) : null,
         d.shared ? h('p', { class: 'fine', text: 'They see the name, location, experience, education, skills and summary: never your notes or scores, nor contact details unless the CV is shared or the company has full access.' }) : null,
-        d.clientStage ? h('p', { class: 'fine' }, 'In their pipeline: ', h('b', { text: d.clientStage })) : null,
+        // One stage per application: the employer sees this application's own stage, under their column names.
         d.feedback.length ? h('ul', { class: 'client-fb' }, ...d.feedback.map((f) => h('li', {},
           h('span', { class: `tag fb-${f.decision}`, text: f.label }), h('span', { class: 'fine', text: ` ${f.author} · ${agoLong(f.created_at)}` }), f.note ? h('div', { class: 'fb-note', text: f.note }) : null))) : null)))
   }
@@ -11211,332 +11296,5 @@ function clientCard(e) {
   return box
 }
 
-// ---------- System (Admin): what changed, what is being worked on, and maintenance ----------
-const SYS_STATUS = [['planned', 'Planned'], ['in-progress', 'In progress'], ['testing', 'Testing'], ['done', 'Done']]
-async function renderSystem() {
-  const box = document.getElementById('content')
-  if (state.user?.role !== 'admin') { fill(box, emptyCard('You don’t have access to System: it is for admins only.')); return }
-  let d
-  try { d = await call('/api/system') } catch (e) { if (e.message !== 'signed out') fill(box, emptyCard(e.message)); return }
-  if (state.page !== 'system') return
-  const again = () => renderSystem()
-  const downList = d.modules.filter((m) => d.down[m.key])
-  const banner = downList.length ? h('div', { class: 'sys-banner', role: 'status' }, icon('alert'),
-    h('span', {}, h('b', { text: 'Down for maintenance now: ' }), downList.map((m) => m.label).join(', '), '. Admins can still use everything, to check the update.')) : null
-
-  // ----- Maintenance -----
-  const takeDown = (m) => {
-    const msg = h('textarea', { rows: 3, maxlength: 400, text: m.message || 'We’re making some improvements. Please come back shortly.' })
-    const until = h('input', { type: 'datetime-local' })
-    const go = h('button', { class: 'btn btn-primary', type: 'button', text: `Take down ${m.label.toLowerCase()}` })
-    const close = openModal(`Take down: ${m.label}`, h('div', { class: 'stack' },
-      h('p', { class: 'muted', text: m.desc }),
-      h('label', { class: 'field' }, 'Message people see', msg, h('span', { class: 'hint', text: 'Shown on the page and to anyone who tries to use it.' })),
-      h('label', { class: 'field' }, 'Back by (optional)', until, h('span', { class: 'hint', text: 'It comes back by itself at this time. Leave empty to bring it back yourself.' })),
-      m.key === 'all' || m.key === 'team' ? h('p', { class: 'sys-warn', text: 'Everyone except admins is stopped at once. Unsaved work on their pages can be lost, so warn the team first.' }) : null,
-      h('div', { class: 'btn-row' }, go, h('button', { class: 'btn btn-quiet', type: 'button', text: 'Cancel', onclick: () => close() }))))
-    go.addEventListener('click', () => act(async () => {
-      await call('/api/system/maintenance', { method: 'PUT', checked: true, body: JSON.stringify({ module: m.key, on: true, message: msg.value, until: until.value ? new Date(until.value).toISOString() : '' }) })
-      close()
-    }, `${m.label} is down for maintenance`, again))
-  }
-  const bringBack = (m) => act(() => call('/api/system/maintenance', { method: 'PUT', body: JSON.stringify({ module: m.key, on: false, message: m.message }) }), `${m.label} is back online`, again)
-  const maint = () => h('div', { class: 'stack' },
-    h('p', { class: 'muted', text: 'Switch off a part of the system while it is being updated. People see your message instead; admins can still get in to check the update. Payments already sent are always recorded.' }),
-    h('div', { class: 'sys-mods' }, ...d.modules.map((m) => {
-      const down = d.down[m.key]
-      const viaAll = !down && d.down.all && m.key !== 'all'
-      return h('article', { class: `sys-mod${down ? ' down' : ''}${m.key === 'all' ? ' all' : ''}` },
-        h('div', { class: 'sys-mod-t' },
-          h('b', { text: m.label }),
-          h('span', { class: `sys-pill ${down ? 'down' : viaAll ? 'via' : 'up'}`, text: down ? 'Down' : viaAll ? 'Down (everything)' : 'Online' })),
-        h('p', { class: 'fine', text: m.desc }),
-        down ? h('p', { class: 'sys-msg' }, h('span', { text: `“${down.message}”` }), h('small', { text: `${down.until ? `Back by ${new Date(down.until).toLocaleString()}` : 'Until switched back on'} · ${m.by || ''}` })) : null,
-        h('div', { class: 'btn-row' }, down
-          ? h('button', { class: 'btn btn-primary btn-small', type: 'button', text: 'Bring back online', onclick: () => bringBack(m) })
-          : h('button', { class: `btn ${m.key === 'all' ? 'btn-danger' : 'btn-quiet'} btn-small`, type: 'button', text: m.key === 'all' ? 'Take everything down…' : 'Take down…', onclick: () => takeDown(m) })))
-    })))
-
-  // ----- Changes -----
-  let ongoing = d.ongoing.map((x) => ({ ...x }))
-  const saveOngoing = (msg) => act(async () => { ongoing = (await call('/api/system/changes', { method: 'PUT', checked: true, body: JSON.stringify({ ongoing }) })).ongoing; d.ongoing = ongoing }, msg, again)
-  const editChange = (c) => {
-    const x = c || { title: '', area: '', status: 'in-progress', note: '', due: '' }
-    const title = h('input', { value: x.title, maxlength: 160, required: true, placeholder: 'e.g. Pay invoices by M-Pesa' })
-    const area = h('input', { value: x.area, maxlength: 60, placeholder: 'e.g. Payments, Website, Employer portal' })
-    const status = h('select', {}, ...SYS_STATUS.map(([k, l]) => h('option', { value: k, text: l, selected: x.status === k })))
-    const due = h('input', { type: 'date', value: x.due || '' })
-    const note = h('textarea', { rows: 3, maxlength: 1000, text: x.note || '' })
-    const close = openModal(c ? 'Edit change' : 'Add a change', h('div', { class: 'stack' },
-      h('label', { class: 'field' }, 'What is changing', title),
-      h('div', { class: 'grid-2' }, h('label', { class: 'field' }, 'Part of the system', area), h('label', { class: 'field' }, 'Status', status)),
-      h('label', { class: 'field' }, 'Expected (optional)', due),
-      h('label', { class: 'field' }, 'Notes', note),
-      h('div', { class: 'btn-row' },
-        h('button', { class: 'btn btn-primary', type: 'button', text: 'Save', onclick: () => {
-          if (!title.value.trim()) { title.focus(); return }
-          const next = { ...x, title: title.value.trim(), area: area.value.trim(), status: status.value, due: due.value, note: note.value.trim(), by: x.by || state.user.name, at: new Date().toISOString() }
-          ongoing = c ? ongoing.map((y) => (y === c ? next : y)) : [next, ...ongoing]
-          close(); saveOngoing(c ? 'Change updated' : 'Change added')
-        } }),
-        c ? h('button', { class: 'btn btn-quiet danger', type: 'button', text: 'Remove', onclick: () => { ongoing = ongoing.filter((y) => y !== c); close(); saveOngoing('Change removed') } }) : null,
-        h('button', { class: 'btn btn-quiet', type: 'button', text: 'Cancel', onclick: () => close() }))))
-  }
-  const work = () => h('div', { class: 'stack' },
-    h('div', { class: 'row-between' }, h('p', { class: 'muted', text: 'What is being built or fixed, so the team knows what to expect. Move a change along as it goes.' }),
-      h('button', { class: 'btn btn-primary btn-small', type: 'button', onclick: () => editChange(null) }, icon('plus'), 'Add a change')),
-    h('div', { class: 'sys-lanes' }, ...SYS_STATUS.map(([k, l]) => {
-      const list = ongoing.filter((x) => x.status === k)
-      return h('section', { class: `sys-lane st-${k}` },
-        h('div', { class: 'sys-lane-h' }, h('b', { text: l }), h('span', { class: 'c', text: list.length })),
-        ...list.map((c) => h('button', { class: 'sys-card', type: 'button', onclick: () => editChange(c) },
-          c.area ? h('span', { class: 'area', text: c.area }) : null,
-          h('b', { text: c.title }),
-          c.note ? h('span', { class: 'fine', text: c.note }) : null,
-          h('span', { class: 'fine sys-card-f', text: [c.due ? `Expected ${c.due}` : '', c.by].filter(Boolean).join(' · ') }))),
-        list.length ? null : h('p', { class: 'fine sys-empty', text: 'Nothing here' }))
-    })))
-  const recent = () => h('div', { class: 'stack' },
-    h('div', { class: 'row-between' }, h('p', { class: 'muted', text: 'Changes made in the portal: settings, security, the website, connections and users.' }),
-      can('activity.view') ? h('a', { class: 'btn btn-quiet btn-small', href: '#/activity', text: 'Full activity log' }) : null),
-    d.recent.length ? h('ol', { class: 'sys-time' }, ...d.recent.map((a) => h('li', {},
-      h('span', { class: `sys-dot c-${a.category}` }),
-      h('div', {}, h('b', { text: a.summary }), h('span', { class: 'fine', text: `${a.actor} · ${agoLong(a.created_at)} · ${a.category}` }))))) : emptyCard('No changes yet.'))
-  const released = () => h('div', { class: 'stack' },
-    h('p', { class: 'muted', text: 'Every update to the portal and the website, newest first. “Ready, not yet released” is finished and waiting for the next release.' }),
-    ...d.releases.map((r, i) => h('details', { class: 'sys-rel', open: i < 2 ? true : null },
-      h('summary', {}, h('b', { text: r.version === 'Unreleased' ? 'Ready, not yet released' : `Version ${r.version}` }), r.date ? h('span', { class: 'fine', text: r.date }) : null,
-        h('span', { class: 'c', text: r.sections.reduce((n, s) => n + s.items.length, 0) })),
-      ...r.sections.map((s) => h('div', { class: 'sys-rel-s' }, h('span', { class: `sys-kind k-${s.kind.toLowerCase()}`, text: s.kind }),
-        h('ul', {}, ...s.items.map((t) => { const m = t.match(/^\*\*(.+?)\*\*:?\s*(.*)$/); return h('li', {}, m ? [h('b', { text: m[1].replace(/:$/, '') }), m[2] ? ` ${m[2].replace(/\*\*/g, '').replace(/\*/g, '')}` : ''] : t.replace(/\*\*/g, '').replace(/\*/g, '')) })))))))
-
-  // ----- Check before changes: require the confirmation box, portal by portal -----
-  const CONFIRM_SIDES = [['team', 'Team portal', 'Everyone on the team, admins included.'], ['employer', 'Employer portal', 'Employers’ managers and viewers.'], ['applicant', 'Job seeker portal', 'Job seekers in their account.']]
-  const CONFIRM_LEVELS = [['choice', 'Each person chooses', 'The box asks before important actions; each person can change that, or switch it off.'],
-    ['important', 'Always before important actions', 'Sending, deleting, publishing, approving, moving, payments and access. Nobody can switch it off.'],
-    ['all', 'Before every change', 'Every save, too, naming what is being changed. Nobody can switch it off.']]
-  const confirmTab = () => {
-    const pol = { ...(d.confirm || {}) }
-    const save = (k, v) => act(async () => { d.confirm = (await call('/api/system/confirm', { method: 'PUT', checked: true, body: JSON.stringify({ [k]: v }) })).confirm }, 'Saved. It applies the next time each page opens.', again)
-    return h('div', { class: 'stack' },
-      h('p', { class: 'muted', text: 'Before a change is made, a short box says what is about to happen, and what is being changed, with Continue and Cancel. Require it here so nobody changes anything without seeing what it does. Every change is still recorded in the activity log, with who made it.' }),
-      ...CONFIRM_SIDES.map(([k, label, who]) => h('section', { class: 'card sys-conf' },
-        h('div', { class: 'sys-conf-h' }, h('b', { text: label }), h('span', { class: 'fine', text: who })),
-        h('div', { class: 'sys-conf-opts', role: 'radiogroup', 'aria-label': `${label}: when to ask` }, ...CONFIRM_LEVELS.map(([v, t, sub]) => h('button', {
-          type: 'button', role: 'radio', 'aria-checked': String((pol[k] || 'choice') === v), class: `sys-conf-opt${(pol[k] || 'choice') === v ? ' on' : ''}`,
-          onclick: () => { if ((pol[k] || 'choice') !== v) save(k, v) },
-        }, h('span', { class: 'sys-radio' }), h('span', {}, h('b', { text: t }), h('small', { text: sub }))))))))
-  }
-
-  fill(box, h('div', { class: 'stack' },
-    pageHead('System', 'What has changed, what is being worked on, and taking parts down for an update.'),
-    banner,
-    subTabs('system', [
-      ['maintenance', 'Maintenance', maint, downList.length || ''],
-      ['confirm', 'Check before changes', confirmTab],
-      ['work', 'In progress', work, ongoing.filter((x) => x.status !== 'done').length || ''],
-      ['recent', 'Recent changes', recent],
-      ['released', 'Released', released],
-    ])))
-}
-
-// ---------- Billing (Admin): invoices to employers, payments, and the payment connection ----------
-const billMoney = (n, cur = 'KES') => `${cur} ${Math.round(Number(n) || 0).toLocaleString()}`
-const INV_STATUS = { draft: ['Draft', 'muted'], open: ['Waiting for payment', 'warn'], paid: ['Paid', 'ok'], void: ['Cancelled', 'muted'], refunded: ['Refunded', 'muted'] }
-const invTag = (i) => i.overdue ? h('span', { class: 'bill-tag bad', text: 'Overdue' }) : h('span', { class: `bill-tag ${INV_STATUS[i.status]?.[1] || ''}`, text: INV_STATUS[i.status]?.[0] || i.status })
-const PAY_METHOD = { mpesa: 'M-Pesa', card: 'Card', manual: 'Bank or cheque' }
-async function renderBilling() {
-  const box = document.getElementById('content')
-  if (!can('billing.manage')) { fill(box, emptyCard('Billing needs the “Billing” permission.')); return }
-  const f = state.billFilter || (state.billFilter = { status: '', company: '' })
-  let d
-  try { d = await call(`/api/billing?${new URLSearchParams(Object.entries(f).filter(([, v]) => v))}`) } catch (e) { if (e.message !== 'signed out') fill(box, emptyCard(e.message)); return }
-  if (state.page !== 'billing') return
-  const cur = d.terms.currency
-  const again = () => renderBilling()
-
-  // A new invoice: by hand, or for a hired candidate (pre-filled).
-  const newInvoice = (pre = {}) => {
-    const company = h('select', { required: true }, h('option', { value: '', text: 'Choose the employer…' }), ...d.companies.map((c) => h('option', { value: c.id, text: c.name, selected: String(pre.company_id) === String(c.id) })))
-    const kind = h('select', {}, ...[['placement', 'Placement fee'], ['plan', 'Plan subscription'], ['other', 'Something else']].map(([k, l]) => h('option', { value: k, text: l, selected: (pre.kind || 'other') === k })))
-    const plan = h('select', {}, ...(d.plans || []).map((p) => h('option', { value: p.key, text: p.name })))
-    const months = h('select', {}, ...d.terms.terms.map((m) => h('option', { value: m, text: `${m} month${m === 1 ? '' : 's'}` })))
-    const planRow = h('div', { class: 'grid-2' }, h('label', { class: 'field' }, 'Plan', plan), h('label', { class: 'field' }, 'Months', months))
-    const desc = h('input', { maxlength: 300, value: pre.description || '', placeholder: 'e.g. Placement: Jane W., Finance Officer' })
-    const amount = h('input', { type: 'number', min: 1, step: 1, value: pre.amount || '', placeholder: '0' })
-    const due = h('input', { type: 'date' })
-    const note = h('textarea', { rows: 2, maxlength: 1000, placeholder: 'Shown on the invoice (optional)' })
-    const send = h('input', { type: 'checkbox', checked: true })
-    const syncPlan = () => { planRow.hidden = kind.value !== 'plan'; if (kind.value === 'plan') { const p = d.terms.planPrices[plan.value] || 0; if (p) amount.value = p * Number(months.value); if (!desc.value || desc.dataset.auto) { desc.value = `${plan.selectedOptions[0]?.textContent || plan.value} plan, ${months.value} month${months.value === '1' ? '' : 's'}`; desc.dataset.auto = '1' } } }
-    ;[kind, plan, months].forEach((x) => x.addEventListener('change', syncPlan)); syncPlan()
-    const go = h('button', { class: 'btn btn-primary', type: 'button', text: 'Create invoice' })
-    send.addEventListener('change', () => { go.textContent = send.checked ? 'Create and send' : 'Save as draft' }); go.textContent = 'Create and send'
-    const close = openModal('New invoice', h('div', { class: 'stack' },
-      h('div', { class: 'grid-2' }, h('label', { class: 'field' }, 'Employer', company), h('label', { class: 'field' }, 'For', kind)),
-      planRow,
-      h('label', { class: 'field' }, 'Description', desc),
-      h('div', { class: 'grid-2' }, h('label', { class: 'field' }, `Amount (${cur}, with ${d.terms.vatPercent}% VAT)`, amount), h('label', { class: 'field' }, 'Due (optional)', due, h('span', { class: 'hint', text: `Default: ${d.terms.dueDays} days` }))),
-      h('label', { class: 'field' }, 'Note', note),
-      h('label', { class: 'check' }, send, 'Email it to the employer’s managers now, with a link to pay'),
-      h('div', { class: 'btn-row' }, go, h('button', { class: 'btn btn-quiet', type: 'button', text: 'Cancel', onclick: () => close() }))))
-    go.addEventListener('click', () => act(async () => {
-      const r = await call('/api/billing/invoices', { method: 'POST', body: JSON.stringify({ company_id: Number(company.value), kind: kind.value, plan: plan.value, months: Number(months.value), description: desc.value, amount: Number(amount.value), due_on: due.value, note: note.value, send: send.checked, enquiry_id: pre.enquiry_id || null }) })
-      close()
-      toast(r.invoice.status === 'open' ? `Invoice ${r.invoice.number} sent${r.emailed ? ` to ${r.emailed} manager${r.emailed === 1 ? '' : 's'}` : ' (no managers to email yet)'}` : `Draft ${r.invoice.number} saved`)
-    }, '', again))
-  }
-
-  // One invoice: its payments and what can be done with it.
-  const openInvoice = async (id) => {
-    let i
-    try { i = (await call(`/api/billing/invoices/${id}`)).invoice } catch (e) { toast(e.message, true); return }
-    const post = (what, body, msg) => act(async () => { await call(`/api/billing/invoices/${id}/${what}`, { method: 'POST', body: JSON.stringify(body || {}) }); close() }, msg, again)
-    const recAmount = h('input', { type: 'number', min: 1, value: i.due || '' })
-    const recRef = h('input', { maxlength: 60, placeholder: 'Bank reference or cheque number' })
-    const record = h('details', { class: 'bill-record' }, h('summary', { text: 'Record a bank transfer or cheque' }),
-      h('div', { class: 'stack' }, h('div', { class: 'grid-2' }, h('label', { class: 'field' }, `Amount received (${i.currency})`, recAmount), h('label', { class: 'field' }, 'Reference', recRef)),
-        h('button', { class: 'btn btn-primary btn-small', type: 'button', text: 'Record payment', onclick: () => post('record', { amount: Number(recAmount.value), receipt: recRef.value }, 'Payment recorded') })))
-    // Giving money back: card through Paystack; M-Pesa and bank recorded once sent.
-    const refund = (p) => {
-      const amt = h('input', { type: 'number', min: 1, max: p.refundable, value: p.refundable })
-      const why = h('input', { maxlength: 300, placeholder: 'e.g. Plan cancelled within the first week' })
-      const ref = h('input', { maxlength: 60, placeholder: p.method === 'mpesa' ? 'M-Pesa transaction code of the money sent back' : 'Bank reference' })
-      const go = h('button', { class: 'btn btn-primary', type: 'button', text: p.method === 'card' ? 'Refund through Paystack' : 'Record the refund' })
-      const close2 = openModal('Refund a payment', h('div', { class: 'stack' },
-        h('p', { class: 'muted', text: p.method === 'card' ? 'Paystack sends the money back to the card. It usually arrives in 5 to 10 working days.' : p.method === 'mpesa' ? 'First send the money back from your M-Pesa business account (M-Pesa org portal), then record it here with its transaction code.' : 'First send the money back by bank, then record it here.' }),
-        h('div', { class: 'grid-2' }, h('label', { class: 'field' }, `Amount (${p.currency}), up to ${billMoney(p.refundable, p.currency)}`, amt), p.method === 'card' ? null : h('label', { class: 'field' }, 'Reference', ref)),
-        h('label', { class: 'field' }, 'Reason (sent to the employer)', why),
-        h('div', { class: 'btn-row' }, go, h('button', { class: 'btn btn-quiet', type: 'button', text: 'Cancel', onclick: () => close2() }))))
-      go.addEventListener('click', () => act(async () => { await call(`/api/billing/payments/${p.id}/refund`, { method: 'POST', body: JSON.stringify({ amount: Number(amt.value), reason: why.value, receipt: ref.value }) }); close2(); close() }, 'Refund recorded', again))
-    }
-    const close = openModal(`Invoice ${i.number}`, h('div', { class: 'stack' },
-      h('div', { class: 'bill-head' }, h('div', {}, h('b', { text: i.company }), h('p', { class: 'muted', text: i.description })), invTag(i)),
-      h('div', { class: 'bill-sums' },
-        h('div', {}, h('span', { class: 'fine', text: 'Amount' }), h('b', { text: billMoney(i.amount, i.currency) })),
-        h('div', {}, h('span', { class: 'fine', text: 'Paid' }), h('b', { text: billMoney(i.paid, i.currency) })),
-        h('div', {}, h('span', { class: 'fine', text: 'Still due' }), h('b', { text: billMoney(i.due, i.currency) })),
-        h('div', {}, h('span', { class: 'fine', text: 'Due date' }), h('b', { text: i.due_on || '–' }))),
-      i.tax ? h('p', { class: 'fine', text: `Includes VAT of ${billMoney(i.tax, i.currency)}.` }) : null,
-      i.refunded ? h('p', { class: 'fine', text: `Refunded so far: ${billMoney(i.refunded, i.currency)}.` }) : null,
-      i.payments?.length ? h('table', { class: 'utable' }, h('thead', {}, h('tr', {}, ...['When', 'How', 'Amount', 'Result', 'Reference', ''].map((t) => h('th', { text: t })))),
-        h('tbody', {}, ...i.payments.map((p) => h('tr', {}, h('td', { text: agoLong(p.paid_at || p.created_at) }), h('td', { text: p.amount < 0 ? `Refund (${PAY_METHOD[p.method] || p.method})` : PAY_METHOD[p.method] || p.method }),
-          h('td', { text: `${p.amount < 0 ? '−' : ''}${billMoney(Math.abs(p.amount), p.currency)}` }),
-          h('td', {}, h('span', { class: `bill-tag ${p.amount < 0 ? 'muted' : p.status === 'paid' ? 'ok' : p.status === 'failed' ? 'bad' : 'warn'}`, title: p.note || '', text: p.amount < 0 ? 'Refunded' : p.status === 'paid' ? 'Paid' : p.status === 'failed' ? (p.failure || 'Failed') : 'Waiting' })),
-          h('td', { class: 'fine', text: p.receipt || '–' }),
-          h('td', {}, p.status === 'paid' && p.amount > 0 && p.refundable > 0 ? h('button', { class: 'link-btn', type: 'button', text: 'Refund…', onclick: () => refund(p) }) : null)))))
-        : h('p', { class: 'fine', text: 'No payments yet.' }),
-      i.status === 'open' ? record : null,
-      h('div', { class: 'btn-row' },
-        i.status === 'draft' ? h('button', { class: 'btn btn-primary', type: 'button', text: 'Send to the employer', onclick: () => post('send', {}, 'Invoice sent') }) : null,
-        h('a', { class: 'btn btn-quiet', href: `/api/billing/invoices/${i.id}/pdf`, download: '' }, icon('download'), i.status === 'paid' || i.status === 'refunded' ? 'Receipt (PDF)' : 'Invoice (PDF)'),
-        i.status === 'open' ? h('button', { class: 'btn btn-quiet', type: 'button', text: 'Email it again', onclick: () => post('send', {}, 'Invoice emailed again') }) : null,
-        i.payments?.some((p) => p.status === 'pending') ? h('button', { class: 'btn btn-quiet', type: 'button', text: 'Check waiting payments', onclick: () => post('check', {}, 'Checked with the provider') }) : null,
-        i.status !== 'paid' && i.status !== 'void' && !i.paid ? h('button', { class: 'btn btn-quiet danger', type: 'button', text: 'Cancel invoice', onclick: () => post('void', { reason: '' }, 'Invoice cancelled') }) : null)), true)
-  }
-
-  // ----- tabs -----
-  const maxM = Math.max(1, ...d.months.map((m) => m.collected))
-  const overview = () => h('div', { class: 'stack' },
-    h('div', { class: 'bill-tiles' },
-      h('div', { class: 'bill-tile' }, h('span', { text: 'Collected this month' }), h('b', { text: billMoney(d.totals.month, cur) })),
-      h('div', { class: 'bill-tile' }, h('span', { text: 'Collected this year' }), h('b', { text: billMoney(d.totals.year, cur) })),
-      h('div', { class: 'bill-tile' }, h('span', { text: 'Waiting to be paid' }), h('b', { text: billMoney(d.totals.owed, cur) })),
-      h('div', { class: `bill-tile${d.totals.overdueCount ? ' bad' : ''}` }, h('span', { text: 'Overdue' }), h('b', { text: billMoney(d.totals.overdue, cur) }), h('small', { text: `${d.totals.overdueCount} invoice${d.totals.overdueCount === 1 ? '' : 's'}` }))),
-    h('section', { class: 'card bill-chart' }, h('div', { class: 'row-between' }, h('b', { text: 'Collected each month' }), h('span', { class: 'fine', text: d.byMethod.filter((x) => x.amount).map((x) => `${PAY_METHOD[x.method]} ${billMoney(x.amount, cur)}`).join(' · ') || 'No payments this year yet' })),
-      h('div', { class: 'bill-bars', role: 'img', 'aria-label': 'Money collected each month for the last 12 months' }, ...d.months.map((m) => h('div', { class: 'bill-bar', title: `${monthName(m.month)}: ${billMoney(m.collected, cur)}` },
-        h('span', { class: 'v', style: `height:${Math.max(m.collected ? 3 : 0, (m.collected / maxM) * 100)}%` }), h('small', { text: monthName(m.month) }))))),
-    d.toInvoice.length ? h('div', { class: 'status-line' }, `${d.toInvoice.length} hired candidate${d.toInvoice.length === 1 ? ' has' : 's have'} no placement invoice yet. `, h('button', { class: 'link-btn', type: 'button', text: 'See them', onclick: () => { state.sub.billing = 'hired'; again() } })) : null)
-  const invoices = () => h('div', { class: 'stack' },
-    h('div', { class: 'row-between' },
-      h('div', { class: 'btn-row' },
-        h('select', { 'aria-label': 'Status', onchange: (e) => { f.status = e.target.value; again() } }, ...[['', 'All invoices'], ['open', 'Waiting for payment'], ['overdue', 'Overdue'], ['paid', 'Paid'], ['draft', 'Drafts'], ['void', 'Cancelled']].map(([k, l]) => h('option', { value: k, text: l, selected: f.status === k }))),
-        h('select', { 'aria-label': 'Employer', onchange: (e) => { f.company = e.target.value; again() } }, h('option', { value: '', text: 'Every employer' }), ...d.companies.map((c) => h('option', { value: c.id, text: c.name, selected: String(f.company) === String(c.id) }))))),
-    d.invoices.length ? h('div', { class: 'table-wrap flat' }, h('table', { class: 'utable bill-table' },
-      h('thead', {}, h('tr', {}, ...['Invoice', 'Employer', 'For', 'Amount', 'Still due', 'Due', 'Status'].map((t) => h('th', { text: t })))),
-      h('tbody', {}, ...d.invoices.map((i) => h('tr', { class: 'click', tabindex: 0, onclick: () => openInvoice(i.id), onkeydown: (e) => { if (e.key === 'Enter') openInvoice(i.id) } },
-        h('td', {}, h('b', { text: i.number })), h('td', { text: i.company }), h('td', { class: 'fine', text: i.description }),
-        h('td', { text: billMoney(i.amount, i.currency) }), h('td', { text: i.status === 'open' ? billMoney(i.due, i.currency) : '–' }), h('td', { class: 'fine', text: i.due_on || '–' }), h('td', {}, invTag(i))))))) : emptyCard(f.status || f.company ? 'No invoices match.' : 'No invoices yet. Employers can renew their plan from their portal, or create one here.'))
-  const hired = () => h('div', { class: 'stack' },
-    h('p', { class: 'muted', text: `Candidates moved to Hired on an employer’s vacancy, with no placement invoice yet. The fee is suggested from the latest offer (${d.terms.placementFee.kind === 'percent' ? `${d.terms.placementFee.value}% of the yearly salary` : billMoney(d.terms.placementFee.value, cur)}); you can change it.` }),
-    d.toInvoice.length ? h('div', { class: 'table-wrap flat' }, h('table', { class: 'utable' },
-      h('thead', {}, h('tr', {}, ...['Candidate', 'Vacancy', 'Employer', 'Hired', 'Suggested fee', ''].map((t) => h('th', { text: t })))),
-      h('tbody', {}, ...d.toInvoice.map((x) => h('tr', {},
-        h('td', {}, h('a', { href: `#/${x.ref}`, text: x.name })), h('td', { text: x.title }), h('td', { text: x.company }), h('td', { class: 'fine', text: agoLong(x.updated_at) }),
-        h('td', {}, x.suggested ? billMoney(x.suggested, cur) : '–', h('small', { class: 'fine bill-basis', text: { offer: 'From the offer', vacancy: 'From the vacancy’s salary', fixed: d.terms.placementFee.kind === 'fixed' ? 'Fixed fee' : 'Minimum fee', none: 'No salary on the offer or vacancy' }[x.basis] || '' })),
-        h('td', {}, h('button', { class: 'btn btn-quiet btn-small', type: 'button', text: 'Invoice', onclick: () => newInvoice({ company_id: x.company_id, kind: 'placement', description: `Placement: ${x.name}, ${x.title}`, amount: x.suggested || '', enquiry_id: x.id }) }))))))) : emptyCard('Everyone hired has been invoiced.'))
-  const setup = () => {
-    const t = d.terms
-    const ro = !d.canSetUp
-    const prices = Object.fromEntries((d.plans || []).map((p) => [p.key, p.name]))
-    const planKeys = [...new Set([...Object.keys(prices), ...Object.keys(t.planPrices)])]
-    const priceIn = Object.fromEntries(planKeys.map((k) => [k, h('input', { type: 'number', min: 0, value: t.planPrices[k] || '', placeholder: 'Not sold online', disabled: ro })]))
-    const fee = h('input', { type: 'number', min: 0, value: t.placementFee.value, disabled: ro })
-    const feeKind = h('select', { disabled: ro }, h('option', { value: 'percent', text: '% of yearly salary', selected: t.placementFee.kind === 'percent' }), h('option', { value: 'fixed', text: `Fixed amount (${cur})`, selected: t.placementFee.kind === 'fixed' }))
-    const dueDays = h('input', { type: 'number', min: 0, max: 90, value: t.dueDays, disabled: ro })
-    const feeMin = h('input', { type: 'number', min: 0, value: t.placementMin || '', placeholder: 'No minimum', disabled: ro })
-    const remind = h('input', { type: 'checkbox', checked: t.reminders !== false, disabled: ro })
-    const vat = h('input', { type: 'number', min: 0, max: 30, step: 0.5, value: t.vatPercent, disabled: ro })
-    const prefix = h('input', { maxlength: 8, value: t.prefix, disabled: ro })
-    const note = h('textarea', { rows: 3, maxlength: 1000, text: t.note, disabled: ro, placeholder: 'e.g. Bank: … Account: … KRA PIN: …' })
-    const terms = [1, 3, 6, 12, 24].map((m) => [m, h('input', { type: 'checkbox', checked: t.terms.includes(m), disabled: ro })])
-    const saveTerms = () => act(() => call('/api/billing/terms', { method: 'PUT', body: JSON.stringify({ currency: cur, planPrices: Object.fromEntries(planKeys.map((k) => [k, Number(priceIn[k].value) || 0])), terms: terms.filter(([, c]) => c.checked).map(([m]) => m), placementFee: { kind: feeKind.value, value: Number(fee.value) }, placementMin: Number(feeMin.value) || 0, reminders: remind.checked, dueDays: Number(dueDays.value), vatPercent: Number(vat.value), prefix: prefix.value, note: note.value }) }), 'Payment settings saved', again)
-    const mp = d.methods.mpesa, cd = d.methods.card
-    const mEnv = h('select', { disabled: ro }, h('option', { value: 'sandbox', text: 'Sandbox (testing)', selected: mp.env !== 'live' }), h('option', { value: 'live', text: 'Live', selected: mp.env === 'live' }))
-    const mType = h('select', { disabled: ro }, h('option', { value: 'paybill', text: 'Paybill', selected: mp.type !== 'till' }), h('option', { value: 'till', text: 'Till (Buy Goods)', selected: mp.type === 'till' }))
-    // No autofill: browsers otherwise put the signed-in email and password into these key fields.
-    const plain = (value, ph) => h('input', { value, placeholder: ph, autocomplete: 'off', spellcheck: 'false', 'data-1p-ignore': '', 'data-lpignore': 'true', disabled: ro })
-    const mShort = plain(mp.shortcode || '', 'e.g. 174379'), mTill = plain(mp.till || '', 'e.g. 5123456')
-    const secret = (ph) => h('input', { type: 'password', autocomplete: 'new-password', 'data-1p-ignore': '', 'data-lpignore': 'true', placeholder: ph, disabled: ro })
-    const mKey = secret(mp.ready ? 'Saved; type to replace' : 'Consumer key'), mSec = secret(mp.ready ? 'Saved; type to replace' : 'Consumer secret'), mPass = secret(mp.ready ? 'Saved; type to replace' : 'Passkey')
-    // Paybill: one number. Till (Buy Goods): the store number and the till number.
-    const tillRow = { short: h('label', { class: 'field' }, 'Paybill number', mShort), till: h('label', { class: 'field' }, 'Till number', mTill) }
-    const drawTill = () => {
-      const till = mType.value === 'till'
-      tillRow.short.firstChild.textContent = till ? 'Store number' : 'Paybill number'
-      tillRow.short.classList.toggle('span-2', !till)
-      tillRow.till.hidden = !till
-    }
-    mType.addEventListener('change', drawTill); drawTill()
-    const cPub = plain(cd.publicKey || '', 'pk_test_…'), cSec = secret(cd.ready ? 'Saved; type to replace' : 'sk_test_…')
-    const conn = (what, body) => act(() => call(`/api/billing/${what}`, { method: 'PUT', body: JSON.stringify(body) }), what === 'mpesa' ? 'M-Pesa connected' : 'Card payments connected', again)
-    const off = (what) => act(() => call(`/api/billing/${what}`, { method: 'DELETE' }), 'Disconnected', again)
-    const status = (m, label) => h('span', { class: `bill-tag ${m.ready ? 'ok' : 'muted'}`, text: m.ready ? `${label}${m.env === 'sandbox' || m.test ? ' · test mode' : ''}` : 'Not connected' })
-    return h('div', { class: 'stack' },
-      ro ? h('div', { class: 'lock-note', text: 'Only an admin can change payment settings.' }) : null,
-      h('section', { class: 'card bill-set' }, h('div', { class: 'bill-set-h' }, h('h3', { text: 'M-Pesa (Daraja)' }), status(mp, 'Connected')),
-        h('p', { class: 'fine', text: 'Employers get a prompt on their phone and enter their M-Pesa PIN. Create an app at developer.safaricom.co.ke (Lipa Na M-Pesa Online) and paste its keys here. Start in sandbox to test.' }),
-        h('div', { class: 'grid-form two' },
-          h('label', { class: 'field' }, 'Mode', mEnv), h('label', { class: 'field' }, 'Account type', mType),
-          tillRow.short, tillRow.till,
-          h('label', { class: 'field' }, 'Consumer key', mKey), h('label', { class: 'field' }, 'Consumer secret', mSec),
-          h('label', { class: 'field span-2' }, 'Passkey', mPass, h('span', { class: 'fine', text: 'From the Lipa Na M-Pesa Online section of the app (sandbox has a test one).' }))),
-        ro ? null : h('div', { class: 'btn-row' }, h('button', { class: 'btn btn-primary btn-small', type: 'button', text: mp.ready ? 'Save and test' : 'Connect and test', onclick: () => conn('mpesa', { env: mEnv.value, type: mType.value, shortcode: mShort.value, till: mTill.value, key: mKey.value, secret: mSec.value, passkey: mPass.value }) }),
-          mp.ready ? h('button', { class: 'btn btn-quiet btn-small danger', type: 'button', text: 'Disconnect', onclick: () => off('mpesa') }) : null)),
-      h('section', { class: 'card bill-set' }, h('div', { class: 'bill-set-h' }, h('h3', { text: 'Card (Paystack)' }), status(cd, 'Connected')),
-        h('p', { class: 'fine' }, 'Employers pay by card on Paystack’s secure page. Copy the keys from Paystack → Settings → API keys, and set the webhook URL there to ', h('code', { text: `${location.origin}/api/pay/card/webhook` }), '.'),
-        h('div', { class: 'grid-form two' }, h('label', { class: 'field' }, 'Public key', cPub), h('label', { class: 'field' }, 'Secret key', cSec)),
-        ro ? null : h('div', { class: 'btn-row' }, h('button', { class: 'btn btn-primary btn-small', type: 'button', text: cd.ready ? 'Save and test' : 'Connect and test', onclick: () => conn('card', { publicKey: cPub.value, secret: cSec.value }) }),
-          cd.ready ? h('button', { class: 'btn btn-quiet btn-small danger', type: 'button', text: 'Disconnect', onclick: () => off('card') }) : null)),
-      h('section', { class: 'card bill-set' }, h('div', { class: 'bill-set-h' }, h('h3', { text: 'Prices and invoices' })),
-        h('p', { class: 'fine', text: `Monthly price of each employer plan, in ${cur}. Plans with a price can be renewed or bought in the employer portal.` }),
-        planKeys.length ? h('div', { class: 'grid-form two' }, ...planKeys.map((k) => h('label', { class: 'field' }, prices[k] || k, priceIn[k]))) : h('p', { class: 'fine', text: 'Add plans under Admin → Portals → Employer plans first.' }),
-        h('div', { class: 'field' }, 'Months employers can pay for at once', h('div', { class: 'btn-row' }, ...terms.map(([m, c]) => h('label', { class: 'check' }, c, `${m}`)))),
-        h('div', { class: 'grid-form two' },
-          h('label', { class: 'field' }, 'Placement fee', fee), h('label', { class: 'field' }, 'Fee is', feeKind),
-          h('label', { class: 'field span-2' }, `Minimum placement fee (${cur})`, feeMin, h('span', { class: 'fine', text: 'Used when the offer and the vacancy have no salary, or the percentage comes to less.' })),
-          h('label', { class: 'field' }, 'Days to pay', dueDays), h('label', { class: 'field' }, 'VAT included (%)', vat),
-          h('label', { class: 'field' }, 'Invoice number prefix', prefix)),
-        h('label', { class: 'check' }, remind, 'Email payment reminders: 3 days before the due date, on the day, then 7, 14 and 30 days after'),
-        h('label', { class: 'field' }, 'Note on every invoice', note),
-        ro ? null : h('div', { class: 'btn-row' }, h('button', { class: 'btn btn-primary btn-small', type: 'button', text: 'Save', onclick: saveTerms }))))
-  }
-  fill(box, h('div', { class: 'stack' },
-    pageHead('Billing', 'Invoices to employers, and payments by M-Pesa, card or bank.', h('button', { class: 'btn btn-primary', type: 'button', onclick: () => newInvoice() }, icon('plus'), 'New invoice')),
-    !d.methods.mpesa.ready && !d.methods.card.ready ? h('div', { class: 'status-line' }, 'No payment method is connected yet, so employers can’t pay online. ', h('button', { class: 'link-btn', type: 'button', text: 'Connect M-Pesa or card', onclick: () => { state.sub.billing = 'setup'; again() } })) : null,
-    subTabs('billing', [
-      ['overview', 'Overview', overview],
-      ['invoices', 'Invoices', invoices, d.invoices.filter((i) => i.status === 'open').length || ''],
-      ['hired', 'Hired, not invoiced', hired, d.toInvoice.length || ''],
-      ['setup', 'Payment settings', setup],
-    ])))
-}
+// Shared with the split-out modules.
+export { act, agoLong, call, can, emptyCard, fill, h, icon, label, monthName, openModal, pageHead, post, state, subTabs, toast }

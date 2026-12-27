@@ -6,6 +6,7 @@ import { notify } from './notify'
 import { can, canSee, denied, inboxScope } from './permissions'
 import { type FormFields, type Question, type ScreenCriterion, type Settings, settings, validCriteria, validFormFields, validQuestions, validScreening } from './settings'
 import { sendRegrets } from './hiring'
+import { tellEmployerVacancy } from './employer-mail'
 import { siteCors } from './features'
 import { type Env, clean, fail, isEmail, json, nowIso, overLimit, randomHex } from './util'
 
@@ -292,8 +293,11 @@ function allowedStatus(me: User, s: Settings, from: JobStatus, to: JobStatus): J
   return to
 }
 
-async function afterStatus(env: Env, me: User, job: { id: number; title: string; created_by: string | null; approver?: string | null; recruiter?: string | null; requested_by?: string | null }, from: JobStatus | null, to: JobStatus, note = '') {
+async function afterStatus(env: Env, me: User, job: { id: number; title: string; created_by: string | null; approver?: string | null; recruiter?: string | null; requested_by?: string | null; client_company_id?: number | null }, from: JobStatus | null, to: JobStatus, note = '') {
   if (from === to) return
+  // A vacancy an employer posted: they hear when it goes live, or comes back to them for changes.
+  if (to === 'open' && from !== 'paused') await tellEmployerVacancy(env, job, 'open')
+  if (to === 'draft' && from === 'pending') await tellEmployerVacancy(env, job, 'draft', note)
   const link = `#/jobs/${job.id}`
   const team = [job.created_by, job.recruiter, job.requested_by]
   if (to === 'pending') {

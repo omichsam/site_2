@@ -776,6 +776,12 @@ async function overview(env: Env, s: Settings, me: User) {
 
   const n = (v: number | null | undefined) => Number(v || 0)
   const interviewed = n(interviews?.interviewed)
+  // Where every application is now, by the one shared stage (the same stage the employer portal and the application show).
+  const byStage = (await env.DB.prepare(`SELECT e.stage, e.status, COUNT(*) AS n FROM enquiries e
+    WHERE e.form = 'cv' AND COALESCE(e.mail_folder, '') NOT IN ('spam', 'trash')${sc} GROUP BY e.stage, e.status`).bind(...scope.binds).all<{ stage: string | null; status: EnquiryRow['status']; n: number }>()).results
+  const stageCount = new Map<string, number>()
+  for (const r of byStage) { const k = stageOf(s, { form: 'cv', stage: r.stage, status: r.status }); if (k) stageCount.set(k, (stageCount.get(k) ?? 0) + r.n) }
+  const stages = s.recruitment.stages.map((x) => ({ key: x.key, label: x.label, status: x.status, n: stageCount.get(x.key) ?? 0 }))
   return json({
     ok: true, today: d,
     kpis: { vacancies: n(jobs?.total), active: n(jobs?.active), applications: n(apps?.total), newThisWeek: n(apps?.fresh), shortlisted: n(apps?.shortlisted), interviews: n(interviews?.upcoming),
@@ -788,6 +794,7 @@ async function overview(env: Env, s: Settings, me: User) {
       { key: 'offers', label: 'Offers issued', n: n(offers?.issued) },
       { key: 'hired', label: 'Hired', n: n(apps?.hired) },
     ],
+    stages,
     activities: acts.slice(0, 20),
     vacancies: (await env.DB.prepare(`SELECT j.id, j.title, j.ref, j.department, j.closing_date, j.openings,
         (SELECT COUNT(*) FROM enquiries e WHERE e.job_id = j.id) AS applications,

@@ -10,7 +10,7 @@ import { hiringRoute } from './hiring'
 import { can, canSee, denied, inboxScope, loadAccess, rolesRoute } from './permissions'
 import { prefsOf } from './accounts'
 import { currentUser, type User } from './auth'
-import { createEnquiry, getEnquiry, logEvent, PRIORITIES, replyToContact, stageOf, updateEnquiry, type EnquiryRow, type NewEnquiry } from './enquiries'
+import { createEnquiry, getEnquiry, logEvent, PRIORITIES, replyToContact, stageOf, stageWhere, updateEnquiry, type EnquiryRow, type NewEnquiry } from './enquiries'
 import { notify } from './notify'
 import { funnel, publicEvent } from './features'
 import { evaluationRoute, jobsRoute, liveForm, openJobBySlug, publicJobs, readAnswers, talentPool, templatesRoute } from './recruitment'
@@ -576,7 +576,8 @@ async function listEnquiries(env: Env, url: URL, me: User) {
   if (url.searchParams.get('overdue') === '1') { where.push(`${NEEDS_REPLY_SQL} AND e.last_inbound_at < ?`); binds.push(new Date(Date.now() - s0.replyTargetHours * 3600000).toISOString()) }
   // A recruitment stage (applications only).
   const stage = clean(url.searchParams.get('stage') ?? '', 40)
-  if (stage && s0.recruitment.stages.some((x) => x.key === stage)) { where.push(`e.form = 'cv' AND e.stage = ?`); binds.push(stage) }
+  const sw = stage ? stageWhere(s0, stage) : null
+  if (sw) { where.push(sw.sql); binds.push(...sw.binds) }
   if (q) {
     where.push(`(e.ref LIKE ? OR c.name LIKE ? OR c.email LIKE ? OR c.organisation LIKE ? OR e.message LIKE ? OR e.details LIKE ?
       OR EXISTS (SELECT 1 FROM messages m WHERE m.enquiry_id = e.id AND m.kind IN ('in', 'out', 'note') AND (m.body LIKE ? OR m.subject LIKE ?)))`)
@@ -615,7 +616,7 @@ async function stats(env: Env, me: User) {
   const and = ` AND COALESCE(e.mail_folder, '') NOT IN ('spam', 'trash')${scope.sql ? ` AND ${scope.sql}` : ''}`
   const counts = await env.DB.prepare(`SELECT e.form, e.status, COUNT(*) AS n FROM enquiries e WHERE 1${and} GROUP BY e.form, e.status`).bind(...scope.binds).all<{ form: string; status: Status; n: number }>()
   const nr = await env.DB.prepare(`SELECT e.form, COUNT(*) AS n FROM enquiries e WHERE ${NEEDS_REPLY_SQL}${and} GROUP BY e.form`).bind(...scope.binds).all<{ form: string; n: number }>()
-  const due = await env.DB.prepare(`SELECT COUNT(*) AS n FROM enquiries e WHERE ${DUE_SQL}${and}`).bind(today(), ...scope.binds).first<{ n: number }>()
+  const due = (await env.DB.prepare(`SELECT e.form, COUNT(*) AS n FROM enquiries e WHERE ${DUE_SQL}${and} GROUP BY e.form`).bind(today(), ...scope.binds).all<{ form: string; n: number }>()).results
   const late = new Date(Date.now() - (await settings(env)).replyTargetHours * 3600000).toISOString()
   const extra = await env.DB.prepare(`SELECT e.form,
       SUM(CASE WHEN e.owner IS NULL OR e.owner = '' THEN 1 ELSE 0 END) AS unassigned,
@@ -627,11 +628,11 @@ async function stats(env: Env, me: User) {
   const byStatus = Object.fromEntries(STATUSES.map((s) => [s, sum(counts.results.filter((c) => c.status === s))]))
   const forms = Object.fromEntries(FORMS.map((f) => {
     const rows = counts.results.filter((c) => c.form === f)
-    return [f, { total: sum(rows), open: sum(rows.filter((r) => !DONE.includes(r.status))), needs_reply: nr.results.find((r) => r.form === f)?.n ?? 0, unassigned: total('unassigned', f), urgent: total('urgent', f), overdue: total('overdue', f) }]
+    return [f, { total: sum(rows), open: sum(rows.filter((r) => !DONE.includes(r.status))), needs_reply: nr.results.find((r) => r.form === f)?.n ?? 0, due: due.find((r) => r.form === f)?.n ?? 0, unassigned: total('unassigned', f), urgent: total('urgent', f), overdue: total('overdue', f) }]
   }))
   return {
     byStatus, forms,
-    needs_reply: sum(nr.results), due: due?.n ?? 0, unassigned: total('unassigned'), urgent: total('urgent'), overdue: total('overdue'),
+    needs_reply: sum(nr.results), due: sum(due), unassigned: total('unassigned'), urgent: total('urgent'), overdue: total('overdue'),
     open: STATUSES.filter((s) => !DONE.includes(s)).reduce((a, s) => a + byStatus[s], 0),
     done: DONE.reduce((a, s) => a + byStatus[s], 0),
     total: sum(counts.results),

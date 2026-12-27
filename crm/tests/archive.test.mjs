@@ -21,6 +21,9 @@ test('the archive document lists only what can be archived, once each', () => {
   assert.equal(archiveProblem({ pages: [{ path: '/about', deleted: true }], sections: [{ page: 'home', part: 'portals.client', deleted: true }] }), null, 'deleted, and subsections')
   assert.match(archiveProblem({ pages: [{ path: '/about', deleted: 'yes' }], sections: [] }), /true or false/)
   assert.match(archiveProblem({ pages: [], sections: [{ page: 'home', part: 'portals.nope' }] }), /can’t be archived/)
+
+  // The staff sign-in card left the home page: an archive saved before then may still list it, and must still save.
+  assert.equal(archiveProblem({ pages: [], sections: [{ page: 'home', part: 'portals.recruiter', hidden: true }] }), null, 'a retired section never blocks a save')
 })
 
 test('the website gets only that a part is off it: not who, when, or whether it was deleted', () => {

@@ -63,7 +63,8 @@ export const call = (path, headers = {}, method = 'GET', body) => callAt(BASE, p
 export async function callAt(base, path, headers = {}, method = 'GET', body) {
   const go = () => fetch(base + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), redirect: 'manual' })
   // A kept-alive connection the dev server dropped while a slow database step ran: try once more.
-  const r = await go().catch((e) => (e?.cause?.code === 'ECONNRESET' ? go() : Promise.reject(e)))
+  // (On Windows the same drop shows as ECONNABORTED while the request is being written.)
+  const r = await go().catch((e) => (['ECONNRESET', 'ECONNABORTED'].includes(e?.cause?.code) ? go() : Promise.reject(e)))
   const type = r.headers.get('content-type') || ''
   const data = type.includes('json') ? await r.json().catch(() => ({})) : {}
   return [r.status, data, r]
