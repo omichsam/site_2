@@ -17,6 +17,9 @@ import { simpleEditProblem, wordLimits } from './content-rules'
 import { savingsProblem } from './savings-rules'
 import { STALE, archiveRoute, archivedKeys, withoutArchiveDetails, type DocState } from './archive'
 import { archiveProblem, type Catalogue } from './archive-rules'
+import { jobsBuildFailed, jobsBuildStep, type JobsBuildState } from './jobs-build-rules'
+import { notify } from './notify'
+import { builtJobs } from './recruitment'
 import { type Env, clean, fail, json, list, nowIso, randomHex } from './util'
 
 const DEFAULTS = siteDefaults.docs as Record<string, unknown>
@@ -97,6 +100,8 @@ export interface WebsiteSettings {
   siteUrl: string
   /** Rebuild the website straight after publishing. */
   autoDeploy: boolean
+  /** Rebuild when the published vacancies change, for the sitemap and Google's job search. */
+  jobsDeploy: boolean
   /** Website → Images → Upload rules: who may upload, the largest file and the narrowest photo. */
   uploads: Uploads
   updatedAt?: string
@@ -130,7 +135,7 @@ export async function websiteSettings(env: Env): Promise<WebsiteSettings> {
   const row = await env.DB.prepare(`SELECT value FROM settings WHERE key = 'website'`).first<{ value: string }>().catch(() => null)
   const saved = (row ? parse(row.value) : null) ?? {}
   const firstOrigin = list(env.SITE_ORIGIN)[0] ?? ''
-  return { repo: '', workflow: 'deploy.yml', ref: 'main', publishers: 'admins', siteUrl: firstOrigin, autoDeploy: true, ...saved, uploads: { ...UPLOAD_DEFAULTS, ...(saved.uploads ?? {}) } }
+  return { repo: '', workflow: 'deploy.yml', ref: 'main', publishers: 'admins', siteUrl: firstOrigin, autoDeploy: true, jobsDeploy: true, ...saved, uploads: { ...UPLOAD_DEFAULTS, ...(saved.uploads ?? {}) } }
 }
 
 /** Publishing is a permission (Users → Roles: “Publish to the live website”). */
@@ -416,6 +421,7 @@ export async function cmsRoute(req: Request, env: Env, path: string, url: URL, m
       ...cur, repo, workflow, ref, siteUrl,
       publishers: input.publishers === 'everyone' ? 'everyone' : 'admins',
       autoDeploy: input.autoDeploy !== false,
+      jobsDeploy: input.jobsDeploy !== false,
       updatedAt: nowIso(), updatedBy: who,
     }
     const token = typeof input.token === 'string' ? input.token.trim() : ''
@@ -626,6 +632,7 @@ async function startDeploy(env: Env, s: WebsiteSettings, who: string, keys: stri
     headers: { authorization: `Bearer ${token}`, accept: 'application/vnd.github+json', 'x-github-api-version': '2022-11-28', 'user-agent': 'avenyra-portal', 'content-type': 'application/json' },
     body: JSON.stringify({ ref: s.ref || 'main' }),
   }).catch((e: Error) => ({ ok: false, status: 0, text: async () => e.message }) as unknown as Response)
+  if (res.ok) await rememberJobs(env).catch((err) => console.error('jobs in build', err))
   if (res.ok) return record('started', 'The website is being rebuilt. Changes are usually live in 2 to 4 minutes.')
   const detail = await res.text().catch(() => '')
   const why = res.status === 401 ? 'GitHub did not accept the token (it may have expired).'
@@ -635,6 +642,42 @@ async function startDeploy(env: Env, s: WebsiteSettings, who: string, keys: stri
     : `GitHub answered ${res.status || 'nothing'}.`
   console.error('deploy', res.status, detail.slice(0, 300))
   return record('failed', `The rebuild could not be started: ${why}`)
+}
+
+const JOBS_BUILD = 'jobsBuild'
+async function jobsFingerprint(env: Env) {
+  const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(await builtJobs(env)))
+  return [...new Uint8Array(d)].map((x) => x.toString(16).padStart(2, '0')).join('')
+}
+/** Any rebuild started from here takes the present vacancies with it, so they need none of their own. */
+async function rememberJobs(env: Env) {
+  await env.DB.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value')
+    .bind(JOBS_BUILD, JSON.stringify({ built: await jobsFingerprint(env) } satisfies JobsBuildState)).run()
+}
+
+/**
+ * Every minute: rebuilds the website once its published vacancies have changed and settled (jobs-build-rules.ts).
+ * It compares the list itself, so it doesn't matter how a vacancy changed: published, edited, closed by us or
+ * the employer, or past its closing date. Only published content goes into a build; drafts stay drafts.
+ */
+export async function jobsRebuild(env: Env) {
+  const s = await websiteSettings(env)
+  if (!s.repo || !s.token || !s.jobsDeploy) return
+  const row = await env.DB.prepare('SELECT value FROM settings WHERE key = ?').bind(JOBS_BUILD).first<{ value: string }>()
+  const state = row ? (parse(row.value) as JobsBuildState | null) : null
+  const last = await env.DB.prepare(`SELECT created_at FROM deploys WHERE status = 'started' ORDER BY id DESC LIMIT 1`).first<{ created_at: string }>()
+  const { save, build } = jobsBuildStep(state, Date.now(), await jobsFingerprint(env), last ? Date.parse(last.created_at) : 0)
+  if (!save) return
+  // Saved before building, and only over what was read: two runs at once can't both start a build.
+  const saved = row
+    ? await env.DB.prepare('UPDATE settings SET value = ? WHERE key = ? AND value = ?').bind(JSON.stringify(save), JOBS_BUILD, row.value).run()
+    : await env.DB.prepare('INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)').bind(JOBS_BUILD, JSON.stringify(save)).run()
+  if (!build || !saved.meta.changes || !state) return
+  const out = await startDeploy(env, s, 'Portal (vacancies changed)', ['jobs'])
+  if (out.status === 'started') return
+  const failed = jobsBuildFailed(state, Date.now())
+  await env.DB.prepare('UPDATE settings SET value = ? WHERE key = ?').bind(JSON.stringify(failed), JOBS_BUILD).run()
+  if (failed.tries === 1) await notify(env, { perm: 'website.publish' }, { kind: 'returned', title: 'The website could not be rebuilt for a changed vacancy', body: `${out.message} It is tried again later.`, link: '#/publishing' })
 }
 
 /** The latest runs of the website workflow on GitHub. */
