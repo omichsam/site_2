@@ -7,6 +7,7 @@ Each release is also named after a place in Kenya, in alphabetical order (see [d
 ## [Unreleased]
 
 ### Added
+- **Employer control centre** (Settings → Employer & job seeker portals): choose a company and see the same menu its people see in their own Settings, with its details, people, reports, sign-in and pages in one place. Any rule, such as messaging candidates, reading adverts with AI or a preview, can now be set for one company alone; each shows the standard, the company's own value, and who set it and when. It replaces *Employer settings* and *Employer people*.
 - **AI services: Claude, OpenAI and Gemini** (Settings → AI services): connect one or more with a key each, test them, choose the model, and pick which one writes vacancies, reads job adverts and reads CVs. A backup takes over when the first one fails, and the portal's built-in tools after that. A daily limit covers the whole portal, and the page shows requests, failures and the approximate cost of the last 30 days. Each service needs its own permission to read candidates' CVs: OpenAI and Gemini don't have it until someone gives it. The portal records which service did what, never what was sent or answered. The page used to say that applicants' details are never sent; with a key saved, CVs were, and it now says so. "Admins only" for these settings now covers the keys too.
 - **The website rebuilds when vacancies change:** a few minutes after a vacancy is published, edited or closed, or its closing date passes, the portal has the website rebuilt, so the sitemap and Google's job search have the right vacancies without anyone pressing Publish. Changes close together make one rebuild, at least 15 minutes after the last one started from the portal. Drafts of the website are not published by it. If a rebuild can't be started, whoever may publish is told and it is tried again. Switch it off in Website → Publishing.
 - **Clearer questions before archiving or deleting:** instead of the browser's plain pop-up, the portal asks in its own window: what the part is and where, what will happen (what leaves the website, that it waits for publishing, where it is kept and how to bring it back), any content that links to it, and a button that says what it does (*Archive section*, *Delete page*), red for deleting. Cancel, the ✕, Escape or a click outside changes nothing.
@@ -28,6 +29,7 @@ Each release is also named after a place in Kenya, in alphabetical order (see [d
 - **Rules for deleting job applications** (Settings → Privacy & data → Keeping candidate data): delete not-successful and withdrawn applications automatically after 3 to 24 months; keep everything until its vacancy closes (on by default); and allow deleting one finished application by hand, typing its reference and giving a reason, for people with the new *Delete applications* permission. Open applications, hires and anything an invoice points at are never deleted. Each deletion is in the activity log with its reason, without the person's name, and *Data requests* lists the applications due in the next 30 days. The automatic periods are off until you choose them.
 
 ### Changed
+- **Employer settings say what works and what doesn't:** rules that are saved but not in use yet (daily summary, phone alerts, quiet hours, the AI assistant's limits) are marked *Not working yet* for our team. In the employer portal, what our team switched off leaves the Settings menu instead of opening a page that says so; the page says plainly that choices in the previews aren't saved; and the AI preview no longer promises that data is never used to train AI, which depends on the service used.
 - **The team, employers and job seekers see the same thing:**
   - A reply by email no longer puts a turned-down, hired or withdrawn candidate back at Shortlisted. The application stays as decided and the team is told.
   - Withdrawing an application also withdraws its open offer, so it can't be accepted afterwards.
@@ -84,6 +86,9 @@ Each release is also named after a place in Kenya, in alphabetical order (see [d
 - **Bulk changes are quicker:** moving many candidates at once saves their history in one step, and the team's bulk update handles several submissions at a time.
 - **No more "Too many requests" for busy offices:** checking who is signed in no longer counts toward the per-connection limit (every page in every portal makes that check), the limit is higher for teams sharing one connection, and each limit check is one database step instead of two.
 - **Payments never hang:** M-Pesa and Paystack are given at most 15 seconds to answer; if they don't, the payment stays pending and is checked again. The team's *Check* button asks about all waiting payments at once.
+
+### Fixed
+- **Settings → Employer & job seeker portals opens again:** admins couldn't see this group, and *Portals → Portal settings* in the menu led to General settings instead.
 
 ## [1.6.0] "Gede" - 2026-12-12
 

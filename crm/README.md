@@ -456,10 +456,13 @@ Signed out, `/` shows one sign-in form for everyone: email or username, and pass
   - You can't change their password, close their account or switch their profile.
   - It's also on the company page: *Open their portal* opens it as one of the company's managers, and each person in *Who has access* has *Open as them*.
 - **Settings → Portals** (also *Portals → Portal settings* in the menu): the settings employers and job seekers have under Settings in their own portal, managed for any of them from one place.
-  - *Employer settings:* pick a company, then its logo, details and email signature, hiring inbox and what it hears about, hiring report emails (sent only if the plan includes reports), and its own portal pages.
-  - *Employer people:* where each person's emails go, what they're emailed about, and copies of their messages.
+  - *Employer control centre:* pick a company and see the same menu its people have under Settings. *Overview* shows its plan, what isn't in its menu, and which rules are only for this company. Company details, the hiring inbox, reports, each person's email choices, sign-in links, pausing and portal pages are all here, with who last changed them.
+    - Each rule shows the standard, this company's own value if it has one, and who set it and when. Changing a rule here is for this company only; *Use the standard* takes it back.
+    - A rule marked *Not working yet* is saved, but nothing in the portal acts on it (daily summary, phone alerts, quiet hours, the AI assistant's limits).
   - *Job seekers:* find someone and change their job alerts.
-  - *AI & messaging:* what every employer may use (AI, messages to candidates, WhatsApp/SMS alerts, the daily summary, quiet hours, previews) and the WhatsApp / SMS connection. Employers choose inside these limits.
+  - *Standard for all employers:* messages to candidates, WhatsApp/SMS alerts, the daily summary, quiet hours and previews. AI has its own page (Settings → AI services → For employers), and the WhatsApp / SMS connection is under Email & phone. A company with its own value for a rule keeps it when the standard changes; the page names those companies.
+  - What is switched off for an employer isn't in their Settings menu at all.
+  - For developers: every rule is listed once in `src/employer-rules.ts` (`RULES`). When a feature starts working, set its `works` to true there, and remove `notYet()` from the standard's page in `public/app.js`.
   - *Portal pages:* the same editor as below.
   - Passwords, photos and display choices stay with each person; use *Open as them* to help with those. Every change is logged with your name.
 - **Portal pages:** choose which pages employers and job seekers see in their menu, and rename them.

@@ -35,7 +35,7 @@ import { sendMail } from './mail'
 import { phoneRoute, phoneStatus } from './phone'
 import { notify } from './notify'
 import { can, denied } from './permissions'
-import { AI_LIMITS, cleanPageSet, employerPolicy, PLAN_FEATURES, PORTAL_PAGES, save as saveSettings, settings, type EmployerPlan, type PlanFeature, type PortalPageSet, type Settings } from './settings'
+import { AI_LIMITS, cleanPageSet, companyPolicy, employerPolicy, hiddenSettings, ownRules, ruleAccepts, RULES, ruleValue, ruleWords, PLAN_FEATURES, PORTAL_PAGES, save as saveSettings, settings, type EmployerPlan, type PlanFeature, type PortalPageSet, type Settings } from './settings'
 import { type Env, clean, clientIp, fail, isEmail, json, nowIso, overLimit, randomHex } from './util'
 
 type Kind = 'applicant' | 'client'
@@ -833,6 +833,12 @@ function personMail(prefs: string | null) {
   return { to: p.mail?.to ?? '', copyMe: !!p.mail?.copyMe, notify: Object.fromEntries(MAIL_EVENTS.map((k) => [k, p.mail?.notify?.[k] ?? PERSON_DEFAULTS[k]])) }
 }
 
+/** Every employer rule for one company: the standard, its own value if it has one, and what that hides from its Settings. */
+function rulesFor(s: Settings, own: string | null) {
+  const standard = employerPolicy(s.employerPortal), mine = ownRules(own)
+  return { rules: RULES.map((r) => ({ ...r, standard: ruleValue(standard, r.key), own: mine[r.key] ?? null })), hidden: hiddenSettings(companyPolicy(s.employerPortal, own)) }
+}
+
 export async function clientsStaffRoute(req: Request, env: Env, path: string, me: User): Promise<Response> {
   const s = await settings(env)
   const b = req.method === 'GET' ? {} : ((await req.json().catch(() => ({}))) as Record<string, unknown>)
@@ -881,7 +887,7 @@ export async function clientsStaffRoute(req: Request, env: Env, path: string, me
     return json({ ok: true, pages: v })
   }
 
-  // Settings → Portals → AI & messaging (admins): what employers may use, and the WhatsApp / SMS connection.
+  // Settings → Portals → Standard for all employers (admins): what employers may use, and the WhatsApp / SMS connection.
   if (path === '/api/clients/employer-features') {
     if (me.role !== 'admin') return denied('employer portal features')
     if (req.method === 'PUT') {
@@ -890,7 +896,10 @@ export async function clientsStaffRoute(req: Request, env: Env, path: string, me
       await logActivity(env, me.name, 'updated', 'settings', 'employerPortal', 'Changed what employers can use (AI and messaging)', { category: 'settings' })
     }
     const fresh = await settings(env)
-    return json({ ok: true, policy: employerPolicy(fresh.employerPortal), phone: await phoneStatus(env), aiKey: !!(await aiFor(env, fresh, 'advert')), limits: AI_LIMITS })
+    // Companies with values of their own: a change to the standard doesn't reach those.
+    const own = (await env.DB.prepare('SELECT id, name, portal_policy FROM companies WHERE portal_policy IS NOT NULL ORDER BY name COLLATE NOCASE').all<{ id: number; name: string; portal_policy: string }>()).results
+      .map((c) => ({ id: c.id, name: c.name, rules: Object.keys(ownRules(c.portal_policy)) })).filter((c) => c.rules.length)
+    return json({ ok: true, policy: employerPolicy(fresh.employerPortal), phone: await phoneStatus(env), aiKey: !!(await aiFor(env, fresh, 'advert')), limits: AI_LIMITS, own })
   }
   if (path.startsWith('/api/clients/phone')) {
     if (me.role !== 'admin') return denied('WhatsApp and SMS settings')
@@ -899,25 +908,50 @@ export async function clientsStaffRoute(req: Request, env: Env, path: string, me
 
   // Settings → Portals (admins): a company's employer portal settings — the same ones its hiring
   // managers change under Settings in their portal — and each portal person's email choices.
+  // One rule for one company (the control centre): its own value, or null to go back to the standard.
+  const coRule = path.match(/^\/api\/clients\/company\/(\d+)\/rules$/)
+  if (coRule) {
+    if (me.role !== 'admin') return denied('employer portal settings')
+    if (req.method !== 'PUT') return fail('Not found', 404)
+    const co = await env.DB.prepare('SELECT id, name, portal_policy FROM companies WHERE id = ?').bind(Number(coRule[1])).first<{ id: number; name: string; portal_policy: string | null }>()
+    if (!co) return fail('Not found', 404)
+    const rule = RULES.find((r) => r.key === b.key)
+    if (!rule) return fail('That setting doesn’t exist.')
+    if (b.value !== null && !ruleAccepts(rule, b.value)) return fail('Choose one of the values offered.')
+    // Only this rule is written, so two admins changing different rules at once both keep theirs.
+    const at = `$."${rule.key}"`
+    const saved = b.value === null
+      ? await env.DB.prepare(`UPDATE companies SET portal_policy = NULLIF(json_remove(COALESCE(portal_policy, '{}'), ?), '{}') WHERE id = ? RETURNING portal_policy`).bind(at, co.id).first<{ portal_policy: string | null }>()
+      : await env.DB.prepare(`UPDATE companies SET portal_policy = json_set(COALESCE(portal_policy, '{}'), ?, json(?)) WHERE id = ? RETURNING portal_policy`)
+        .bind(at, JSON.stringify({ v: b.value, by: me.name, at: nowIso() }), co.id).first<{ portal_policy: string | null }>()
+    const std = ruleWords(rule, ruleValue(employerPolicy(s.employerPortal), rule.key))
+    await logActivity(env, me.name, 'updated', 'company', co.id, b.value === null ? `${co.name}, ${rule.label}: back to the standard (${std})` : `${co.name}, ${rule.label}: ${ruleWords(rule, b.value as string | number | boolean)} (standard: ${std})`, { category: 'settings' })
+    return json({ ok: true, ...rulesFor(s, saved?.portal_policy ?? null) })
+  }
+
   const coSet = path.match(/^\/api\/clients\/company\/(\d+)\/(settings|logo)$/)
   if (coSet) {
     if (me.role !== 'admin') return denied('employer portal settings')
-    const co = await env.DB.prepare('SELECT id, name, portal_access, plan, plan_until, plan_features, plan_seats, logo, logo_at, portal_settings FROM companies WHERE id = ?').bind(Number(coSet[1]))
-      .first<{ id: number; name: string; portal_access: string; plan: string; plan_until: string | null; plan_features: string | null; plan_seats: number | null; logo: string | null; logo_at: string | null; portal_settings: string | null }>()
+    const co = await env.DB.prepare('SELECT id, name, portal_access, plan, plan_until, plan_features, plan_seats, logo, logo_at, portal_settings, portal_policy FROM companies WHERE id = ?').bind(Number(coSet[1]))
+      .first<{ id: number; name: string; portal_access: string; plan: string; plan_until: string | null; plan_features: string | null; plan_seats: number | null; logo: string | null; logo_at: string | null; portal_settings: string | null; portal_policy: string | null }>()
     if (!co) return fail('Not found', 404)
     if (coSet[2] === 'logo') return req.method === 'GET' ? servePicture(co.logo) : fail('Not found', 404)
     if (req.method === 'PUT') {
-      const err = await saveCompanySettings(env, co, b)
+      const err = await saveCompanySettings(env, co, b, { name: me.name, team: true })
       if (err) return fail(err)
       if ('logo' in b) co.logo_at = b.logo ? nowIso() : null
       await logActivity(env, me.name, 'updated', 'company', co.id, `Changed ${co.name}'s employer portal settings`, { category: 'settings' })
     }
     const plan = companyPlan(s, co)
-    const people = (await env.DB.prepare(`SELECT id, name, email, client_role, status, prefs, last_seen_at FROM portal_accounts WHERE kind = 'client' AND company_id = ? AND demo = 0 ORDER BY status, name COLLATE NOCASE`).bind(co.id)
-      .all<{ id: number; name: string | null; email: string; client_role: string | null; status: string; prefs: string | null; last_seen_at: string | null }>()).results
-    return json({ ok: true, company: { id: co.id, name: co.name, logo: co.logo_at, plan: plan.name, reports: plan.features.reports },
-      settings: companySettings(co), events: MAIL_EVENTS,
-      people: people.map(({ prefs, ...p }) => ({ ...p, mail: personMail(prefs) })) })
+    const people = (await env.DB.prepare(`SELECT id, name, email, job_title, client_role, status, prefs, last_seen_at FROM portal_accounts WHERE kind = 'client' AND company_id = ? AND demo = 0 ORDER BY status, name COLLATE NOCASE`).bind(co.id)
+      .all<{ id: number; name: string | null; email: string; job_title: string | null; client_role: string | null; status: string; prefs: string | null; last_seen_at: string | null }>()).results
+    // Read after the save, so the names on what just changed are right.
+    const changes = (await env.DB.prepare('SELECT portal_changes FROM companies WHERE id = ?').bind(co.id).first<{ portal_changes: string | null }>())?.portal_changes ?? null
+    const std = await env.DB.prepare(`SELECT updated_at AS at, updated_by AS by FROM settings WHERE key = 'employerPortal'`).first<{ at: string; by: string | null }>()
+    return json({ ok: true, company: { id: co.id, name: co.name, logo: co.logo_at, plan: plan.name, reports: plan.features.reports, messages: plan.features.messages, access: co.portal_access === 'full' ? 'full' : 'shortlist' },
+      settings: companySettings(co), changes: parse<Record<string, unknown>>(changes, {}), events: MAIL_EVENTS,
+      ...rulesFor(s, co.portal_policy), standardChanged: std ?? null,
+      people: people.map(({ prefs, ...p }) => { const x = parse<Prefs>(prefs, {}); return { ...p, phone: x.profile?.phone ?? '', mail: personMail(prefs), mailChanged: x.mailChanged ?? null } }) })
   }
   if (path === '/api/clients/portal-companies' && req.method === 'GET') {
     if (me.role !== 'admin') return denied('employer portal settings')
@@ -939,6 +973,7 @@ export async function clientsStaffRoute(req: Request, env: Env, path: string, me
         if (to && !isEmail(to)) return fail('Enter a valid email address, or leave it empty to use their sign-in address.')
         const n = (m.notify && typeof m.notify === 'object' ? m.notify : {}) as Record<string, unknown>
         p.mail = { to, copyMe: m.copyMe === true, notify: Object.fromEntries(MAIL_EVENTS.map((k) => [k, typeof n[k] === 'boolean' ? n[k] : (p.mail?.notify?.[k] ?? PERSON_DEFAULTS[k])])) }
+        p.mailChanged = { by: me.name, at: nowIso(), team: true }
       }
       if (a.kind === 'applicant' && b.alerts && typeof b.alerts === 'object') {
         const al = b.alerts as Record<string, unknown>
@@ -1386,6 +1421,7 @@ async function settingsRoute(req: Request, env: Env, path: string, a: Account, b
       if (to && !isEmail(to)) return fail('Enter a valid email address, or leave it empty to use your sign-in address.')
       const notify = (m.notify && typeof m.notify === 'object' ? m.notify : {}) as Record<string, unknown>
       p.mail = { to, copyMe: m.copyMe === true, notify: Object.fromEntries(MAIL_EVENTS.map((k) => [k, typeof notify[k] === 'boolean' ? notify[k] : (p.mail?.notify?.[k] ?? PERSON_DEFAULTS[k])])) }
+      p.mailChanged = { by: a.staff_name || a.name || a.email, at: nowIso(), team: !!a.staff_name }
     }
     await env.DB.prepare('UPDATE portal_accounts SET prefs = ? WHERE id = ?').bind(JSON.stringify(p), a.id).run()
     return done()

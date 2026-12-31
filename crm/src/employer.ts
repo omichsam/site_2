@@ -23,7 +23,7 @@ import { extractJob } from './assist'
 import { planInterviews, readPlan } from './ats'
 import { dueReports, readSchedule } from './scheduling'
 import { JOB_LABELS, nextRef, readJob, slugify } from './recruitment'
-import { employerPolicy, PLAN_FEATURES, settings, type EmployerPlan, type PlanFeature, type Settings } from './settings'
+import { companyPolicy, employerPolicy, hiddenSettings, PLAN_FEATURES, settings, type EmployerPlan, type EmployerPortal, type PlanFeature, type Settings } from './settings'
 import { type Env, clean, fail, isEmail, json, nowIso, overLimit, randomHex } from './util'
 
 export const CLIENT_STAGES: [string, string][] = [
@@ -37,8 +37,8 @@ const crm = (env: Env) => env.CRM_URL.replace(/\/$/, '')
 const nairobi = () => new Date(Date.now() + 3 * 3600e3).toISOString()
 const today = () => nairobi().slice(0, 10)
 
-interface Company { id: number; name: string; portal_access: string; plan: string; plan_until: string | null; plan_features: string | null; plan_seats: number | null; logo_at?: string | null; portal_settings?: string | null }
-interface Ctx { env: Env; s: Settings; a: Account; company: Company; who: string; full: boolean; manager: boolean; plan: Plan }
+interface Company { id: number; name: string; portal_access: string; plan: string; plan_until: string | null; plan_features: string | null; plan_seats: number | null; logo_at?: string | null; portal_settings?: string | null; portal_policy?: string | null }
+interface Ctx { env: Env; s: Settings; a: Account; company: Company; who: string; full: boolean; manager: boolean; plan: Plan; policy: EmployerPortal }
 type Features = Record<PlanFeature, boolean>
 interface Plan { key: string; name: string; until: string | null; expired: boolean; features: Features; seats: number; free: EmployerPlan }
 
@@ -67,8 +67,9 @@ export function companySettings(co: Pick<Company, 'portal_settings'>) {
  * alerts, signature and hiring reports. Only the keys present change. Used by the employer portal
  * and by the team (Settings → Portals). Returns an error message, or null once saved.
  */
-export async function saveCompanySettings(env: Env, company: Pick<Company, 'id' | 'portal_settings'>, b: Record<string, unknown>): Promise<string | null> {
+export async function saveCompanySettings(env: Env, company: Pick<Company, 'id' | 'portal_settings'>, b: Record<string, unknown>, by: { name: string; team: boolean }): Promise<string | null> {
   const cs = companySettings(company)
+  const before = structuredClone(cs)
   if ('logo' in b) {
     const d = imageData(b.logo, 260_000)
     if (d === false) return 'Choose a JPG, PNG or WebP logo.'
@@ -96,7 +97,11 @@ export async function saveCompanySettings(env: Env, company: Pick<Company, 'id' 
     cs.reports = { ...r, csv: !!(b.reports as Record<string, unknown>)?.csv }
   }
   const keep = parse<CompanySettings>(company.portal_settings ?? null, {})
-  await env.DB.prepare('UPDATE companies SET portal_settings = ? WHERE id = ?').bind(JSON.stringify({ ...cs, reportsSent: keep.reportsSent }), company.id).run()
+  // Who changed what, for the control centre: only the parts that are different now.
+  const mark = { by: by.name, at: nowIso(), team: by.team }
+  const changed = Object.fromEntries([...(Object.keys(cs) as (keyof typeof cs)[]).filter((k) => JSON.stringify(cs[k]) !== JSON.stringify(before[k])), ...('logo' in b ? ['logo'] : [])].map((k) => [k, mark]))
+  await env.DB.prepare(`UPDATE companies SET portal_settings = ?, portal_changes = json_patch(COALESCE(portal_changes, '{}'), ?) WHERE id = ?`)
+    .bind(JSON.stringify({ ...cs, reportsSent: keep.reportsSent }), JSON.stringify(changed), company.id).run()
   company.portal_settings = JSON.stringify(cs)
   return null
 }
@@ -306,7 +311,7 @@ async function dashboard(c: Ctx) {
       custom: !c.plan.expired && (!!company.plan_seats || Object.keys(parse<Record<string, boolean>>(company.plan_features, {})).length > 0),
     },
     plans: s.employerPlans.map((p) => ({ key: p.key, name: p.name, price: p.price || '', seats: p.seats, features: p.features })),
-    agency: s.senderName, contactEmail: s.senderEmail, policy: employerPolicy(s.employerPortal),
+    agency: s.senderName, contactEmail: s.senderEmail, policy: c.policy, hiddenSettings: hiddenSettings(c.policy),
     me: { name: a.name, email: a.email, role: c.manager ? 'manager' : 'viewer', ...meSettings(a) },
     stages: CLIENT_STAGES.filter(([k]) => c.full || k !== 'new').map(([key, label]) => ({ key, label })),
     jobs: jobs.map((j) => ({
@@ -445,10 +450,10 @@ export async function draftFirstJob(env: Env, a: Account, raw: Record<string, un
 }
 
 async function context(env: Env, s: Settings, a: Account): Promise<Ctx | null> {
-  const company = await env.DB.prepare('SELECT id, name, portal_access, plan, plan_until, plan_features, plan_seats, logo_at, portal_settings FROM companies WHERE id = ?').bind(a.company_id).first<Company>()
+  const company = await env.DB.prepare('SELECT id, name, portal_access, plan, plan_until, plan_features, plan_seats, logo_at, portal_settings, portal_policy FROM companies WHERE id = ?').bind(a.company_id).first<Company>()
   if (!company) return null
   const plan = companyPlan(s, company)
-  return { env, s, a, company, who: `${a.name || a.email} (${company.name})`, full: company.portal_access === 'full' && plan.features.fullAccess, manager: a.client_role !== 'viewer', plan }
+  return { env, s, a, company, who: `${a.name || a.email} (${company.name})`, full: company.portal_access === 'full' && plan.features.fullAccess, manager: a.client_role !== 'viewer', plan, policy: companyPolicy(s.employerPortal, company.portal_policy) }
 }
 
 /** The employer's whole portal page, for responses outside this module (password changes and so on). */
@@ -578,7 +583,7 @@ export async function employerRoute(req: Request, env: Env, s: Settings, sub: st
     const need: Record<string, [PlanFeature, string]> = { stage: ['pipeline', 'Moving candidates through your pipeline'], note: ['notes', 'Notes and ratings'], interview: ['interviews', 'Proposing interview times'], message: ['messages', 'Messaging candidates'] }
     if (cand[2] && !c.plan.features[need[cand[2]][0]]) return UPGRADE(c, need[cand[2]][1])
     if (cand[2] === 'message' && req.method === 'POST') {
-      if (!employerPolicy(s.employerPortal).messages.on) return fail(`Messaging candidates from the portal is switched off by ${s.senderName}. Please contact us to pass on a message.`, 403)
+      if (!c.policy.messages.on) return fail(`Messaging candidates from the portal is switched off by ${s.senderName}. Please contact us to pass on a message.`, 403)
       const b = await body()
       const text = clean(b.body, 5000, true)
       if (text.length < 5) return fail('Write your message.')
@@ -680,8 +685,7 @@ ${sign}
   // ---------- vacancies ----------
   if ((sub === '/jobs' || sub.startsWith('/jobs/') || sub.startsWith('/drafts')) && !get && !c.plan.features.postJobs) return UPGRADE(c, 'Posting vacancies')
   if (sub === '/jobs/extract' && req.method === 'POST') {
-    const pol = employerPolicy(s.employerPortal)
-    if (!pol.ai.on || !pol.ai.readAdverts) return fail(`Reading adverts with AI is switched off by ${s.senderName}. Fill in the form, or paste the text into each field.`, 403)
+    if (!c.policy.ai.on || !c.policy.ai.readAdverts) return fail(`Reading adverts with AI is switched off by ${s.senderName}. Fill in the form, or paste the text into each field.`, 403)
     // Reads an advert (pasted text, a Word document's text, or a PDF) into the form. Nothing is saved.
     if (await overLimit(env, `pextract:${a.id}`, 30, 3600)) return fail('That’s a lot of adverts in one hour. Please wait a little.', 429)
     const b = await body()
@@ -816,7 +820,7 @@ ${sign}
   if (sub === '/company' && req.method === 'POST') {
     const b = await body()
     if ('reports' in b && !c.plan.features.reports) return UPGRADE(c, 'Hiring reports')
-    const err = await saveCompanySettings(env, company, b)
+    const err = await saveCompanySettings(env, company, b, a.staff_name ? { name: a.staff_name, team: true } : { name: a.name || a.email, team: false })
     if (err) return fail(err)
     await logActivity(env, c.who, 'updated', 'company', company.id, `${a.name || a.email} changed ${company.name}'s hiring portal settings`, { source: 'website' })
     return respond(c)
@@ -912,7 +916,7 @@ export function demoEmployer(s: Settings, a: Account) {
     company: { name: 'Sample Company Ltd', access: 'full', logo: null, settings: companySettings({ portal_settings: null }) },
     plan: { key: 'enterprise', name: 'Enterprise', until: null, expired: false, free: 'Starter', features: Object.fromEntries(Object.keys(PLAN_FEATURES).map((k) => [k, true])), seats: 25, price: '', custom: false },
     plans: s.employerPlans.map((p) => ({ key: p.key, name: p.name, price: p.price || '', seats: p.seats, features: p.features })),
-    agency: s.senderName, contactEmail: s.senderEmail, policy: employerPolicy(s.employerPortal), me: { name: a.name, email: a.email, role: 'manager', ...meSettings(a) },
+    agency: s.senderName, contactEmail: s.senderEmail, policy: employerPolicy(s.employerPortal), hiddenSettings: hiddenSettings(employerPolicy(s.employerPortal)), me: { name: a.name, email: a.email, role: 'manager', ...meSettings(a) },
     stages: CLIENT_STAGES.map(([key, label]) => ({ key, label })),
     jobs: [job(1, 'Customer Success Lead', 'open'), job(2, 'Finance Officer', 'open'), job(3, 'Warehouse Supervisor', 'pending')],
     counts: { byStage: counts, total: all.length, week: all.filter((x) => x.applied >= ago(7)).length, unreviewed: all.filter((x) => x.stage === 'shortlisted' && !x.notes).length },
@@ -955,7 +959,7 @@ const fmtDay = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-
 export async function sendEmployerReports(env: Env) {
   const s = await settings(env)
   const today = new Date(Date.now() + 3 * 3600e3).toISOString().slice(0, 10)
-  const list = (await env.DB.prepare(`SELECT id, name, portal_access, plan, plan_until, plan_features, plan_seats, logo_at, portal_settings FROM companies WHERE portal_settings LIKE '%"reports"%'`).all<Company>()).results
+  const list = (await env.DB.prepare(`SELECT id, name, portal_access, plan, plan_until, plan_features, plan_seats, logo_at, portal_settings, portal_policy FROM companies WHERE portal_settings LIKE '%"reports"%'`).all<Company>()).results
   for (const company of list) {
     try {
       const cs = parse<CompanySettings>(company.portal_settings ?? null, {})
@@ -967,7 +971,7 @@ export async function sendEmployerReports(env: Env) {
       // The report is what a manager at the company sees.
       const a = await env.DB.prepare(`SELECT * FROM portal_accounts WHERE kind = 'client' AND company_id = ? AND status = 'active' AND demo = 0 ORDER BY client_role = 'manager' DESC, id LIMIT 1`).bind(company.id).first<Account>()
       if (!a) continue
-      const c: Ctx = { env, s, a, company, who: `${company.name} hiring report`, full: company.portal_access === 'full' && plan.features.fullAccess, manager: true, plan }
+      const c: Ctx = { env, s, a, company, who: `${company.name} hiring report`, full: company.portal_access === 'full' && plan.features.fullAccess, manager: true, plan, policy: companyPolicy(s.employerPortal, company.portal_policy) }
       for (const r of due) {
         const sc = scope(c)
         const between = `e.created_at >= ? AND e.created_at < ?`
