@@ -305,8 +305,8 @@ For developers: the portal's editors start from `crm/src/site-defaults.json`. Re
   - It drafts the summary, responsibilities, qualifications, experience, skills and competencies.
   - It proposes application questions for the vacancy.
   - Nothing is used or published until someone chooses it.
-  - With an Anthropic API key (Settings → Recruitment → AI assistant, or the `ANTHROPIC_API_KEY` secret), Claude writes the suggestions for each vacancy. Only the job details are sent to Anthropic, never applicants' details.
-  - Without a key, it uses a built-in library of common roles in Kenya.
+  - With an AI service connected (see [AI services](#ai-services)), it writes the suggestions for each vacancy. Only the job details are sent for this, never applicants' details.
+  - Without one, it uses a built-in library of common roles in Kenya.
 - **Application form:**
   - Core questions are asked on every application.
   - Optional standard questions come from Settings, and each vacancy can add its own questions.
@@ -329,7 +329,7 @@ For developers: the portal's editors start from `crm/src/site-defaults.json`. Re
 - **Guided builder:** the five steps above.
 - **Import a job description:**
   - Accepts a Word document (.docx), a text file or pasted text. The fields are read from the advert's headings ("Key responsibilities", "Requirements"…) and lines such as "Location: Nairobi".
-  - With the AI assistant on, Claude reads it instead, and PDFs work too.
+  - With an AI service connected, it reads the advert instead, and PDFs work too.
   - The result opens in Quick post or the full builder for checking. Nothing is published by itself.
 - **Import several jobs:**
   - Accepts an Excel (.xlsx) or CSV file with one vacancy per row and at most 100 rows. *Download the template* shows the columns.
@@ -400,7 +400,7 @@ Most of these are set in **Settings → Emails & templates** (Stage emails) and 
 - **Knock-out questions:** a question with a preferred answer can be marked *Knock-out*. A wrong answer is flagged *Did not meet* on the application and has its own filter in Screening. It never rejects anyone automatically.
 - **Reading CVs:** *Read CV* on a candidate fills in empty profile fields from their latest CV and makes its text searchable in Candidates. It can also run on each new application ("automatically").
   - Word files are read without AI.
-  - PDFs need the AI assistant (Settings → Recruitment → AI assistant).
+  - PDFs need an AI service that may read candidates' CVs (Settings → AI services).
   - It needs CV file storage (R2).
 - **Blind screening:** when it is on, the Screening page hides names, contact details and personal answers until an application has been screened. The CSV export and the application itself still show them, and the CV may contain personal details.
 - **Interview self-booking:** *Interviews → Offer interview times* adds a set of times and invites candidates.
@@ -418,6 +418,17 @@ Most of these are set in **Settings → Emails & templates** (Stage emails) and 
 - **Data requests** (Candidates → *Data requests*; needs the *Candidate data requests* permission): lists who asked to be deleted and who will be deleted in the next 30 days. On a candidate, *Their data* downloads everything held about them, or deletes it after you type their name.
   - Deleting removes their applications, CV and document files, emails, notes, scores, interviews, offers and profile. If they also used the contact form, those enquiries and their contact record are kept.
   - Activity-log entries are append-only, so older entries that mention the person keep their name. The deletion itself is logged without the name.
+
+## AI services
+
+Settings → AI services connects the portal to **Claude** (Anthropic), **OpenAI** and **Gemini** (Google). None is needed: without one, the portal uses its built-in role library and advert reader.
+
+- **Connect:** paste a key from the company's own site and press *Test*. Keys are stored encrypted with `SETTINGS_KEY` and never shown again. A Claude key can also be set as the `ANTHROPIC_API_KEY` secret.
+- **Which AI does what:** writing vacancies, reading job adverts and reading CVs each have their own choice. The *backup* is tried when the first one fails, then the built-in tools.
+- **Candidates' CVs** go only to services with *May read candidates' CVs* on. Claude has it from the start, OpenAI and Gemini do not. On Gemini's free tier, people at Google may read what is sent: use a key from a project with billing on. Name the services you use in the privacy notice.
+- **Limits and cost:** a daily limit for the whole portal, and the use of the last 30 days with its approximate cost from list prices (`INFO` in `src/ai-rules.ts`; update them there). Set a spending limit with each company too.
+- **What is kept:** which service did what, for whom, and how it went (`ai_usage`, 13 months). Never what was sent or answered. OpenAI is told not to store requests.
+- **Tests:** `tests/ai.test.mjs` answers for all three services itself. Add `AI_TEST_URL=http://127.0.0.1:8799` to `.dev.vars` to run it. Never set that on the live portal.
 
 ## Portals: applicant accounts and the client portal
 

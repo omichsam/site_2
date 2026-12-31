@@ -2116,9 +2116,9 @@ const SETTINGS_GROUPS = [
     ['appform', 'Application form', 'questions cv upload'], ['screening', 'Screening', 'criteria knockout shortlist'], ['interviews', 'Interviews', 'interview slots calendar'],
     ['assess', 'Scorecard', 'rating criteria assessment'], ['offers', 'Offers & onboarding', 'offer letter onboarding documents']],
     'settings.manage', 'daily', 'How vacancies are set up and approved, and the steps from application to offer.'],
-  ['ai', 'AI assistant', 'spark', [['ai', 'Team assistant', 'claude anthropic key artificial intelligence suggestions pdf vacancy'],
+  ['ai', 'AI services', 'spark', [['ai', 'Services', 'claude anthropic openai chatgpt gpt gemini google key model backup cost limit artificial intelligence assistant suggestions pdf vacancy cv'],
     ['employer-ai', 'For employers', 'employer ai read adverts tasks tone daily limit approve']],
-    'settings.manage', 'portals', 'All AI in one place: the team’s assistant and its Claude connection, and what employers may do with AI.'],
+    'settings.manage', 'portals', 'All AI in one place: the services the portal is connected to, which one does what, and what employers may do with AI.'],
   // Admins only: the settings employers and job seekers have in their own portal, for any of them.
   ['portals', 'Employer & job seeker portals', 'globe', [['employer', 'Employer settings', 'logo company details signature hiring inbox reports'], ['employer-people', 'Employer people', 'email notifications copy'],
     ['features', 'Messaging & alerts', 'messages candidates whatsapp sms alerts quiet hours daily summary previews careers scorecards offer letters integrations'], ['seekers', 'Job seekers', 'job alerts applicant'], ['pages', 'Portal pages', 'menu hide rename']],
@@ -5961,7 +5961,7 @@ async function renderEmployerFeatures(box, part = 'messaging') {
       fieldBox('Most AI actions a day, per company', pickSel(pol.ai, 'dailyLimit', d.limits.map((n) => [n, String(n)]), 'Daily limit')),
       fieldBox('Tone of messages', pickSel(pol.ai, 'tone', [['warm', 'Warm'], ['formal', 'Formal'], ['brief', 'Brief']], 'Tone'))),
     check(pol.ai, 'ownTone', 'Employers can choose their own tone', ''),
-    h('p', { class: 'fine' }, d.aiKey ? 'Uses the Claude connection under ' : 'No Claude key yet: AI uses the built-in reader. Connect one under ', h('a', { href: '#/settings/ai/ai', text: 'Team assistant' }), '.'))
+    h('p', { class: 'fine' }, d.aiKey ? 'Uses the service chosen for reading adverts under ' : 'No AI service reads adverts yet: the built-in reader is used. Choose one under ', h('a', { href: '#/settings/ai/ai', text: 'AI services' }), '.'))
   drawAi()
   const ai = panel2('AI for employers', check(pol.ai, 'on', 'On', '', () => { aiBody.hidden = !pol.ai.on }), aiBody)
   aiBody.hidden = !pol.ai.on
@@ -5991,7 +5991,7 @@ async function renderEmployerFeatures(box, part = 'messaging') {
     check(pol.previews, 'careers', 'Careers page for their website', ''), check(pol.previews, 'scorecards', 'Scorecards', ''),
     check(pol.previews, 'offers', 'Offer letters', ''), check(pol.previews, 'integrations', 'Integrations (Gmail, Outlook, HR systems, API)', '')))
 
-  // One rule set, shown in three places: AI assistant → For employers, Portals → Messaging & alerts,
+  // One rule set, shown in three places: AI services → For employers, Portals → Messaging & alerts,
   // and Email & phone → WhatsApp & SMS (the connection, which has its own saves).
   if (part === 'phone') { fill(box, phoneConnectionPanel(d.phone)); return }
   fill(box,
@@ -6759,7 +6759,7 @@ async function askAssistant(task, d, extra = {}) {
   } catch (e) { toast(e.message, true); return null }
 }
 const sourceNote = (res) => h('p', { class: 'fine assist-src' },
-  res.source === 'ai' ? 'Written by AI (Claude). Check every suggestion before using it.' : 'From the built-in role library. Add an AI key in Settings → Hiring process for suggestions written for each vacancy.',
+  res.source === 'ai' ? `Written by AI${res.by ? ` (${res.by})` : ''}. Check every suggestion before using it.` : 'From the built-in role library. Connect an AI service in Settings → AI services for suggestions written for each vacancy.',
   res.notice ? h('span', { class: 'assist-warn', text: ` ${res.notice}` }) : null)
 
 const JOB_STEPS = [['info', 'Job information'], ['desc', 'Job description'], ['questions', 'Application questions'], ['review', 'Review & preview'], ['publish', 'Publish']]
@@ -7044,7 +7044,7 @@ async function renderJobEditor(id) {
         h('div', {}, h('h3', { text: '✨ Writing assistant' }), h('p', { class: 'fine', text: 'Drafts the summary, responsibilities, qualifications, experience, skills and competencies from the job title and what you have written. You choose what to use.' })),
         notes,
         h('div', { class: 'btn-row' }, h('button', { class: 'btn btn-primary btn-small', type: 'button', onclick: writeDescription }, 'Draft the description'),
-          h('span', { class: 'fine', text: assist.ai ? 'AI: Claude' : 'Built-in role library' })),
+          h('span', { class: 'fine', text: assist.ai ? `AI: ${assist.model}` : 'Built-in role library' })),
         writeBox) : null,
       h('section', { class: 'panel pad stack' },
         h('div', {}, h('h3', { text: 'Job description' }), h('p', { class: 'fine', text: 'The summary and “About the role” are needed before publishing. Lists: one item per line.' })),
@@ -7487,7 +7487,7 @@ function recruitmentPanels(draft, touch, panel, note) {
       switchRow('Applicant link', 'Each applicant gets a private page to follow their application, send documents, choose interview times, answer the offer, withdraw, and keep or delete their details. The link is in the confirmation email and in stage emails.', r.applicantLink !== false, (on) => { r.applicantLink = on; touch() }),
       switchRow('Blind screening', 'On the Screening page, names, contact details and personal answers (age, gender, nationality and similar) are hidden until an application is screened. The CV may still show them.', !!r.blindScreening, (on) => { r.blindScreening = on; touch() }),
       fieldBox('Reading CVs', h('select', { onchange: (e) => { r.cvReading = e.target.value; touch() } }, ...options([['auto', 'Read each new CV into the candidate’s profile'], ['manual', 'Only when someone clicks “Read CV”']], r.cvReading || 'auto')),
-        'Fills empty profile fields (summary, education, experience, skills, certifications) and makes the CV searchable. Word CVs are read by the portal; PDF CVs need the AI assistant. Nothing personal like age or gender is recorded.'),
+        'Fills empty profile fields (summary, education, experience, skills, certifications) and makes the CV searchable. Word CVs are read by the portal; PDF CVs need an AI service that may read candidates’ CVs (Settings → AI services). Nothing personal like age or gender is recorded.'),
       h('p', { class: 'fine', text: 'Exporting or deleting one person’s data on request: open the candidate and use “Their data”. It needs the “Candidate data requests” permission.' }))),
     // Candidate data periods: shown with the other retention periods (Privacy & data → Keeping data).
     keep: panel('Keeping candidate data', note, h('div', { class: 'pad stack' },
@@ -7509,7 +7509,7 @@ function recruitmentPanels(draft, touch, panel, note) {
       h('p', { class: 'fine', text: 'What interviewers score candidates on (1 to 5), unless a vacancy sets its own. One per line, up to 10.' }),
       h('textarea', { rows: 6, oninput: (e) => { r.criteria = fromLines(e.target.value); touch() } }, linesOf(r.criteria || [])),
       h('p', { class: 'fine', text: 'Scores help the team compare candidates on Compare candidates. They never reject anyone automatically.' }))),
-    ai: panel('AI assistant', note, aiPanel(r, touch)),
+    ai: aiPanel(r, touch),
     approval: panel('Approval', note, h('div', { class: 'pad stack' },
       switchRow('Vacancies need approval', 'People without “Approve vacancies and hiring decisions” send vacancies for approval. Once approved, the recruitment team can publish them. Approvers are notified.', r.requireApproval !== false, (v) => { r.requireApproval = v; touch() }),
       h('p', { class: 'fine' }, 'Who can approve is set per role under ', h('a', { href: '#/roles', text: 'Roles and access' }), '.'))),
@@ -8426,39 +8426,94 @@ async function loadScorecard(ref, body) {
       h('b', { text: x.author }), `: ${RECOMMEND.find((o) => o[0] === x.recommendation)?.[1] || 'no recommendation'}`, x.notes ? ` · “${x.notes.slice(0, 120)}”` : ''))) : null)
 }
 
-/** Settings → AI assistant: switch it on or off, and connect an Anthropic API key. */
+const AI_PROBLEM = { key: 'key not accepted', busy: 'busy or out of credit', model: 'model not available', unreachable: 'not reached', refused: 'declined', incomplete: 'incomplete answer', other: 'error' }
+const usd = (v) => (v == null ? '–' : v > 0 && v < 0.01 ? 'under $0.01' : `$${Number(v).toFixed(2)}`)
+
+/**
+ * Settings → AI services: the connections (Claude, OpenAI, Gemini), which one does what, and what was used.
+ * The main switch belongs to the page's own Save button; everything else here is saved as it is changed.
+ */
 function aiPanel(r, touch) {
-  const box = h('div', { class: 'pad stack' })
-  const statusBox = h('div', {})
-  const keyIn = h('input', { type: 'password', autocomplete: 'off', placeholder: 'sk-ant-…', 'aria-label': 'Anthropic API key' })
-  const result = h('p', { class: 'fine', 'aria-live': 'polite' })
-  const drawStatus = (st) => fill(statusBox,
-    st.saved ? h('p', { class: 'status-line ok' }, `Connected to Claude with a key saved by ${st.by} ${agoLong(st.at)}.`)
-      : st.fromWrangler ? h('p', { class: 'status-line ok', text: 'Connected to Claude with the key set on the server (ANTHROPIC_API_KEY).' })
-        : h('p', { class: 'status-line', text: 'No AI key yet. The assistant uses the built-in role library: good suggestions for common jobs, the same for every vacancy of that kind.' }))
-  const load = async () => { try { drawStatus(await call('/api/settings/ai')) } catch (e) { fill(statusBox, h('p', { class: 'fine', text: e.message })) } }
-  fill(box,
-    switchRow('Use the vacancy assistant', 'Suggests job details, writes descriptions and proposes application questions in the vacancy builder. Nothing is used or published until someone chooses it.', r.aiAssist !== false, (v) => { r.aiAssist = v; touch() }),
-    statusBox,
-    h('div', { class: 'stack-sm' },
-      h('b', { text: 'Connect Claude (optional)' }),
-      h('p', { class: 'fine', text: 'With an Anthropic API key, suggestions are written for each vacancy from its own description. The job details you have written are sent to Anthropic; applicants’ details never are. Usage is billed to your Anthropic account (usually a few cents per suggestion).' }),
-      h('div', { class: 'btn-row' }, keyIn,
-        h('button', { class: 'btn btn-primary btn-small', type: 'button', onclick: async () => {
-          try { drawStatus(await call('/api/settings/ai', { method: 'PUT', body: JSON.stringify({ key: keyIn.value.trim() }) })); keyIn.value = ''; result.textContent = 'Saved. Test the connection to check it works.' } catch (e) { result.textContent = e.message }
-        } }, 'Save key'),
-        h('button', { class: 'btn btn-quiet btn-small', type: 'button', onclick: async (ev) => {
-          ev.currentTarget.disabled = true; result.textContent = 'Testing… this takes a few seconds.'
-          try { result.textContent = (await call('/api/settings/ai/test', { method: 'POST' })).message } catch (e) { result.textContent = e.message } finally { ev.currentTarget.disabled = false }
-        } }, 'Test connection'),
-        h('button', { class: 'btn btn-quiet btn-small danger', type: 'button', onclick: async () => {
-          if (!confirm('Remove the saved AI key? The assistant goes back to the built-in role library.')) return
-          try { drawStatus(await call('/api/settings/ai', { method: 'DELETE' })); result.textContent = 'Key removed.' } catch (e) { result.textContent = e.message }
-        } }, 'Remove key')),
-      result,
-      h('p', { class: 'fine' }, 'Get a key at ', h('a', { href: 'https://console.anthropic.com/settings/keys', target: '_blank', rel: 'noopener', text: 'console.anthropic.com' }), '. The key is stored encrypted and never shown again.')))
-  load()
-  return box
+  const body = h('div', { class: 'stack' }, h('p', { class: 'fine', text: 'Loading…' }))
+  let st = null
+  const send = async (path, method, data, message) => {
+    try { st = await call(`/api/settings/ai${path}`, { method, body: data ? JSON.stringify(data) : undefined }); if (message) toast(message) } catch (e) { toast(e.message, true) }
+    draw()
+  }
+  const name = (id) => st.services.find((x) => x.id === id)?.name || id
+
+  const serviceCard = (x) => {
+    const key = h('input', { type: 'password', autocomplete: 'off', placeholder: x.connected ? 'Saved. Paste a new key to replace it' : x.keyHint })
+    const result = h('p', { class: 'fine', 'aria-live': 'polite' })
+    const put = (data, message) => send(`/services/${x.id}`, 'PUT', data, message)
+    const listed = x.models.some((m) => m.id === x.model)
+    const other = h('input', { value: listed ? '' : x.model, maxlength: 80, placeholder: 'Model name', 'aria-label': `Other ${x.name} model`, hidden: listed ? true : null, onchange: (e) => { if (e.target.value.trim()) put({ model: e.target.value.trim() }, 'Model saved') } })
+    const model = h('select', { onchange: (e) => { if (e.target.value) put({ model: e.target.value }, 'Model saved'); else { other.hidden = false; other.focus() } } },
+      ...options([...x.models.map((m) => [m.id, `${m.id} ($${m.input} / $${m.output})`]), ['', 'Another model…']], listed ? x.model : ''))
+    const status = x.unreadable ? h('p', { class: 'status-line warn', text: 'The saved key can’t be read any more. Paste it again.' })
+      : !x.connected ? h('p', { class: 'status-line', text: 'Not connected.' })
+        : !x.on ? h('p', { class: 'status-line warn', text: 'Connected, but switched off.' })
+          : h('p', { class: 'status-line ok', text: x.fromServer ? 'Connected with the key set on the server.' : `Connected by ${x.by} ${agoLong(x.at)}.` })
+    return h('section', { class: 'panel ai-service', 'aria-label': x.name },
+      h('div', { class: 'panel-h' }, h('h3', { text: x.name }), h('span', { class: 'fine', text: x.company === x.name ? '' : x.company })),
+      h('div', { class: 'pad stack' }, status,
+        fieldBox('Key', key),
+        h('p', { class: 'fine' }, 'Get one at ', h('a', { href: x.keyUrl, target: '_blank', rel: 'noopener', text: new URL(x.keyUrl).host }), '. Stored encrypted and never shown again.'),
+        h('div', { class: 'btn-row' },
+          h('button', { class: 'btn btn-primary btn-small', type: 'button', onclick: () => (key.value.trim() ? put({ key: key.value.trim() }, `${x.name} key saved. Test it to check it works.`) : key.focus()) }, 'Save key'),
+          x.connected ? h('button', { class: 'btn btn-quiet btn-small', type: 'button', onclick: async (ev) => {
+            const b = ev.currentTarget
+            b.disabled = true; result.textContent = 'Testing… this takes a few seconds.'
+            try { result.textContent = (await call(`/api/settings/ai/services/${x.id}/test`, { method: 'POST' })).message } catch (e) { result.textContent = e.message } finally { b.disabled = false }
+          } }, 'Test') : null,
+          x.connected && !x.fromServer ? h('button', { class: 'link-btn danger', type: 'button', onclick: async () => {
+            if (await confirmDialog({ title: `Remove the ${x.name} key?`, points: ['Its tasks go to the backup, or to the portal’s built-in tools.', `The key itself stays valid until you delete it at ${x.company}.`], ok: 'Remove key', danger: true })) send(`/services/${x.id}`, 'DELETE', null, 'Key removed')
+          } }, 'Remove') : null),
+        result,
+        x.connected ? h('div', { class: 'stack-sm' },
+          fieldBox('Model', h('div', { class: 'stack-sm' }, model, other), 'In brackets: US dollars per million tokens sent / written, December 2026. A vacancy or a CV is usually a few thousand.'),
+          switchRow('Use this service', 'Off keeps the key, but nothing is sent.', x.on, (v) => put({ on: v })),
+          switchRow('May read candidates’ CVs', x.privacy, x.candidates, async (v) => {
+            if (v && !await confirmDialog({ title: `Let ${x.name} read candidates’ CVs?`, points: [x.privacy], ok: 'Allow' })) return draw()
+            put({ candidates: v })
+          })) : null))
+  }
+
+  const draw = () => {
+    if (!st) return
+    const connected = st.services.filter((x) => x.connected)
+    const route = (data) => send('', 'PUT', data, 'Saved')
+    const total = st.month.reduce((sum, m) => sum + (m.cost || 0), 0), unpriced = st.month.some((m) => m.unpriced)
+    fill(body,
+      h('div', { class: 'ai-services' }, ...st.services.map(serviceCard)),
+      h('section', { class: 'panel' }, h('div', { class: 'panel-h' }, h('h3', { text: 'Which AI does what' })),
+        h('div', { class: 'pad stack' },
+          h('div', { class: 'grid-form' },
+            ...st.tasks.map((t) => fieldBox(t.label, h('select', { onchange: (e) => route({ tasks: { [t.key]: e.target.value } }) },
+              ...options([['auto', 'Automatic'], ...st.services.map((x) => [x.id, x.connected ? x.name : `${x.name} (not connected)`]), ['none', 'Built-in tools only']], t.choice)),
+              `${t.hint} Now: ${t.used.length ? t.used.map(name).join(', then ') : 'built-in tools'}.`)),
+            fieldBox('Backup', h('select', { onchange: (e) => route({ backup: e.target.value }) }, ...options([['', 'None'], ...st.services.map((x) => [x.id, x.connected ? x.name : `${x.name} (not connected)`])], st.backup)),
+              'Tried when the first service fails. After that, the portal’s built-in tools take over.'),
+            fieldBox('Most requests a day', h('select', { onchange: (e) => route({ dailyLimit: Number(e.target.value) }) }, ...options(st.limits.map((n) => [n, String(n)]), st.dailyLimit)),
+              `For the whole portal, from midnight in Nairobi. Used today: ${st.usedToday}.`)))),
+      h('section', { class: 'panel' }, h('div', { class: 'panel-h' }, h('h3', { text: 'Use in the last 30 days' })),
+        h('div', { class: 'pad stack' },
+          st.month.length ? h('div', { class: 'table-wrap flat' }, h('table', { class: 'data-table' },
+            h('thead', {}, h('tr', {}, h('th', { text: 'Service' }), h('th', { class: 'num', text: 'Requests' }), h('th', { class: 'num', text: 'Failed' }), h('th', { class: 'num', text: 'About' }))),
+            h('tbody', {}, ...st.month.map((m) => h('tr', {}, h('td', { text: name(m.service) }), h('td', { class: 'num', text: m.requests }), h('td', { class: 'num', text: m.failed }), h('td', { class: 'num', text: usd(m.cost) })))))) : h('p', { class: 'fine', text: 'Nothing yet.' }),
+          st.month.length ? h('p', { class: 'fine', text: `About ${usd(total)} in all, worked out from list prices${unpriced ? ', without the models whose price the portal doesn’t know' : ''}. The bill from each company is what counts. Set a spending limit there too.` }) : null,
+          st.recent.length ? h('details', {}, h('summary', { text: 'Latest requests' }), h('div', { class: 'table-wrap flat' }, h('table', { class: 'data-table' },
+            h('thead', {}, h('tr', {}, ...['When', 'Task', 'Service', 'For', 'Result'].map((t) => h('th', { text: t })))),
+            h('tbody', {}, ...st.recent.map((x) => h('tr', {}, h('td', { text: full(x.created_at) }), h('td', { text: st.tasks.find((t) => t.key === x.task)?.label || 'Test' }), h('td', { text: `${name(x.service)} (${x.model})` }), h('td', { text: x.who || '–' }),
+              h('td', { text: x.ok ? `Done, ${usd(x.cost_usd)}` : `Failed: ${AI_PROBLEM[x.problem] || 'error'}` }))))))) : null,
+          h('p', { class: 'fine', text: 'The portal records which service did what, not what was sent or answered.' }))))
+    if (!connected.length) body.prepend(h('p', { class: 'status-line', text: 'No AI service is connected. The portal uses its built-in tools: suggestions for common jobs, and a reader for pasted adverts and Word files.' }))
+  }
+  call('/api/settings/ai').then((x) => { st = x; draw() }).catch((e) => fill(body, h('p', { class: 'fine', text: e.message })))
+  return h('div', { class: 'stack' },
+    h('section', { class: 'panel' }, h('div', { class: 'panel-h' }, h('h3', { text: 'AI in the portal' })), h('div', { class: 'pad stack' },
+      switchRow('Use AI', 'Writes vacancy drafts and reads adverts and CVs. People review every suggestion; nothing is published or decided by AI. Off: the built-in tools do it, and nothing is sent anywhere.', r.aiAssist !== false, (v) => { r.aiAssist = v; touch() }))),
+    body)
 }
 
 // ---------- recruitment lifecycle: shared ----------
@@ -9450,7 +9505,7 @@ const jobPosting = () => {
     full: (prefill) => { state.jobPrefill = prefill; location.hash = '#/jobs/new'; if (state.page === 'job') renderJobEditor('new') },
     draft: (p) => call('/api/portal/jobs', { method: 'POST', body: JSON.stringify({ ...p, status: 'draft' }) }),
     jobLink: (x) => `#/jobs/${x.id}`,
-    notes: { ai: r.aiAssist ? 'With the AI assistant on, PDFs and unusual layouts are read too.' : 'PDFs need the AI assistant (Settings → Hiring process). Word files and pasted text work without it.' },
+    notes: { ai: r.aiAssist ? 'With an AI service connected, PDFs and unusual layouts are read too.' : 'PDFs need an AI service (Settings → AI services). Word files and pasted text work without it.' },
     after: (kind, out) => {
       state.jobs = null
       if (kind === 'full') { state.sub = { ...(state.sub || {}), 'job-one': 'edit' }; location.hash = `#/jobs/${out.id}`; return }

@@ -685,7 +685,7 @@ ${sign}
     // Reads an advert (pasted text, a Word document's text, or a PDF) into the form. Nothing is saved.
     if (await overLimit(env, `pextract:${a.id}`, 30, 3600)) return fail('That’s a lot of adverts in one hour. Please wait a little.', 429)
     const b = await body()
-    return extractJob(env, { text: b.text, pdf: b.pdf, lists: { fields: b.fields, employmentTypes: b.employmentTypes, workModes: b.workModes } })
+    return extractJob(env, { text: b.text, pdf: b.pdf, lists: { fields: b.fields, employmentTypes: b.employmentTypes, workModes: b.workModes } }, `${a.name} (employer)`)
   }
   if (sub === '/jobs' && req.method === 'POST') {
     const b = await body()

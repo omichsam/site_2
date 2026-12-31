@@ -1,0 +1,152 @@
+// Settings → AI services through the API, with this file answering for Claude, OpenAI and Gemini.
+// Needs AI_TEST_URL=http://127.0.0.1:8799 in .dev.vars, so that nothing is ever sent to the real ones.
+import assert from 'node:assert/strict'
+import { createServer } from 'node:http'
+import { after, before, beforeEach, describe, test } from 'node:test'
+import { call, cannotRun, cleanup, db, keepSettings, sessions } from './helpers.mjs'
+
+const why = await cannotRun()
+const KEYS = { claude: `sk-ant-${'a'.repeat(30)}`, openai: `sk-proj-${'b'.repeat(30)}`, gemini: `AIza${'c'.repeat(30)}` }
+const CV = 9190
+const noCv = `DELETE FROM candidates WHERE contact_id = ${CV}; DELETE FROM messages WHERE enquiry_id = ${CV}; DELETE FROM enquiries WHERE id = ${CV}; DELETE FROM contacts WHERE id = ${CV}; DELETE FROM blob_parts WHERE blob_id = ${CV}; DELETE FROM blobs WHERE id = ${CV};`
+const ANSWER = { field: '', department: 'Finance', employmentType: '', workMode: '', skills: ['Payroll'] }
+
+describe('AI services', { skip: why || false }, () => {
+  let s, restore, server, first
+  let seen = []
+  /** What each service answers with next: an HTTP status, or the JSON it writes. */
+  let replies = {}
+  const set = (path, body, method = 'PUT') => call(`/api/settings/ai${path}`, s.staff, method, body)
+  const suggest = () => call('/api/portal/jobs/assist', s.staff, 'POST', { task: 'suggest', job: { title: 'Payroll Officer' }, lists: {} })
+
+  before(async () => {
+    server = createServer((req, res) => {
+      let raw = ''
+      req.on('data', (d) => { raw += d }).on('end', () => {
+        const id = req.url.split('/')[1], reply = replies[id] ?? ANSWER, text = JSON.stringify(reply)
+        seen.push({ id, url: req.url, headers: req.headers, body: JSON.parse(raw) })
+        const send = (status, body) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(body)) }
+        if (typeof reply === 'number') return send(reply, { error: { message: 'no' } })
+        if (id === 'claude') return send(200, { id: 'msg_1', type: 'message', role: 'assistant', model: 'x', stop_reason: 'end_turn', content: [{ type: 'text', text }], usage: { input_tokens: 1000, output_tokens: 100 } })
+        if (id === 'openai') return send(200, { status: 'completed', output: [{ type: 'message', content: [{ type: 'output_text', text }] }], usage: { input_tokens: 1000, output_tokens: 100 } })
+        send(200, { candidates: [{ finishReason: 'STOP', content: { parts: [{ text }] } }], usageMetadata: { promptTokenCount: 1000, candidatesTokenCount: 100 } })
+      })
+    })
+    await new Promise((ok, no) => server.once('error', no).listen(8799, '127.0.0.1', ok))
+    s = sessions()
+    restore = keepSettings('aiServices', 'aiConnection')
+    first = db('SELECT coalesce(max(id), 0) AS n FROM ai_usage')[0].n
+    db(`DELETE FROM settings WHERE key IN ('aiServices', 'aiConnection')`)
+    const [, d] = await call('/api/settings/ai', s.staff)
+    if (!d.testing) throw new Error('Add AI_TEST_URL=http://127.0.0.1:8799 to crm/.dev.vars and restart npm run dev.')
+  })
+  beforeEach(() => { seen = []; replies = {} })
+  after(() => {
+    server?.close()
+    if (first !== undefined) db(`DELETE FROM ai_usage WHERE id > ${first}; ${noCv}`)
+    restore?.()
+    cleanup()
+  })
+
+  test('nothing connected: the built-in library answers, and nothing is sent', async () => {
+    const [status, d] = await suggest()
+    assert.deepEqual([status, d.source, seen.length], [200, 'library', 0])
+  })
+
+  test('keys are checked for their shape, and never come back', async () => {
+    assert.equal((await set('/services/openai', { key: KEYS.claude }))[0], 400)
+    assert.equal((await set('/services/claude', { key: 'hello' }))[0], 400)
+    assert.equal((await set('/services/other', { key: KEYS.openai }))[0], 404)
+    for (const id of Object.keys(KEYS)) {
+      const [status, d] = await set(`/services/${id}`, { key: KEYS[id] })
+      assert.equal(status, 200)
+      assert.ok(!JSON.stringify(d).includes(KEYS[id]))
+      assert.equal(d.services.find((x) => x.id === id).connected, true)
+    }
+    const saved = db(`SELECT value FROM settings WHERE key = 'aiServices'`)[0].value
+    for (const k of Object.values(KEYS)) assert.ok(!saved.includes(k), 'stored encrypted')
+  })
+
+  test('each one can be tested, with its own key in its own header', async () => {
+    replies = { claude: { department: 'Finance', skills: ['A'] }, openai: { department: 'Finance', skills: ['A'] }, gemini: { department: 'Finance', skills: ['A'] } }
+    for (const id of Object.keys(KEYS)) {
+      const [status, d] = await set(`/services/${id}/test`, undefined, 'POST')
+      assert.deepEqual([status, d.message?.includes('Finance')], [200, true], `${id}: ${d.error}`)
+    }
+    assert.ok([seen[0].headers['x-api-key'], seen[0].headers.authorization].some((v) => v?.endsWith(KEYS.claude)))
+    assert.equal(seen[1].headers.authorization, `Bearer ${KEYS.openai}`)
+    assert.equal(seen[1].body.store, false)
+    assert.equal(seen[2].headers['x-goog-api-key'], KEYS.gemini)
+  })
+
+  test('the chosen service does the task, and the backup takes over when it fails', async () => {
+    await set('', { tasks: { vacancy: 'gemini' }, backup: 'openai' })
+    let [, d] = await suggest()
+    assert.deepEqual([d.source, d.by, d.department, seen.map((x) => x.id)], ['ai', 'Gemini', 'Finance', ['gemini']])
+    seen = []; replies = { gemini: 500 }
+    ;[, d] = await suggest()
+    assert.deepEqual([d.source, d.by, d.notice, seen.map((x) => x.id)], ['ai', 'OpenAI', '', ['gemini', 'openai']])
+  })
+
+  test('an answer of the wrong shape is not used; when all fail, the library answers and says why', async () => {
+    replies = { gemini: { nonsense: true }, openai: 401 }
+    const [status, d] = await suggest()
+    assert.deepEqual([status, d.source], [200, 'library'])
+    assert.match(d.notice, /Gemini’s answer was incomplete.*OpenAI did not accept the key/)
+  })
+
+  test('reading an advert uses its own choice', async () => {
+    await set('', { tasks: { advert: 'openai' } })
+    const empty = Object.fromEntries(['title', 'ref', 'department', 'location', 'employmentType', 'workMode', 'field', 'reportingLine', 'closingDate', 'salary', 'summary', 'description', 'experience'].map((k) => [k, '']))
+    const lists = Object.fromEntries(['responsibilities', 'qualifications', 'education', 'skills', 'competencies', 'certifications', 'benefits'].map((k) => [k, []]))
+    replies = { openai: { ...empty, ...lists, title: 'Driver', openings: 2 } }
+    const [status, d] = await call('/api/portal/jobs/extract', s.staff, 'POST', { pdf: 'JVBERi0xLjQK', lists: {} })
+    assert.deepEqual([status, d.by, d.job?.title, d.job?.openings], [200, 'OpenAI', 'Driver', '2'])
+    assert.equal(seen[0].body.input[0].content[0].type, 'input_file')
+  })
+
+  test('CVs go only to services allowed to read them', async () => {
+    let [, d] = await set('', { tasks: { cv: 'openai' }, backup: '' })
+    assert.deepEqual(d.tasks.find((t) => t.key === 'cv').used, [])
+    db(`${noCv}
+      INSERT INTO contacts (id, email, name) VALUES (${CV}, 'test-ai-cv@example.invalid', 'Test Candidate');
+      INSERT INTO blobs (id, name, type, size) VALUES (${CV}, 'cv.pdf', 'application/pdf', 9); INSERT INTO blob_parts (blob_id, n, data) VALUES (${CV}, 0, x'255044462D312E340A');
+      INSERT INTO enquiries (id, ref, contact_id, form, message, reply_token, cv_key, cv_name, cv_type) VALUES (${CV}, 'TEST-AI-CV', ${CV}, 'cv', '', 'test-ai-cv', 'db:${CV}', 'cv.pdf', 'application/pdf')`)
+    const read = () => call(`/api/recruit/candidates/${CV}/read-cv`, s.staff, 'POST')
+    seen = []
+    const [refused, no] = await read()
+    assert.deepEqual([refused, seen.length], [400, 0], 'connected, but not allowed: nothing is sent')
+    assert.match(no.error, /may read candidates/)
+    ;[, d] = await set('/services/openai', { candidates: true })
+    assert.deepEqual(d.tasks.find((t) => t.key === 'cv').used, ['openai'])
+    replies = { openai: { summary: 'An accountant.', location: 'Nairobi', education: [], experience: [], skills: ['Payroll'], certifications: [], linkedin: '' } }
+    const [status, r] = await read()
+    assert.deepEqual([status, r.source, seen.map((x) => x.id)], [200, 'ai', ['openai']])
+    assert.ok(r.filled.includes('summary'))
+  })
+
+  test('the daily limit stops requests, and the page shows what was used', async () => {
+    const [, d] = await set('', { dailyLimit: 50 })
+    assert.ok(d.usedToday >= 6, 'tests of a connection are not counted, tasks are')
+    assert.ok(d.month.find((m) => m.service === 'openai').cost > 0)
+    assert.ok(d.recent.some((x) => x.service === 'gemini' && !x.ok && x.problem === 'incomplete'))
+    db(`INSERT INTO ai_usage (task, service, model, ok, created_at) WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 50) SELECT 'vacancy', 'claude', 'x', 1, '${new Date().toISOString()}' FROM n`)
+    const [, over] = await suggest()
+    assert.deepEqual([over.source, seen.length], ['library', 0])
+    assert.match(over.notice, /limit/)
+  })
+
+  test('a removed key is gone; a Claude key from before still works', async () => {
+    const [, d] = await set('/services/gemini', undefined, 'DELETE')
+    assert.equal(d.services.find((x) => x.id === 'gemini').connected, false)
+    const { services } = JSON.parse(db(`SELECT value FROM settings WHERE key = 'aiServices'`)[0].value)
+    db(`DELETE FROM settings WHERE key = 'aiServices'; INSERT INTO settings (key, value) VALUES ('aiConnection', '${JSON.stringify({ secret: services.claude.secret, by: 'Before', at: '2026-01-01T00:00:00Z' })}')`)
+    const [, old] = await call('/api/settings/ai', s.staff)
+    const claude = old.services.find((x) => x.id === 'claude')
+    assert.deepEqual([claude.connected, claude.by], [true, 'Before'])
+  })
+
+  test('only people who manage settings can see or change it', async () => {
+    assert.equal((await call('/api/settings/ai', { 'x-crm': '1' }))[0], 401)
+  })
+})

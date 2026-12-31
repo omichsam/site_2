@@ -19,8 +19,10 @@ export interface Env {
   RESEND_API_KEY?: string
   BREVO_API_KEY?: string
   TURNSTILE_SECRET?: string
-  /** Optional: Anthropic API key for the vacancy assistant (a key saved in Settings → Hiring process wins). */
+  /** Optional: Anthropic API key for the vacancy assistant (a key saved in Settings → AI services wins). */
   ANTHROPIC_API_KEY?: string
+  /** Tests only (.dev.vars): the address of a stand-in for the AI services on this computer (ai.ts). Never set it on the live portal. */
+  AI_TEST_URL?: string
   /** Optional: "Continue with Google" on the applicant account and client portal (an OAuth web client; see crm/README.md). */
   GOOGLE_CLIENT_ID?: string
   GOOGLE_CLIENT_SECRET?: string

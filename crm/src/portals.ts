@@ -21,6 +21,7 @@
 // hash, separate from staff sessions. Changes need the header x-portal: 1, which other sites
 // can't send without permission. Codes are 6 digits, kept as a hash, valid for 10 minutes and
 // 5 tries; requests are rate-limited by connection and by address.
+import { aiFor } from './ai'
 import { feedRoute } from './scheduling'
 import { logActivity } from './activity'
 import { type User, hashPassword, newPasswordProblem, sha256, verifyPassword } from './auth'
@@ -889,7 +890,7 @@ export async function clientsStaffRoute(req: Request, env: Env, path: string, me
       await logActivity(env, me.name, 'updated', 'settings', 'employerPortal', 'Changed what employers can use (AI and messaging)', { category: 'settings' })
     }
     const fresh = await settings(env)
-    return json({ ok: true, policy: employerPolicy(fresh.employerPortal), phone: await phoneStatus(env), aiKey: !!env.ANTHROPIC_API_KEY || !!(await env.DB.prepare(`SELECT 1 AS x FROM settings WHERE key = 'aiConnection'`).first().catch(() => null)), limits: AI_LIMITS })
+    return json({ ok: true, policy: employerPolicy(fresh.employerPortal), phone: await phoneStatus(env), aiKey: !!(await aiFor(env, fresh, 'advert')), limits: AI_LIMITS })
   }
   if (path.startsWith('/api/clients/phone')) {
     if (me.role !== 'admin') return denied('WhatsApp and SMS settings')

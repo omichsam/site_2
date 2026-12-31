@@ -3431,3 +3431,7 @@ b.pv-title { font-size: 14.5px; }
 .chg-old { background: #F6F5F8; }
 .chg-new { background: #EEF7F1; }
 @media (max-width: 700px) { .chg-list dd { grid-template-columns: 1fr; } }
+
+/* Settings → AI services */
+.ai-services { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 16px; align-items: start; }
+.ai-service select, .ai-service input:not([type=checkbox]) { width: 100%; min-width: 0; }

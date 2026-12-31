@@ -158,7 +158,7 @@ export interface Recruitment {
   candidateMonths: number
   /** Months for candidates who agreed to stay in the talent pool. */
   poolMonths: number
-  /** Read each new CV with the AI assistant to fill in the candidate's profile. */
+  /** Read each new CV with AI to fill in the candidate's profile. */
   cvReading: 'auto' | 'manual'
   /** Screen without names, contact details or personal answers, to reduce bias. */
   blindScreening: boolean
@@ -511,7 +511,7 @@ let cache: { at: number; value: Settings } | null = null
 export const ACCESS_LEVELS = ['admin', 'managers', 'team'] as const
 export type AccessLevel = (typeof ACCESS_LEVELS)[number]
 /** The Settings groups an admin can share or keep to admins. (Portals and integrations have fixed access.) */
-export const ACCESS_GROUPS = { general: 'General', inbox: 'Inbox & forms', emails: 'Emails & templates', hiring: 'Hiring process', ai: 'AI assistant', email: 'Email & phone', people: 'Users & security', data: 'Privacy & data' } as const
+export const ACCESS_GROUPS = { general: 'General', inbox: 'Inbox & forms', emails: 'Emails & templates', hiring: 'Hiring process', ai: 'AI services', email: 'Email & phone', people: 'Users & security', data: 'Privacy & data' } as const
 export type AccessGroup = keyof typeof ACCESS_GROUPS
 /** Where each saved setting is shown; the first match wins, so the more specific paths come first. */
 const GROUP_OF: [string, AccessGroup][] = [
