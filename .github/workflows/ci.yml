@@ -79,6 +79,8 @@ jobs:
             echo "SITE_ORIGIN=http://localhost:5180"
             echo "CRM_URL=http://localhost:8787"
             echo "TEAM_EMAIL=team@example.com"
+            # The AI tests answer for Claude, OpenAI and Gemini themselves (tests/ai.test.mjs).
+            echo "AI_TEST_URL=http://127.0.0.1:8799"
           } > .dev.vars
       - name: Local database
         run: npx wrangler d1 migrations apply avenyra-crm --local

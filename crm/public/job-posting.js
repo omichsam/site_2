@@ -297,7 +297,7 @@ export function openDocImport(cfg) {
       h('div', { class: 'jp-found' },
         h('b', { text: j.title ? `Found: ${j.title}` : 'No job title found' }),
         h('div', { class: 'jp-chips' }, ...found.map((k) => h('span', { class: 'jp-chip ok', text: `✓ ${names[k]}` })), ...missing.map((k) => h('span', { class: 'jp-chip', text: `– ${names[k]}` }))),
-        h('p', { class: 'jp-fine', text: res.source === 'ai' ? 'Read by AI (Claude). Check every field before sending.' : 'Read by the built-in reader, which follows the advert’s headings. Check every field before sending.' }),
+        h('p', { class: 'jp-fine', text: res.source === 'ai' ? `Read by AI${res.by ? ` (${res.by})` : ''}. Check every field before sending.` : 'Read by the built-in reader, which follows the advert’s headings. Check every field before sending.' }),
         res.notice ? h('p', { class: 'jp-fine jp-warn', text: res.notice }) : null),
       h('div', { class: 'jp-row' },
         btn(cfg, 'primary', { onclick: () => { close(); openQuickPost(cfg, j) } }, 'Review and post'),

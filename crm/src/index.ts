@@ -14,7 +14,8 @@ import { createEnquiry, getEnquiry, logEvent, PRIORITIES, replyToContact, stageO
 import { notify } from './notify'
 import { funnel, publicEvent } from './features'
 import { evaluationRoute, jobsRoute, liveForm, openJobBySlug, publicJobs, readAnswers, talentPool, templatesRoute } from './recruitment'
-import { aiSettingsRoute, assistRoute, extractRoute } from './assist'
+import { aiSettingsRoute, pruneAiUsage } from './ai'
+import { assistRoute, extractRoute } from './assist'
 import { notificationsRoute, pruneNotifications } from './notify'
 import { handleEmail } from './inbound'
 import { connectionForPage, inboundStatus, resetConnection, saveConnection } from './mailconn'
@@ -124,6 +125,7 @@ async function daily(env: Env) {
     await pruneActivity(env, (await settings(env)).auditMonths)
     await candidateRetention(env).catch((err) => console.error('candidate retention', err))
     await applicationRetention(env).catch((err) => console.error('application retention', err))
+    await pruneAiUsage(env).catch((err) => console.error('ai usage', err))
     await prunePortal(env).catch((err) => console.error('portal sessions', err))
     await sendScheduledReports(env)
     await sendEmployerReports(env).catch((err) => console.error('employer reports', err))

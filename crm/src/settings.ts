@@ -1,6 +1,7 @@
 // Settings that admins change on the portal's Settings page. Stored in D1 as
 // JSON; anything not saved yet falls back to the defaults below (which come
 // from wrangler.toml where they exist). API keys stay as Wrangler secrets.
+import type { EmployerPortal } from './employer-rules'
 import { type Env, clean, isEmail, list, parseAddress, STATUSES, type Status } from './util'
 
 export interface Template { name: string; body: string }
@@ -85,7 +86,7 @@ export interface Settings {
   portalAccess: { dualProfiles: boolean }
   /** Which pages the employer portal and job seeker accounts show, and what they're called (Admin → Portals → Portal pages). */
   portalPages: { client: PortalPageSet; applicant: PortalPageSet }
-  /** What employers may use in their portal (Settings → Portals → AI & messaging). Read it with employerPolicy(). */
+  /** What employers may use in their portal (Settings → Portals → Standard for all employers). Read it with companyPolicy(), which adds a company's own values. */
   employerPortal: Partial<EmployerPortal>
   /** What each employer subscription includes (Admin → Employer plans). The first plan is the free one companies fall back to. */
   employerPlans: EmployerPlan[]
@@ -158,7 +159,7 @@ export interface Recruitment {
   candidateMonths: number
   /** Months for candidates who agreed to stay in the talent pool. */
   poolMonths: number
-  /** Read each new CV with the AI assistant to fill in the candidate's profile. */
+  /** Read each new CV with AI to fill in the candidate's profile. */
   cvReading: 'auto' | 'manual'
   /** Screen without names, contact details or personal answers, to reduce bias. */
   blindScreening: boolean
@@ -511,7 +512,7 @@ let cache: { at: number; value: Settings } | null = null
 export const ACCESS_LEVELS = ['admin', 'managers', 'team'] as const
 export type AccessLevel = (typeof ACCESS_LEVELS)[number]
 /** The Settings groups an admin can share or keep to admins. (Portals and integrations have fixed access.) */
-export const ACCESS_GROUPS = { general: 'General', inbox: 'Inbox & forms', emails: 'Emails & templates', hiring: 'Hiring process', ai: 'AI assistant', email: 'Email & phone', people: 'Users & security', data: 'Privacy & data' } as const
+export const ACCESS_GROUPS = { general: 'General', inbox: 'Inbox & forms', emails: 'Emails & templates', hiring: 'Hiring process', ai: 'AI services', email: 'Email & phone', people: 'Users & security', data: 'Privacy & data' } as const
 export type AccessGroup = keyof typeof ACCESS_GROUPS
 /** Where each saved setting is shown; the first match wins, so the more specific paths come first. */
 const GROUP_OF: [string, AccessGroup][] = [
@@ -956,60 +957,5 @@ function validStageEmails(v: unknown, stages: Stage[]): Recruitment['stageEmails
   return out
 }
 
-// ---------- what employers may use: AI, messages, phone alerts ----------
-
-export const AI_TASKS = ['screen', 'reply', 'schedule', 'chase', 'brief'] as const
-export const AI_MODES = ['off', 'suggest', 'approve', 'auto'] as const
-export const PHONE_EVENTS = ['shared', 'booking', 'reply', 'offer'] as const
-export type AiTask = (typeof AI_TASKS)[number]
-export type AiMode = (typeof AI_MODES)[number]
-type PhoneEvent = (typeof PHONE_EVENTS)[number]
-
-/**
- * The team's rules for the employer portal. Employers choose their own settings inside these:
- * an AI task's mode up to the most allowed, their own tone and quiet hours when allowed, and so on.
- */
-export interface EmployerPortal {
-  ai: { on: boolean; readAdverts: boolean; tasks: Record<AiTask, AiMode>; approveEmails: boolean; dailyLimit: number; tone: 'warm' | 'formal' | 'brief'; ownTone: boolean }
-  messages: { on: boolean }
-  phone: { on: boolean; whatsapp: boolean; sms: boolean; events: Record<PhoneEvent, boolean> }
-  quiet: { on: boolean; from: string; to: string; weekends: boolean; ownHours: boolean }
-  summary: { on: boolean; freq: 'instant' | 'daily' | 'weekly'; at: string }
-  previews: { careers: boolean; scorecards: boolean; offers: boolean; integrations: boolean }
-}
-
-const EP_DEFAULTS: EmployerPortal = {
-  ai: { on: true, readAdverts: true, tasks: { screen: 'approve', reply: 'approve', schedule: 'approve', chase: 'approve', brief: 'auto' }, approveEmails: true, dailyLimit: 50, tone: 'warm', ownTone: true },
-  messages: { on: true },
-  phone: { on: false, whatsapp: true, sms: true, events: { shared: true, booking: true, reply: true, offer: true } },
-  quiet: { on: false, from: '19:00', to: '07:00', weekends: true, ownHours: true },
-  summary: { on: true, freq: 'instant', at: '08:00' },
-  previews: { careers: true, scorecards: true, offers: true, integrations: true },
-}
-export const AI_LIMITS = [20, 50, 100, 250]
-
-/** The employer portal rules, every value checked and filled in from the defaults. */
-export function employerPolicy(raw: unknown): EmployerPortal {
-  const v = (raw && typeof raw === 'object' ? raw : {}) as Record<string, Record<string, unknown>>
-  const d = EP_DEFAULTS
-  const bool = (x: unknown, def: boolean) => (typeof x === 'boolean' ? x : def)
-  const one = <T extends string>(x: unknown, list: readonly T[], def: T): T => (list.includes(x as T) ? (x as T) : def)
-  const time = (x: unknown, def: string) => (typeof x === 'string' && /^([01]\d|2[0-3]):00$/.test(x) ? x : def)
-  const ai = v.ai ?? {}, ph = v.phone ?? {}, q = v.quiet ?? {}, sm = v.summary ?? {}, pv = v.previews ?? {}
-  const tasks = (ai.tasks ?? {}) as Record<string, unknown>
-  const events = (ph.events ?? {}) as Record<string, unknown>
-  return {
-    ai: {
-      on: bool(ai.on, d.ai.on), readAdverts: bool(ai.readAdverts, d.ai.readAdverts),
-      tasks: Object.fromEntries(AI_TASKS.map((k) => [k, one(tasks[k], AI_MODES, d.ai.tasks[k])])) as Record<AiTask, AiMode>,
-      approveEmails: bool(ai.approveEmails, d.ai.approveEmails), dailyLimit: AI_LIMITS.includes(Number(ai.dailyLimit)) ? Number(ai.dailyLimit) : d.ai.dailyLimit,
-      tone: one(ai.tone, ['warm', 'formal', 'brief'] as const, d.ai.tone), ownTone: bool(ai.ownTone, d.ai.ownTone),
-    },
-    messages: { on: bool(v.messages?.on, d.messages.on) },
-    phone: { on: bool(ph.on, d.phone.on), whatsapp: bool(ph.whatsapp, d.phone.whatsapp), sms: bool(ph.sms, d.phone.sms),
-      events: Object.fromEntries(PHONE_EVENTS.map((k) => [k, bool(events[k], d.phone.events[k])])) as Record<PhoneEvent, boolean> },
-    quiet: { on: bool(q.on, d.quiet.on), from: time(q.from, d.quiet.from), to: time(q.to, d.quiet.to), weekends: bool(q.weekends, d.quiet.weekends), ownHours: bool(q.ownHours, d.quiet.ownHours) },
-    summary: { on: bool(sm.on, d.summary.on), freq: one(sm.freq, ['instant', 'daily', 'weekly'] as const, d.summary.freq), at: time(sm.at, d.summary.at) },
-    previews: { careers: bool(pv.careers, d.previews.careers), scorecards: bool(pv.scorecards, d.previews.scorecards), offers: bool(pv.offers, d.previews.offers), integrations: bool(pv.integrations, d.previews.integrations) },
-  }
-}
+// What employers may use (AI, messages, phone alerts): employer-rules.ts.
+export * from './employer-rules'

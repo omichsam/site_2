@@ -1000,6 +1000,9 @@ function settingsDefaults() {
   data.password ||= { set: false, at: null, username: null }
 }
 
+/** Parts of Settings our team switched off for this company: "ai", or a tab as "notifications/phone". */
+const switchedOff = (part) => (data.hiddenSettings || []).includes(part)
+
 function settingsPage(arg) {
   settingsDefaults()
   // Sections marked dev are still being built (settings-preview.js): they can be looked around, not saved yet.
@@ -1009,7 +1012,7 @@ function settingsPage(arg) {
     // items: the parts of a section, listed in the menu when it is open (#settings/<section>/<part>).
     { group: you, key: 'profile', label: 'Profile', icon: 'user', hint: 'Who you are to your team and candidates.', items: [['photo', 'Your photo'], ['about', 'About you'], ['access', 'Your access']], body: profileTab },
     { group: you, key: 'email', label: 'Email & calendar', icon: 'mail', hint: 'Where your emails go, and your calendar.',
-      items: [['address', 'Your email'], ['alerts', 'What to email me about'], ['candidates', 'Messages to candidates'], ['calendar', 'Calendar sync'], ['more', 'More ways']], body: emailTab },
+      items: [['address', 'Your email'], ['alerts', 'What to email me about'], ['candidates', 'Messages to candidates'], ['calendar', 'Calendar sync'], ...(moreWays().length ? [['more', 'More ways']] : [])], body: emailTab },
     { group: you, ...pre.notifications },
     { group: you, key: 'display', label: 'Display', icon: 'sliders', hint: 'How the portal looks for you.', items: [['look', 'Density & menu'], ['lists', 'Candidate lists']], body: () => h('div', { class: 'stack' }, part('look', displayCard(data.me.display)), part('lists', setCard('Candidate lists', 'How candidates show for you.',
       setRow('Candidates view', 'How the candidates page opens.', choice(data.me.display.layout, [['list', 'List'], ['board', 'Board']], 'Candidates view', async (v) => { const r = await saveDisplay({ layout: v }); if (r) { view.layout = v; localStorage.setItem('avg-board', v); view.listKey = '' } return r })),
@@ -1024,8 +1027,8 @@ function settingsPage(arg) {
     { group: tools, ...pre.ai },
     { group: more, ...pre.integrations },
     { group: more, ...pre.soon },
-  ].filter((t) => !data.policy?.previews || data.policy.previews[t.key] !== false) // previews the team switched off
-  return settingsLayout({ tabs, current: arg || 'profile', sub: `Your own settings, and ${data.company.name}’s. Changes save as you make them. Sections with a blue dot are previews, still being built.` })
+  ].filter((t) => !switchedOff(t.key)) // what the team switched off isn't in the menu
+  return settingsLayout({ tabs, current: arg || 'profile', sub: `Your own settings, and ${data.company.name}’s. Sections with a dot are previews, still being built: you can look around, but nothing you choose there is saved.` })
 }
 
 function profileTab() {
@@ -1095,6 +1098,12 @@ function hiringInbox(edit) {
     }, !edit || !cs.inbox))))
 }
 
+/** Previews listed under Email & calendar → More ways, without those switched off. */
+const moreWays = () => [
+  ['notifications/summary', 'Daily summary', 'One email a day with everything new.', 'notifications/summary'],
+  ['integrations', 'Send from your own mailbox', 'Connect Gmail or Outlook.', 'integrations/mail'],
+].filter(([part]) => !switchedOff(part))
+
 function emailTab() {
   const m = data.me.mail
   const to = h('input', { type: 'email', maxlength: 254, value: m.to, placeholder: data.me.email, 'aria-label': 'Send my emails to' })
@@ -1119,9 +1128,8 @@ function emailTab() {
     part('calendar', setCard('Calendar sync', 'Your company’s interviews in Google Calendar, Outlook or Apple Calendar, kept up to date by themselves.',
       calendarSync({ call: (path, body, method) => api(path, method === 'GET' ? {} : { method, body: body || {} }), path: '/me/calendar', btn: { primary: 'btn primary small', quiet: 'btn quiet small', small: '' },
         toast: (t, bad) => flash(t, bad), confirm: (t) => ask({ title: t, ok: 'Yes, continue', risky: false }) }))),
-    part('more', setCard('More ways', 'Previews of what’s coming.',
-      setRow('Daily summary', 'One email a day with everything new.', h('a', { class: 'btn quiet small', href: '#settings/notifications/summary', text: 'Preview' })),
-      setRow('Send from your own mailbox', 'Connect Gmail or Outlook.', h('a', { class: 'btn quiet small', href: '#settings/integrations/mail', text: 'Preview' })))))
+    moreWays().length ? part('more', setCard('More ways', 'Previews of what’s coming.',
+      ...moreWays().map(([, name, hint, to]) => setRow(name, hint, h('a', { class: 'btn quiet small', href: `#settings/${to}`, text: 'Preview' }))))) : null)
 }
 
 function reportsTab() {

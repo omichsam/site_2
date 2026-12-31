@@ -35,15 +35,14 @@ const P = {
 }
 
 /**
- * The team's rules for this portal (Settings → Portals → AI & messaging on the team's side): what is
- * switched on, and the limits the choices here stay within. Set by previewSections.
+ * The team's rules for this company (Settings → Employer & job seeker portals on the team's side): the
+ * limits the choices here stay within. What is switched off isn't shown at all (OFF). Set by previewSections.
  */
 let POL = null
 let AGENCY = ''
+let OFF = []
 let polSeen = false
 const MODE_ORDER = ['off', 'suggest', 'approve', 'auto']
-/** A card saying the team switched this off. */
-const offByTeam = (what, agency) => setCard(what, '', h('p', { class: 'fine', text: `${agency || 'Our team'} has switched this off for the employer portal. Ask them if you need it.` }))
 
 const fmt = (d) => d.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })
 const plus = (n) => new Date(Date.now() + n * 864e5)
@@ -67,6 +66,7 @@ export function previewSections(ctx) {
   const { data } = ctx
   POL = data.policy || null
   AGENCY = data.agency
+  OFF = data.hiddenSettings || []
   // Start from the team's defaults, once per visit.
   if (POL && !polSeen) {
     polSeen = true
@@ -79,10 +79,10 @@ export function previewSections(ctx) {
   const jobs = live.length ? live : [{ id: 0, title: 'Customer Success Lead', location: 'Nairobi', workMode: 'Hybrid', type: 'Permanent', salary: 'KES 120,000 – 150,000', closing: null }]
   const tabs = (section, items, current) => subTabs(items, current, (k) => ctx.href(section, k))
   // A section with tabs (subTabs), shown above its content.
-  const section = (key, label, icon, flag, hint, sub) => ({
-    key, label, icon, [flag]: true, hint, ownTabs: true, items: sub.map((x) => [x.key, x.label, x.count]),
-    body: (t) => tabs(key, sub, t),
-  })
+  const section = (key, label, icon, flag, hint, all) => {
+    const sub = all.filter((x) => !OFF.includes(`${key}/${x.key}`))
+    return { key, label, icon, [flag]: true, hint, ownTabs: true, items: sub.map((x) => [x.key, x.label, x.count]), body: (t) => tabs(key, sub, t) }
+  }
   return {
     notifications: section('notifications', 'Notifications', 'bell', 'dev', 'How and when we tell you about new things.', [
       { key: 'summary', label: 'Daily summary', body: () => summaryTab(data) },
@@ -121,7 +121,6 @@ export function previewSections(ctx) {
 // ---------- notifications ----------
 
 function summaryTab(data) {
-  if (POL && !POL.summary.on) return offByTeam('Daily summary', AGENCY)
   const box = h('div', { class: 'preview-box' })
   const draw = () => {
     const rows = [
@@ -154,7 +153,6 @@ function summaryTab(data) {
 }
 
 function phoneTab() {
-  if (POL && (!POL.phone.on || (!POL.phone.whatsapp && !POL.phone.sms))) return offByTeam('Phone & WhatsApp alerts', AGENCY)
   const ev = (k, label) => POL && !POL.phone.events[k] ? null : setRow(label, '', sw(P.phoneEvents[k], label, (v) => { P.phoneEvents[k] = v }))
   const channels = [['whatsapp', 'WhatsApp'], ['sms', 'SMS']].filter(([k]) => !POL || POL.phone[k])
   const num = h('input', { type: 'tel', value: P.phone, placeholder: '+254 7…', 'aria-label': 'Mobile number', oninput: (e) => { P.phone = e.target.value } })
@@ -168,11 +166,6 @@ function phoneTab() {
 }
 
 function quietTab() {
-  if (POL && !POL.quiet.ownHours) {
-    return setCard('Quiet hours', `Set by ${AGENCY || 'our team'} for everyone.`,
-      setRow('Pause alerts at night', '', h('span', { class: 'pill xs', text: POL.quiet.on ? `${POL.quiet.from} – ${POL.quiet.to}` : 'Off' })),
-      setRow('Weekends too', '', h('span', { class: 'pill xs', text: POL.quiet.on && POL.quiet.weekends ? 'Yes' : 'No' })))
-  }
   return h('div', { class: 'stack' }, devNote('No emails or phone alerts in the hours you choose; they wait until the morning.'),
     setCard('Quiet hours', 'Applies to emails and phone alerts. Reports and calendar invitations still arrive.',
       setRow('Pause alerts at night', '', sw(P.quiet, 'Quiet hours', (v) => { P.quiet = v })),
@@ -354,20 +347,18 @@ const AI_TASKS = [
 ]
 
 function aiOverview() {
-  if (POL && !POL.ai.on) return offByTeam('AI assistant', AGENCY)
   return h('div', { class: 'stack' },
     h('div', { class: 'ai-hero' }, h('span', { class: 'ai-orb' }, svg(ICON.spark, 26)),
       h('div', {}, h('h3', {}, 'Agentic AI for your hiring ', h('span', { class: 'pill soon xs', text: 'Coming soon' })),
-        h('p', { text: 'An assistant that does the routine work of hiring for you: screening, replies, scheduling and follow-ups. It works inside the limits you set and asks before anything important.' }))),
+        h('p', { text: 'An assistant that does the routine work of hiring for you: screening, replies, scheduling and follow-ups. It is planned to work inside the limits you set.' }))),
     setCard('How it will work', '',
       h('ol', { class: 'ai-steps' },
         ...[['1', 'You set the goal', 'For example: shortlist 10 people for Finance Officer.'], ['2', 'It does the work', 'Reads applications, drafts messages, finds times.'],
-          ['3', 'You approve', 'Nothing important is sent without your OK.'], ['4', 'You see everything', 'Each step is recorded on the candidate.']].map(([n, t, d]) => h('li', {}, h('span', { text: `STEP ${n}` }), h('b', { text: t }), d)))),
+          ['3', 'You approve', 'You choose what needs your OK.'], ['4', 'You see everything', 'Each step is recorded on the candidate.']].map(([n, t, d]) => h('li', {}, h('span', { text: `STEP ${n}` }), h('b', { text: t }), d)))),
     setCard('Be the first to try it', '', setRow('Join the early access list', 'We’ll tell you when it’s ready for your company.', h('button', { class: 'btn primary small', type: 'button', disabled: true, text: 'Join early access' }))))
 }
 
 function aiTasks() {
-  if (POL && !POL.ai.on) return offByTeam('AI assistant', AGENCY)
   // Each task goes only as far as the team allows: a task they switched off isn't listed.
   const allowed = (k) => { const max = POL ? MODE_ORDER.indexOf(POL.ai.tasks[k]) : 3; return [['off', 'Off'], ['suggest', 'Suggest'], ['approve', 'With my OK'], ['auto', 'On its own']].filter(([m]) => MODE_ORDER.indexOf(m) <= max) }
   return h('div', { class: 'stack' }, devNote('Choose, for each task, whether the assistant only suggests, acts after your OK, or acts on its own.'),
@@ -377,7 +368,6 @@ function aiTasks() {
 }
 
 function aiControls() {
-  if (POL && !POL.ai.on) return offByTeam('AI assistant', AGENCY)
   const lockedPill = (t) => h('span', { class: 'pill xs', text: t })
   const cap = POL ? POL.ai.dailyLimit : 250
   const TONES = { warm: 'Warm', formal: 'Formal', brief: 'Brief' }
@@ -388,7 +378,7 @@ function aiControls() {
       setRow('Most actions a day', POL ? `Up to ${cap}.` : '', sel(P.ai.limit, [['20', '20'], ['50', '50'], ['100', '100'], ['250', '250']].filter(([n]) => Number(n) <= cap), (v) => { P.ai.limit = v }, 'Daily limit')),
       setRow('Tone of messages', POL && !POL.ai.ownTone ? `Set by ${AGENCY || 'our team'}.` : '',
         POL && !POL.ai.ownTone ? lockedPill(TONES[POL.ai.tone]) : pick(P.ai.tone, [['warm', 'Warm'], ['formal', 'Formal'], ['brief', 'Brief']], 'Tone', (v) => { P.ai.tone = v }))),
-    setCard('Privacy', '', setRow('Candidates’ data', 'Used only for your vacancies, never to train AI models.', h('span', { class: 'pill xs', text: 'Always on' }))),
+    setCard('Privacy', '', setRow('Candidates’ data', `The assistant isn’t working yet, so it uses no candidate data. Before it starts, ${AGENCY || 'our team'} will tell you which AI service it uses and what that service may do with the data.`)),
     devSave('Save'))
 }
 
@@ -430,8 +420,7 @@ function soonTab(ctx) {
     ['bell', 'Daily summary', 'One email a day with everything new.', 'notifications/summary'],
     ['plug', 'API and integrations', 'Connect your HR system, Gmail or Outlook.', 'integrations'],
   ]
-  const pv = POL?.previews
-  const off = (k) => POL && ((k === 'ai' && !POL.ai.on) || (k.startsWith('notifications/phone') && !POL.phone.on) || (k === 'notifications/summary' && !POL.summary.on) || (pv && pv[k] === false))
+  const off = (k) => OFF.includes(k)
   const shown = items.filter((x) => !off(x[3]))
   const list = comingSoon(shown.map(([i, t, d]) => [i, t, d]))
   ;[...list.children].forEach((li, i) => li.querySelector('span:last-child')?.append(go(shown[i][3])))

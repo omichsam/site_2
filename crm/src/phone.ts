@@ -1,5 +1,5 @@
 // WhatsApp and SMS: the team's connection to a sending service, set up by an admin in
-// Settings → Portals → AI & messaging. Keys are stored encrypted (like the mail and AI keys) and
+// Settings → Email & phone → WhatsApp & SMS. Keys are stored encrypted (like the mail and AI keys) and
 // never sent back. sendPhone() is what the portal uses to send a short message.
 //
 // WhatsApp: the WhatsApp Business Cloud API (Meta): a phone number ID and an access token.
