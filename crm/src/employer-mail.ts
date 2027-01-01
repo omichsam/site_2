@@ -11,7 +11,7 @@
 // Each person gets them as they happen, or in one daily or weekly summary, and not in their quiet hours
 // (mail-timing.ts): until then they wait in employer_mail_queue, and sendHeld() sends them.
 import { logActivity } from './activity'
-import { companyPlan, GONE } from './employer'
+import { companyPlan, GONE, NOT_JUNK } from './employer'
 import { companyPolicy } from './employer-rules'
 import { sendMail } from './mail'
 import { isQuiet, sendAt, type Timing, timingFor, type TimingPrefs } from './mail-timing'
@@ -65,7 +65,7 @@ async function recipients(env: Env, s: Settings, co: MailCompany, event: MailEve
   }
   // An address that hears now (say, through the hiring inbox) doesn't hear again later.
   for (const a of send) later.delete(a)
-  return { now: [...send].slice(0, 40), later: [...later].slice(0, 40) }
+  return { now: [...send].slice(0, 40), later: [...later] }
 }
 const addressOf = (email: string, m: MailPrefs | undefined) => (m?.to && isEmail(m.to) ? m.to : email).toLowerCase()
 
@@ -131,21 +131,26 @@ export async function sendHeld(env: Env, most = 25) {
 /** One person's waiting alerts, as one email. True when an email was sent or tried. */
 async function sendWaiting(env: Env, s: Settings, w: Waiting, mail: MailPrefs | undefined, t: Timing) {
   const claim = randomHex(12), now = new Date()
-  const taken = (await env.DB.prepare(`UPDATE employer_mail_queue SET claim = ?, claimed_at = ? WHERE account_id = ? AND company_id = ? AND claim IS NULL RETURNING id, event, subject, lead, body, link, created_at, tries`)
-    .bind(claim, now.toISOString(), w.account_id, w.id).all<Held>()).results.sort((a, b) => a.id - b.id)
+  const taken = (await env.DB.prepare(`UPDATE employer_mail_queue SET claim = ?, claimed_at = ? WHERE account_id = ? AND company_id = ? AND claim IS NULL AND (retry_at IS NULL OR retry_at <= ?) RETURNING id, event, subject, lead, body, link, created_at, tries`)
+    .bind(claim, now.toISOString(), w.account_id, w.id, now.toISOString()).all<Held>()).results.sort((a, b) => a.id - b.id)
   if (!taken.length) return false
   const clear = () => env.DB.prepare('DELETE FROM employer_mail_queue WHERE claim = ?').bind(claim).run()
-  const full = w.portal_access === 'full' && companyPlan(s, w).features.fullAccess
+  const { features } = companyPlan(s, w)
+  const full = w.portal_access === 'full' && features.fullAccess
   // The same candidates the portal shows them; a withdrawal is news about someone who is already gone.
-  const seen = `j.client_company_id = ? AND (${full ? '1' : 'e.client_shared_at IS NOT NULL'})`
+  const seen = `j.client_company_id = ? AND ${NOT_JUNK} AND (${full ? '1' : 'e.client_shared_at IS NOT NULL'})`
   const ok = new Set((await env.DB.prepare(`SELECT q.id FROM employer_mail_queue q JOIN enquiries e ON e.id = q.enquiry_id JOIN jobs j ON j.id = e.job_id WHERE q.claim = ? AND ${seen} AND (q.event = 'withdrawn' OR ${GONE})`)
     .bind(claim, w.id).all<{ id: number }>()).results.map((r) => r.id))
-  const items = taken.filter((x) => (mail?.notify?.[x.event] ?? PERSON_DEFAULTS[x.event]) && (x.event === 'vacancy' || (ok.has(x.id) && (x.event !== 'application' || full))))
+  // A vacancy may have moved to another company since.
+  for (const r of (await env.DB.prepare('SELECT q.id FROM employer_mail_queue q JOIN jobs j ON j.id = q.job_id WHERE q.claim = ? AND j.client_company_id = ?').bind(claim, w.id).all<{ id: number }>()).results) ok.add(r.id)
+  const items = taken.filter((x) => (mail?.notify?.[x.event] ?? PERSON_DEFAULTS[x.event]) && ok.has(x.id) && (x.event !== 'application' || full))
   if (!items.length) { await clear(); return false }
 
   const base = env.CRM_URL.replace(/\/$/, '')
   const summary = t.freq !== 'instant'
-  let subject = items[0].subject, text = items[0].body
+  let subject = items[0].subject
+  // What a candidate wrote is only for plans with messages, as they are now.
+  let text = items[0].event === 'reply' && !features.messages ? `${items[0].lead}\n\nOpen the candidate in your hiring portal:\n${items[0].link}` : items[0].body
   if (summary || items.length > 1) {
     const n = `${items.length} update${items.length === 1 ? '' : 's'}`
     subject = summary ? `Your hiring summary: ${n}` : `${n} while your alerts were paused`
@@ -156,7 +161,7 @@ async function sendWaiting(env: Env, s: Settings, w: Waiting, mail: MailPrefs | 
     if (summary && t.interviews) {
       const day = (n: number) => new Date(now.getTime() + 3 * 3600e3 + n * 864e5).toISOString().slice(0, 10)
       const booked = (await env.DB.prepare(`SELECT sl.starts_on, sl.starts_at, ct.name, j.title FROM interview_slots sl JOIN enquiries e ON e.id = sl.enquiry_id JOIN jobs j ON j.id = e.job_id JOIN contacts ct ON ct.id = e.contact_id
-          WHERE ${seen} AND ${GONE} AND sl.starts_on BETWEEN ? AND ? ORDER BY sl.starts_on, sl.starts_at LIMIT 30`).bind(w.id, day(0), day(t.freq === 'weekly' ? 6 : 0)).all<{ starts_on: string; starts_at: string; name: string; title: string }>()).results
+          WHERE ${seen} AND ${GONE} AND sl.starts_on BETWEEN ? AND ? AND sl.starts_on || ' ' || sl.starts_at > ? ORDER BY sl.starts_on, sl.starts_at LIMIT 30`).bind(w.id, day(0), day(t.freq === 'weekly' ? 6 : 0), new Date(now.getTime() + 3 * 3600e3).toISOString().slice(0, 16).replace('T', ' ')).all<{ starts_on: string; starts_at: string; name: string; title: string }>()).results
       if (booked.length) parts.push([t.freq === 'weekly' ? 'INTERVIEWS THIS WEEK' : 'INTERVIEWS TODAY', ...booked.map((b) => `• ${t.freq === 'weekly' ? `${b.starts_on} ` : ''}${b.starts_at}: ${b.name} for ${b.title}`)].join('\n'))
     }
     text = [`Hello${w.name ? ` ${w.name.split(/\s+/)[0]}` : ''},`, summary ? `What’s new at ${w.name_co} since your last summary.` : `What happened at ${w.name_co} during your quiet hours.`, ...parts.filter(Boolean),
@@ -166,11 +171,10 @@ async function sendWaiting(env: Env, s: Settings, w: Waiting, mail: MailPrefs | 
   const to = addressOf(w.email, mail)
   const r = await sendMail(env, { to, subject, text }).catch((err) => { console.error('employer summary mail', err); return null })
   if (r && r.status !== 'failed') { await clear(); return true }
-  // Try again in 15 minutes; after a few times, say so in the log and let it go.
-  if (Math.max(...taken.map((x) => x.tries)) + 1 >= MAX_TRIES) {
-    await clear()
-    await logActivity(env, 'System', 'updated', 'company', w.id, `An email with ${items.length} employer alert${items.length === 1 ? '' : 's'} to ${to} could not be sent after ${MAX_TRIES} tries`, { category: 'communication' })
-  } else await env.DB.prepare('UPDATE employer_mail_queue SET claim = NULL, claimed_at = NULL, tries = tries + 1, retry_at = ? WHERE claim = ?').bind(new Date(Date.now() + 15 * 60e3).toISOString(), claim).run()
+  // Try each again in 15 minutes; after a few times, say so in the log and let it go.
+  const given = (await env.DB.prepare('DELETE FROM employer_mail_queue WHERE claim = ? AND tries + 1 >= ? RETURNING id').bind(claim, MAX_TRIES).all<{ id: number }>()).results.length
+  if (given) await logActivity(env, 'System', 'updated', 'company', w.id, `An email with ${given} employer alert${given === 1 ? '' : 's'} to ${to} could not be sent after ${MAX_TRIES} tries`, { category: 'communication' })
+  await env.DB.prepare('UPDATE employer_mail_queue SET claim = NULL, claimed_at = NULL, tries = tries + 1, retry_at = ? WHERE claim = ?').bind(new Date(Date.now() + 15 * 60e3).toISOString(), claim).run()
   return true
 }
 

@@ -129,6 +129,10 @@ describe('employer summaries and quiet hours', { skip: skip || false }, () => {
 
   test('what they may no longer see, or no longer want, is left out', async () => {
     db(`${prefs({ ...DAILY, mail: { notify: { reply: false } } })} ${waiting('shared', 'Shared with you.', 50)} ${waiting('reply', 'A reply.', 50)}`)
+    await minute()
+    const [only] = mails(ANN)
+    assert.ok(only.body.includes('Shared with you.') && !only.body.includes('A reply.'), 'the alert they switched off is left out')
+    db(`DELETE FROM outbox WHERE to_addr = ${q(ANN)}; ${waiting('shared', 'Shared with you.', 50)}`)
     await share(false)
     await minute()
     assert.equal(mails(ANN).length, 0, 'nothing left to say: no email')
@@ -142,6 +146,28 @@ describe('employer summaries and quiet hours', { skip: skip || false }, () => {
     assert.equal(got.length, 1)
     assert.equal(got[0].subject, 'Your hiring summary: 1 update')
     assert.ok(got[0].body.includes('WITHDRAWN (1)') && !got[0].body.includes('Shared with you.'))
+  })
+
+  test('spam, a vacancy that moved, and interviews already over are left out', async () => {
+    const today = new Date(Date.now() + 3 * 3600e3).toISOString().slice(0, 10)
+    db(`${prefs(DAILY)} ${waiting('shared', 'Shared with you.', 50)} UPDATE enquiries SET mail_folder = 'spam' WHERE id = ${ID}`)
+    await minute()
+    assert.equal(mails(ANN).length, 0, 'in spam')
+    db(`UPDATE enquiries SET mail_folder = NULL WHERE id = ${ID}; ${waiting('vacancy', 'Live.', 50, { job: true })} UPDATE jobs SET client_company_id = NULL WHERE id = ${ID}`)
+    await minute()
+    assert.equal(mails(ANN).length, 0, 'no longer their vacancy')
+    db(`UPDATE jobs SET client_company_id = ${ID} WHERE id = ${ID}; ${waiting('vacancy', 'Live.', 50, { job: true })}
+      INSERT INTO interview_slots (batch, job_id, kind, starts_on, starts_at, enquiry_id) VALUES ('summarytest', ${ID}, 'interview', ${q(today)}, '00:00', ${ID})`)
+    await minute()
+    assert.equal(mails(ANN).length, 1)
+    assert.ok(!mails(ANN)[0].body.includes('INTERVIEWS TODAY'))
+  })
+
+  test('a held reply leaves out the candidate’s words once the plan has no messages', async () => {
+    db(`${prefs({})} ${waiting('reply', 'Sam replied.', 50)}`)
+    await minute()
+    const [m] = mails(ANN)
+    assert.ok(m.body.includes('Sam replied.') && !m.body.includes('Whole email'))
   })
 
   test('deleting an application or pausing the person removes what was waiting', async () => {

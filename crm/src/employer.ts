@@ -192,11 +192,13 @@ const SORT: Record<string, string> = {
   name: 'ct.name COLLATE NOCASE ASC, e.id ASC',
 }
 
+/** Our team put it in spam or trash: the employer doesn't see it. */
+export const NOT_JUNK = `COALESCE(e.mail_folder, '') NOT IN ('spam', 'trash')`
 /** Withdrawn by the applicant, or put at Withdrawn by our team: either way the employer no longer sees them. */
 export const GONE = `e.withdrawn_at IS NULL AND COALESCE(e.stage, '') <> 'withdrawn'`
 /** The WHERE clause for the applications this company may see, narrowed by the filter. */
 function scope(c: Ctx, f: CandFilter = {}) {
-  const w = ['j.client_company_id = ?', `e.form = 'cv'`, GONE, `COALESCE(e.mail_folder, '') NOT IN ('spam', 'trash')`]
+  const w = ['j.client_company_id = ?', `e.form = 'cv'`, GONE, NOT_JUNK]
   const b: (string | number)[] = [c.company.id]
   if (!c.full) w.push('e.client_shared_at IS NOT NULL')
   if (f.ref) { w.push('e.ref = ?'); b.push(f.ref) }
