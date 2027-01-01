@@ -424,8 +424,13 @@ Most of these are set in **Settings → Emails & templates** (Stage emails) and 
 Settings → AI services connects the portal to **Claude** (Anthropic), **OpenAI** and **Gemini** (Google). None is needed: without one, the portal uses its built-in role library and advert reader.
 
 - **Connect:** paste a key from the company's own site and press *Test*. Keys are stored encrypted with `SETTINGS_KEY` and never shown again. A Claude key can also be set as the `ANTHROPIC_API_KEY` secret.
-- **Which AI does what:** writing vacancies, reading job adverts and reading CVs each have their own choice. The *backup* is tried when the first one fails, then the built-in tools.
-- **Candidates' CVs** go only to services with *May read candidates' CVs* on. Claude has it from the start, OpenAI and Gemini do not. On Gemini's free tier, people at Google may read what is sent: use a key from a project with billing on. Name the services you use in the privacy notice.
+- **Which AI does what:** writing vacancies, reading job adverts, reading CVs and drafting replies each have their own choice. The *backup* is tried when the first one fails, then the built-in tools.
+- **Draft replies to candidates** is off until someone chooses a service for it.
+  - *Draft with AI* then shows in the email box of a job application, and for employers in a candidate's Messages (their plan must include messages; switch it off for all or one company under *AI for employers*).
+  - The person says what the reply should do, picks a tone, checks the draft and sends it. Nothing is sent or saved by the draft itself.
+  - Sent to the service: the emails, the candidate's first name, the published advert and a booked interview. For an employer, only their own conversation. Never notes, scores, the stage, a salary range that isn't shown, or the candidate's address. What a candidate wrote in an email is sent as they wrote it.
+  - The AI is told not to guess facts (it leaves a [gap]) and not to hint at the outcome. The portal asks before an email with a gap is sent. The wording is in `src/reply-rules.ts`.
+- **Candidates' CVs and emails** go only to services with *May read candidates' CVs and emails* on. Claude has it from the start, OpenAI and Gemini do not. On Gemini's free tier, people at Google may read what is sent: use a key from a project with billing on. Name the services you use in the privacy notice.
 - **Limits and cost:** a daily limit for the whole portal, and the use of the last 30 days with its approximate cost from list prices (`INFO` in `src/ai-rules.ts`; update them there). Set a spending limit with each company too.
 - **What is kept:** which service did what, for whom, and how it went (`ai_usage`, 13 months). Never what was sent or answered. OpenAI is told not to store requests.
 - **Tests:** `tests/ai.test.mjs` answers for all three services itself. Add `AI_TEST_URL=http://127.0.0.1:8799` to `.dev.vars` to run it. Never set that on the live portal.

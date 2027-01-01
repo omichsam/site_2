@@ -15,7 +15,9 @@ import { createEnquiry, getEnquiry, logEvent, PRIORITIES, replyToContact, stageO
 import { notify } from './notify'
 import { funnel, publicEvent } from './features'
 import { evaluationRoute, jobsRoute, liveForm, openJobBySlug, publicJobs, readAnswers, talentPool, templatesRoute } from './recruitment'
-import { aiSettingsRoute, pruneAiUsage } from './ai'
+import { aiError, aiFor, aiSettingsRoute, pruneAiUsage } from './ai'
+import { draftReply } from './reply-draft'
+import { isTone } from './reply-rules'
 import { assistRoute, extractRoute } from './assist'
 import { notificationsRoute, pruneNotifications } from './notify'
 import { handleEmail } from './inbound'
@@ -445,7 +447,7 @@ async function api(req: Request, env: Env, url: URL, ctx: ExecutionContext): Pro
   const ev = path.match(new RegExp(`^/api/enquiries/(${REF})/evaluation$`))
   if (ev) return evaluationRoute(req, env, ev[1], me)
   if (new RegExp(`^/api/enquiries/(${REF})/(screening|references|documents)$`).test(path)) return hiringRoute(req, env, path, url, me, ctx)
-  const m = path.match(new RegExp(`^/api/enquiries/(${REF})(/reply|/notes|/cv|/stage-request|/file/\\d+)?$`))
+  const m = path.match(new RegExp(`^/api/enquiries/(${REF})(/reply|/draft|/notes|/cv|/stage-request|/file/\\d+)?$`))
   if (!m) return fail('Not found', 404)
   const e = await getEnquiry(env, m[1])
   // Submissions someone can't see answer as if they didn't exist.
@@ -461,12 +463,30 @@ async function api(req: Request, env: Env, url: URL, ctx: ExecutionContext): Pro
     // Opening a conversation marks it read (for everyone: the inbox is shared).
     if (e.unread && url.searchParams.get('peek') !== '1') await env.DB.prepare('UPDATE enquiries SET unread = 0 WHERE id = ?').bind(e.id).run()
     const msgs = messages.results.map((x) => { const { track_token: _t, ...rest } = x as Record<string, unknown>; return rest })
-    return json({ ok: true, enquiry: { ...publicEnquiry(e), unread: 0, stage: stageOf(s, e), job, offer, request: stageRequest(s, e) }, messages: msgs, others: others.results, stages: s.recruitment.stages, candidate, related: await relatedPeople(env, e, me), mail: await conversationExtras(env, e) })
+    return json({ ok: true, enquiry: { ...publicEnquiry(e), unread: 0, stage: stageOf(s, e), job, offer, request: stageRequest(s, e), draft_by: e.form === 'cv' && can(me, 'inbox.reply') ? (await aiFor(env, s, 'reply'))?.sentTo ?? null : null }, messages: msgs, others: others.results, stages: s.recruitment.stages, candidate, related: await relatedPeople(env, e, me), mail: await conversationExtras(env, e) })
   }
   if (m[2] === '/cv' && req.method === 'GET') return can(me, 'inbox.cv_download') ? downloadCv(env, e, author) : denied('CV files')
   if (m[2]?.startsWith('/file/') && req.method === 'GET') return can(me, 'inbox.cv_download') ? downloadAttachment(env, e, Number(m[2].slice(6)), author) : denied('documents')
   if (!m[2] && req.method === 'PATCH') return can(me, 'inbox.edit') ? updateEnquiry(env, e, (await req.json().catch(() => ({}))) as Record<string, unknown>, author, ctx) : denied('change submissions')
   if (m[2] === '/stage-request' && req.method === 'POST') return can(me, 'inbox.edit') ? declineStageRequest(env, e, (await req.json().catch(() => ({}))) as Record<string, unknown>, author, ctx) : denied('change submissions')
+  // A draft for the reply box, written by AI. Nothing is sent or saved.
+  if (m[2] === '/draft' && req.method === 'POST') {
+    if (!can(me, 'inbox.reply')) return denied('reply by email')
+    if (e.form !== 'cv') return fail('Drafts are only for job applications.')
+    const b = (await req.json().catch(() => ({}))) as { tone?: unknown; hint?: unknown }
+    const s = await settings(env)
+    const ai = await aiFor(env, s, 'reply')
+    if (!ai) return fail('No AI service drafts replies yet. Choose one in Settings → AI services.')
+    if (await overLimit(env, `aidraft:${me.id}`, 60, 3600)) return fail('That’s a lot of drafts in one hour. Please wait a little.', 429)
+    // The newest emails; notes and the log stay here.
+    const mails = (await env.DB.prepare(`SELECT kind, body, created_at FROM messages WHERE enquiry_id = ? AND kind IN ('in', 'out') AND COALESCE(delivery, '') != 'failed' ORDER BY created_at DESC, id DESC LIMIT 12`).bind(e.id)
+      .all<{ kind: string; body: string; created_at: string }>()).results.reverse()
+    try {
+      const d = await draftReply(env, ai, { enquiryId: e.id, jobId: e.job_id, name: e.name, conversation: mails.map((x) => ({ from: x.kind === 'in' ? 'them' : 'us', body: x.body ?? '', at: x.created_at })),
+        sender: s.senderName, who: me.name, tone: isTone(b.tone) ? b.tone : 'warm', hint: clean(b.hint, 600, true) })
+      return d instanceof Response ? d : json({ ok: true, ...d })
+    } catch (err) { return fail(aiError(err), 502) }
+  }
   if (m[2] === '/reply' && req.method === 'POST') {
     if (!can(me, 'inbox.reply')) return denied('reply by email')
     const body = clean(((await req.json().catch(() => ({}))) as { body?: string }).body, 20000, true)

@@ -102,9 +102,9 @@ export function previewSections(ctx) {
       { key: 'sent', label: 'Sent offers', count: 0, body: () => offerSent() },
     ]),
     ai: section('ai', 'AI assistant', 'spark', 'soon', 'Agentic AI that does routine hiring work.', [
-      { key: 'overview', label: 'Overview', body: aiOverview },
+      { key: 'overview', label: 'Overview', body: () => aiOverview(data) },
       { key: 'tasks', label: 'What it can do', body: aiTasks },
-      { key: 'controls', label: 'Controls', body: aiControls },
+      { key: 'controls', label: 'Controls', body: () => aiControls(data) },
     ]),
     integrations: section('integrations', 'Integrations', 'plug', 'dev', 'Connect the tools you already use.', [
       { key: 'mail', label: 'Email & calendar', body: () => integrations(MAIL_APPS) },
@@ -295,17 +295,17 @@ function offerSent() {
 
 const AI_TASKS = [
   ['screen', 'Screen new applicants', 'Reads each application against the vacancy and suggests a shortlist, with reasons.'],
-  ['reply', 'Draft replies to candidates', 'Writes answers to candidates’ questions in your tone, for you to send.'],
   ['schedule', 'Arrange interviews', 'Finds times that suit your team and offers them to shortlisted candidates.'],
   ['chase', 'Follow up', 'Reminds candidates who haven’t chosen a time or sent their documents.'],
   ['brief', 'Weekly hiring brief', 'A short summary of what moved, what is stuck and what to do next.'],
 ]
 
-function aiOverview() {
+function aiOverview(data) {
   return h('div', { class: 'stack' },
+    data.draftBy ? setCard('Working now', '', setRow('Draft replies to candidates', 'Open a candidate and choose “Draft with AI” under Messages. You check the draft and send it yourself.', h('a', { class: 'btn quiet small', href: '#candidates', text: 'Candidates' }))) : null,
     h('div', { class: 'ai-hero' }, h('span', { class: 'ai-orb' }, svg(ICON.spark, 26)),
       h('div', {}, h('h3', {}, 'Agentic AI for your hiring ', h('span', { class: 'pill soon xs', text: 'Coming soon' })),
-        h('p', { text: 'An assistant that does the routine work of hiring for you: screening, replies, scheduling and follow-ups. It is planned to work inside the limits you set.' }))),
+        h('p', { text: 'An assistant that does the routine work of hiring for you: screening, scheduling and follow-ups. It is planned to work inside the limits you set.' }))),
     setCard('How it will work', '',
       h('ol', { class: 'ai-steps' },
         ...[['1', 'You set the goal', 'For example: shortlist 10 people for Finance Officer.'], ['2', 'It does the work', 'Reads applications, drafts messages, finds times.'],
@@ -322,7 +322,7 @@ function aiTasks() {
     devSave('Save'))
 }
 
-function aiControls() {
+function aiControls(data) {
   const lockedPill = (t) => h('span', { class: 'pill xs', text: t })
   const cap = POL ? POL.ai.dailyLimit : 250
   const TONES = { warm: 'Warm', formal: 'Formal', brief: 'Brief' }
@@ -333,7 +333,7 @@ function aiControls() {
       setRow('Most actions a day', POL ? `Up to ${cap}.` : '', sel(P.ai.limit, [['20', '20'], ['50', '50'], ['100', '100'], ['250', '250']].filter(([n]) => Number(n) <= cap), (v) => { P.ai.limit = v }, 'Daily limit')),
       setRow('Tone of messages', POL && !POL.ai.ownTone ? `Set by ${AGENCY || 'our team'}.` : '',
         POL && !POL.ai.ownTone ? lockedPill(TONES[POL.ai.tone]) : pick(P.ai.tone, [['warm', 'Warm'], ['formal', 'Formal'], ['brief', 'Brief']], 'Tone', (v) => { P.ai.tone = v }))),
-    setCard('Privacy', '', setRow('Candidates’ data', `The assistant isn’t working yet, so it uses no candidate data. Before it starts, ${AGENCY || 'our team'} will tell you which AI service it uses and what that service may do with the data.`)),
+    setCard('Privacy', '', setRow('Candidates’ data', `${data.draftBy ? `When you ask for a draft, ${data.draftBy} is sent your conversation with the candidate, their first name, the vacancy and any booked interview. ` : ''}The rest of the assistant isn’t working yet, so it uses no candidate data. Before it starts, ${AGENCY || 'our team'} will tell you which AI service it uses and what that service may do with the data.`)),
     devSave('Save'))
 }
 
@@ -367,7 +367,7 @@ function apiTab(data) {
 function soonTab(ctx) {
   const go = (key, label = 'Preview') => h('a', { class: 'soon-go', href: ctx.href(key), text: `${label} →` })
   const items = [
-    ['spark', 'Agentic AI', 'An assistant that screens applicants, drafts replies, arranges interviews and follows up, with your approval.', 'ai'],
+    ['spark', 'Agentic AI', 'An assistant that screens applicants, arranges interviews and follows up, with your approval.', 'ai'],
     ['star', 'Scorecards', 'Rate every candidate against the same criteria, as a team.', 'scorecards'],
     ['file', 'Offer letters', 'Prepare, send and track offer letters from the portal.', 'offers'],
     ['employer', 'Careers page for your website', 'Show your live vacancies on your own site.', 'careers'],

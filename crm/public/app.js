@@ -5822,7 +5822,7 @@ async function renderEmployerControl(box) {
     [CO, 'careers', 'Careers page', 'globe', () => [rulesPanel('Careers page', 'careers', previewNote)]],
     [TOOLS, 'scorecards', 'Scorecards', 'star', () => [rulesPanel('Scorecards', 'scorecards', previewNote)]],
     [TOOLS, 'offers', 'Offer letters', 'file', () => [rulesPanel('Offer letters', 'offers', previewNote)]],
-    [TOOLS, 'ai', 'AI assistant', 'spark', () => [rulesPanel('AI for this employer', 'ai', 'Reading job adverts works today. The assistant is a preview in their portal: its limits are kept for when it goes live.'),
+    [TOOLS, 'ai', 'AI assistant', 'spark', () => [rulesPanel('AI for this employer', 'ai', 'Reading job adverts and drafting replies work today. The rest of the assistant is a preview in their portal: its limits are kept for when it goes live.'),
       h('p', { class: 'fine' }, 'Which AI service is used is chosen under ', h('a', { href: '#/settings/ai/ai', text: 'AI services' }), '.')]],
     [MORE, 'integrations', 'Integrations', 'link', () => [rulesPanel('Integrations', 'integrations', previewNote)]],
     [MORE, 'pages', 'Portal pages', 'gear', () => [setPanel('Pages in their portal', null, h('div', { class: 'pad client-portal ps-pages' }, companyPagesSection(co.id, co)))]],
@@ -6114,21 +6114,22 @@ async function renderEmployerFeatures(box, part = 'messaging') {
     ...opts.map(([v, t]) => h('option', { value: v, text: t, selected: String(obj[k]) === String(v) ? true : null })))
   const hours = [...Array(24)].map((_, i) => { const t = `${String(i).padStart(2, '0')}:00`; return [t, t] })
   const MODES = [['off', 'Off'], ['suggest', 'Suggest only'], ['approve', 'Act with their OK'], ['auto', 'Act on its own']]
-  const TASKS = [['screen', 'Screen new applicants'], ['reply', 'Draft replies to candidates'], ['schedule', 'Arrange interviews'], ['chase', 'Follow up'], ['brief', 'Weekly hiring brief']]
+  const TASKS = [['screen', 'Screen new applicants'], ['schedule', 'Arrange interviews'], ['chase', 'Follow up'], ['brief', 'Weekly hiring brief']]
   const EVENTS = [['shared', 'A candidate shared with them'], ['booking', 'An interview booked'], ['reply', 'A candidate’s reply'], ['offer', 'An offer accepted or declined']]
 
   // ---- AI ----
   const aiBody = h('div', { class: 'stack' })
   const drawAi = () => fill(aiBody,
     check(pol.ai, 'readAdverts', 'Read job adverts', 'When posting a vacancy, AI fills the form from a pasted advert, Word file or PDF.'),
+    check({ get on() { return pol.ai.tasks.reply !== 'off' }, set on(v) { pol.ai.tasks.reply = v ? 'approve' : 'off' } }, 'on', 'Draft replies to candidates', 'They ask for a draft in a candidate’s Messages, then check and send it themselves. Their plan must include messages, and a service must be chosen for it under AI services.'),
+    h('div', { class: 'ps-grid' },
+      fieldBox('Most AI drafts a day, per company', pickSel(pol.ai, 'dailyLimit', d.limits.map((n) => [n, String(n)]), 'Daily limit')),
+      fieldBox('Tone of drafts', pickSel(pol.ai, 'tone', [['warm', 'Warm'], ['formal', 'Formal'], ['brief', 'Brief']], 'Tone'))),
+    check(pol.ai, 'ownTone', 'Employers can choose their own tone', ''),
     h('div', { class: 'stack-sm' }, h('b', {}, 'The assistant: how far each task may go ', notYet()),
       h('p', { class: 'fine', text: 'The assistant is a preview in their portal. Everything from here down is kept for when it goes live: employers will choose for themselves, up to these limits. “Off” hides the task from them.' }),
       h('div', { class: 'ps-grid' }, ...TASKS.map(([k, t]) => fieldBox(t, pickSel(pol.ai.tasks, k, MODES, t))))),
     check(pol.ai, 'approveEmails', 'Always ask before emailing candidates', 'Employers can’t switch this off.'),
-    h('div', { class: 'ps-grid' },
-      fieldBox('Most AI actions a day, per company', pickSel(pol.ai, 'dailyLimit', d.limits.map((n) => [n, String(n)]), 'Daily limit')),
-      fieldBox('Tone of messages', pickSel(pol.ai, 'tone', [['warm', 'Warm'], ['formal', 'Formal'], ['brief', 'Brief']], 'Tone'))),
-    check(pol.ai, 'ownTone', 'Employers can choose their own tone', ''),
     h('p', { class: 'fine' }, d.aiKey ? 'Uses the service chosen for reading adverts under ' : 'No AI service reads adverts yet: the built-in reader is used. Choose one under ', h('a', { href: '#/settings/ai/ai', text: 'AI services' }), '.'))
   drawAi()
   const ai = panel2('AI for employers', check(pol.ai, 'on', 'On', '', () => { aiBody.hidden = !pol.ai.on }), aiBody)
@@ -8650,8 +8651,8 @@ function aiPanel(r, touch) {
         x.connected ? h('div', { class: 'stack-sm' },
           fieldBox('Model', h('div', { class: 'stack-sm' }, model, other), 'In brackets: US dollars per million tokens sent / written, December 2026. A vacancy or a CV is usually a few thousand.'),
           switchRow('Use this service', 'Off keeps the key, but nothing is sent.', x.on, (v) => put({ on: v })),
-          switchRow('May read candidates’ CVs', x.privacy, x.candidates, async (v) => {
-            if (v && !await confirmDialog({ title: `Let ${x.name} read candidates’ CVs?`, points: [x.privacy], ok: 'Allow' })) return draw()
+          switchRow('May read candidates’ CVs and emails', x.privacy, x.candidates, async (v) => {
+            if (v && !await confirmDialog({ title: `Let ${x.name} read candidates’ CVs and emails?`, points: [x.privacy], ok: 'Allow' })) return draw()
             put({ candidates: v })
           })) : null))
   }
@@ -8666,9 +8667,13 @@ function aiPanel(r, touch) {
       h('section', { class: 'panel' }, h('div', { class: 'panel-h' }, h('h3', { text: 'Which AI does what' })),
         h('div', { class: 'pad stack' },
           h('div', { class: 'grid-form' },
-            ...st.tasks.map((t) => fieldBox(t.label, h('select', { onchange: (e) => route({ tasks: { [t.key]: e.target.value } }) },
-              ...options([['auto', 'Automatic'], ...st.services.map((x) => [x.id, x.connected ? x.name : `${x.name} (not connected)`]), ['none', 'Built-in tools only']], t.choice)),
-              `${t.hint} Now: ${t.used.length ? t.used.map(name).join(', then ') : 'built-in tools'}.`)),
+            ...st.tasks.map((t) => fieldBox(t.label, h('select', { onchange: async (e) => {
+              const v = e.target.value
+              if (t.key === 'reply' && t.choice === 'none' && v !== 'none' && !await confirmDialog({ title: 'Let AI draft replies to candidates?', points: ['When someone asks for a draft, the candidate’s emails are sent to the service you chose, or to the backup, if it may read them.', 'Employers whose plan includes messages can ask for drafts too. Switch that off under For employers.', 'Say so in your privacy notice first.'], ok: 'Switch on' })) return draw()
+              route({ tasks: { [t.key]: v } })
+            } },
+              ...options([['auto', 'Automatic'], ...st.services.map((x) => [x.id, x.connected ? x.name : `${x.name} (not connected)`]), ['none', t.builtIn ? 'Built-in tools only' : 'Off']], t.choice)),
+              `${t.hint} Now: ${t.used.length ? t.used.map(name).join(', then ') : t.builtIn ? 'built-in tools' : t.choice === 'none' ? 'off' : 'off, as no connected service may read candidates’ emails'}.`)),
             fieldBox('Backup', h('select', { onchange: (e) => route({ backup: e.target.value }) }, ...options([['', 'None'], ...st.services.map((x) => [x.id, x.connected ? x.name : `${x.name} (not connected)`])], st.backup)),
               'Tried when the first service fails. After that, the portal’s built-in tools take over.'),
             fieldBox('Most requests a day', h('select', { onchange: (e) => route({ dailyLimit: Number(e.target.value) }) }, ...options(st.limits.map((n) => [n, String(n)]), st.dailyLimit)),
@@ -8689,7 +8694,7 @@ function aiPanel(r, touch) {
   call('/api/settings/ai').then((x) => { st = x; draw() }).catch((e) => fill(body, h('p', { class: 'fine', text: e.message })))
   return h('div', { class: 'stack' },
     h('section', { class: 'panel' }, h('div', { class: 'panel-h' }, h('h3', { text: 'AI in the portal' })), h('div', { class: 'pad stack' },
-      switchRow('Use AI', 'Writes vacancy drafts and reads adverts and CVs. People review every suggestion; nothing is published or decided by AI. Off: the built-in tools do it, and nothing is sent anywhere.', r.aiAssist !== false, (v) => { r.aiAssist = v; touch() }))),
+      switchRow('Use AI', 'Writes vacancy drafts, reads adverts and CVs, and drafts replies to candidates where you choose. People review every suggestion; nothing is published or decided by AI. Off: the built-in tools do it, and nothing is sent anywhere.', r.aiAssist !== false, (v) => { r.aiAssist = v; touch() }))),
     body)
 }
 
@@ -10800,9 +10805,11 @@ function mailComposer(opts) {
 
   // ---- templates and quick replies ----
   const insert = (text) => {
-    const filled = fillIn(text, { name: e?.name || '', ref: e?.ref || '' })
-    const empty = !plainOf(editor.innerHTML)
-    if (empty) editor.replaceChildren()
+    if (!plainOf(editor.innerHTML)) editor.replaceChildren()
+    write(fillIn(text, { name: e?.name || '', ref: e?.ref || '' }))
+  }
+  /** Adds plain text at the end, as paragraphs. */
+  const write = (filled) => {
     for (const p of filled.trim().split(/\n{2,}/)) {
       const el = h('p')
       p.split('\n').forEach((line, i) => { if (i) el.append(h('br')); el.append(line) })
@@ -10819,6 +10826,31 @@ function mailComposer(opts) {
   const quickRow = quick.length && e ? h('div', { class: 'quick-replies', role: 'group', 'aria-label': 'Quick replies', hidden: plainOf(editor.innerHTML) ? true : null },
     h('span', { class: 'fine', text: 'Quick replies' }),
     ...quick.map((q) => h('button', { type: 'button', title: q, onclick: () => insert(q) }, q.length > 46 ? `${q.slice(0, 44).trim()}…` : q))) : null
+
+  // ---- a draft by AI, for a job application (Settings → AI services → Draft replies to candidates) ----
+  const aiBy = e?.form === 'cv' && state.detail?.enquiry?.ref === e.ref ? state.detail.enquiry.draft_by : null
+  let turn = 0 // goes up with every new email in this box, so a late draft can't land in the next one
+  const aiHint = h('input', { type: 'text', maxlength: 600, 'aria-label': 'What should it say?', placeholder: 'What should it say? Empty: answer their latest email' })
+  const aiTone = h('select', { 'aria-label': 'Tone' }, ...options([['warm', 'Warm'], ['formal', 'Formal'], ['brief', 'Brief']], localStorage.getItem('avg-tone') || 'warm'))
+  const aiGo = h('button', { class: 'btn btn-quiet btn-small', type: 'submit' }, 'Write a draft')
+  const aiNote = h('div', { class: 'ai-draft-note fine', 'aria-live': 'polite', hidden: true })
+  const aiRow = h('form', { class: 'link-row ai-draft', hidden: true, onsubmit: async (ev) => {
+    ev.preventDefault()
+    if (aiGo.disabled) return
+    aiGo.disabled = true; aiNote.hidden = false; aiNote.textContent = 'Writing… this takes a few seconds.'
+    localStorage.setItem('avg-tone', aiTone.value)
+    const into = turn
+    try {
+      const r = await call(`/api/enquiries/${e.ref}/draft`, { method: 'POST', body: JSON.stringify({ tone: aiTone.value, hint: aiHint.value }) })
+      if (turn !== into) return // another email was started meanwhile
+      const before = plainOf(editor.innerHTML) ? editor.innerHTML : ''
+      editor.replaceChildren(); write(r.reply)
+      fill(aiNote, h('div', {}, h('b', { text: `Draft by ${r.by}. ` }), 'Check it before you send. ',
+        before ? h('button', { class: 'link-btn', type: 'button', onclick: () => { setRich(editor, before); aiNote.hidden = true; touch() } }, 'Put back what I wrote') : null),
+      r.check.length ? h('ul', {}, ...r.check.map((x) => h('li', { text: x }))) : null)
+    } catch (x) { if (turn === into) aiNote.textContent = x.message } finally { aiGo.disabled = false }
+  } }, aiHint, aiTone, aiGo, h('span', { class: 'fine', text: `${aiBy} is sent the emails in this conversation, their first name, the vacancy and any booked interview. Never your notes.` }))
+  const aiBtn = aiBy ? h('button', { class: 'btn btn-quiet btn-small', type: 'button', 'aria-expanded': 'false', onclick: () => { aiRow.hidden = !aiRow.hidden; aiBtn.setAttribute('aria-expanded', String(!aiRow.hidden)); if (!aiRow.hidden) aiHint.focus() } }, icon('spark'), 'Draft with AI') : null
 
   // ---- attachments ----
   const fileBox = h('div', { class: 'att-list', 'aria-live': 'polite' })
@@ -10912,14 +10944,17 @@ function mailComposer(opts) {
 
   /** Back to an empty reply, as after sending. */
   function reset() {
+    turn++
     st.id = null; st.files = []; st.quote = null; st.kind = e ? 'reply' : 'new'; st.dirty = false
     to.value = defaults.to; cc.value = ''; bcc.value = ''; subject.value = defaults.subject
     ccRow.hidden = true; bccRow.hidden = true; showCc.hidden = false; showBcc.hidden = false
+    aiRow.hidden = true; aiNote.hidden = true; aiHint.value = ''
     editor.replaceChildren(); important = false; impBtn.setAttribute('aria-pressed', 'false'); withSig = signatureText().on; drawSig()
     status.textContent = ''; discardBtn.hidden = true; drawFiles(); drawQuote(); syncSubject()
   }
   /** Fill in from a saved draft (after Undo, or when a draft is reopened). */
   function load(d) {
+    turn++; aiNote.hidden = true
     st.id = d.id; st.kind = d.kind; st.quote = d.quote_id; st.files = [...(d.files || [])]
     to.value = d.to_addrs; cc.value = d.cc; bcc.value = d.bcc; subject.value = d.subject
     ccRow.hidden = !d.cc; bccRow.hidden = !d.bcc; showCc.hidden = !!d.cc; showBcc.hidden = !!d.bcc
@@ -10933,6 +10968,7 @@ function mailComposer(opts) {
     const mine = (state.team || []).map((t) => t.email.toLowerCase())
     const from = state.detail?.mail?.from?.toLowerCase()
     const others = (list) => splitAddrs(list).filter((x) => x.toLowerCase() !== from && !mine.includes(x.toLowerCase()) && !x.startsWith('reply+'))
+    turn++; aiNote.hidden = true
     st.id = null; st.files = []; st.kind = kind; st.quote = m?.id || null
     const base = (m?.subject || defaults.subject || '').replace(/^((re|fwd?):\s*)+/i, '')
     if (kind === 'forward') { to.value = ''; cc.value = ''; subject.value = `Fwd: ${base}` }
@@ -10980,6 +11016,8 @@ function mailComposer(opts) {
     if (!splitAddrs(to.value).length) { toast('Add at least one recipient in To.', true); to.focus(); return }
     if (!subject.value.trim()) { toast('Add a subject.', true); subject.focus(); return }
     if (!plainOf(editor.innerHTML) && st.kind !== 'forward') { toast('Write something first.', true); editor.focus(); return }
+    const gap = plainOf(editor.innerHTML).match(/\[[^\]\n]{2,}\]/)
+    if (gap && !confirm(`The email still has ${gap[0]} in it. Send it anyway?`)) return
     if (!(await save(true))) return
     st.sending = true; sendBtn.disabled = true; laterBtn.disabled = true
     const id = st.id
@@ -11028,7 +11066,7 @@ function mailComposer(opts) {
     convoRow, ccRow, bccRow,
     subjectRow,
     quickRow,
-    h('div', { class: 'rte-wrap' }, h('div', { class: 'rt-bar' }, fmtBtn, tools, h('span', { class: 'rt-right' }, tpl)), linkRow, editor),
+    h('div', { class: 'rte-wrap' }, h('div', { class: 'rt-bar' }, fmtBtn, tools, h('span', { class: 'rt-right' }, aiBtn, tpl)), linkRow, aiRow, aiNote, editor),
     quoteBox,
     fileBox,
     sigBox,

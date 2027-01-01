@@ -1046,3 +1046,11 @@ body.compact .set-row { padding: 10px 0; }
 .msg-item.them { background: #FBFAFD; }
 .msg-item.us { border-color: #E9E1FB; }
 .msg-item p { margin: 4px 0 0; font-size: 14px; }
+
+/* A draft by AI above the message box. */
+.draft-tool, .draft-box { display: grid; gap: 8px; }
+.draft-box[hidden] { display: none; }
+.draft-open { justify-self: start; }
+.draft-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.draft-row input { flex: 1 1 200px; }
+.draft-check { margin: 4px 0 0; padding-left: 18px; font-size: 13px; }

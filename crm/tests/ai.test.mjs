@@ -125,6 +125,86 @@ describe('AI services', { skip: why || false }, () => {
     assert.ok(r.filled.includes('summary'))
   })
 
+  test('drafting replies: off until chosen, then only for people who may send them, with nothing private sent', async () => {
+    const RID = 9191, REF = 'CV-99191', now = new Date().toISOString(), base = `/api/p/client/candidate/${REF}`
+    const was = db(`SELECT portal_access, plan, plan_until, plan_features, portal_policy FROM companies WHERE id = ${s.companyId}`)[0]
+    const people = db(`SELECT id, client_role FROM portal_accounts WHERE kind = 'client' AND company_id = ${s.companyId}`)
+    const company = db(`SELECT name FROM companies WHERE id = ${s.companyId}`)[0].name
+    const q = (v) => (v == null ? 'NULL' : `'${String(v).replace(/'/g, "''")}'`)
+    const wipe = `DELETE FROM messages WHERE enquiry_id = ${RID}; DELETE FROM enquiries WHERE id = ${RID}; DELETE FROM jobs WHERE id = ${RID}; DELETE FROM contacts WHERE id = ${RID}; DELETE FROM rate_limits WHERE key LIKE 'aidraft:%';`
+    const mail = (kind, author, body, i) => `INSERT INTO messages (enquiry_id, kind, author, body, created_at) VALUES (${RID}, '${kind}', ${q(author)}, ${q(body)}, '2026-12-0${i}T08:00:00Z');`
+    const draft = (body = {}) => call(`/api/enquiries/${REF}/draft`, s.staff, 'POST', body)
+    const theirs = (body = {}) => call(`${base}/draft`, s.client, 'POST', body)
+    const rule = (key, value) => call(`/api/clients/company/${s.companyId}/rules`, s.staff, 'PUT', { key, value })
+    try {
+      db(`${wipe} UPDATE companies SET portal_access = 'full', plan_until = NULL, portal_policy = NULL, plan_features = '{"fullAccess":true,"messages":true}' WHERE id = ${s.companyId};
+        INSERT INTO contacts (id, email, name) VALUES (${RID}, 'test-ai-draft@example.invalid', 'Amina Wanjiru');
+        INSERT INTO jobs (id, slug, ref, title, status, client_company_id, summary, salary_min, salary_max, show_salary, published_at) VALUES (${RID}, 'ai-draft', 'AL-9191', 'Accountant', 'open', ${s.companyId}, 'Keeps the books.', 777000, 888000, 0, '${now}');
+        INSERT INTO enquiries (id, ref, contact_id, job_id, form, message, status, stage, reply_token) VALUES (${RID}, '${REF}', ${RID}, ${RID}, 'cv', '', 'in_progress', 'interview', 'test-ai-draft');
+        ${mail('in', 'Amina', 'FIRSTCONTACT', 1)} ${mail('note', 'Jane', 'PRIVATENOTE', 2)} ${mail('out', 'Jane', 'FROMOURTEAM', 3)} ${mail('out', `Ann (${company})`, 'FROMEMPLOYER', 4)} ${mail('in', 'Amina', 'Is it remote?', 5)}`)
+      await set('', { tasks: { reply: 'none' } })
+      assert.equal((await draft())[0], 400)
+      assert.equal((await call(`/api/enquiries/${REF}?peek=1`, s.staff))[1].enquiry.draft_by, null)
+      assert.equal((await call(base, s.client))[1].draftBy, null)
+      assert.equal(seen.length, 0, 'off: nothing is sent')
+
+      await set('', { tasks: { reply: 'openai' } })
+      assert.equal((await call(`/api/enquiries/${REF}?peek=1`, s.staff))[1].enquiry.draft_by, 'OpenAI')
+      replies = { openai: { reply: 'Dear Amina,\n\nYes.\n\nKind regards,', check: ['Confirm the days'] } }
+      let [st, d] = await draft({ tone: 'formal', hint: 'Say yes' })
+      assert.deepEqual([st, d.by, d.check], [200, 'OpenAI', ['Confirm the days']])
+      let sent = JSON.stringify(seen.at(-1).body)
+      for (const yes of ['FIRSTCONTACT', 'FROMOURTEAM', 'Is it remote?', 'Say yes', 'Formal and courteous', 'Keeps the books.']) assert.ok(sent.includes(yes), yes)
+      for (const no of ['PRIVATENOTE', 'Wanjiru', 'example.invalid', '777', '888']) assert.ok(!sent.includes(no), `${no} must not be sent`)
+
+      // The employer's draft sees only the employer's own conversation.
+      assert.equal((await call(base, s.client))[1].draftBy, 'OpenAI')
+      ;[st, d] = await theirs({ tone: 'brief' })
+      assert.deepEqual([st, d.reply.startsWith('Dear Amina')], [200, true])
+      sent = JSON.stringify(seen.at(-1).body)
+      assert.ok(sent.includes('FROMEMPLOYER') && sent.includes('Brief:'))
+      for (const no of ['FIRSTCONTACT', 'FROMOURTEAM', 'PRIVATENOTE']) assert.ok(!sent.includes(no), `${no} must not be sent for an employer`)
+      assert.equal(db(`SELECT count(*) AS n FROM messages WHERE enquiry_id = ${RID}`)[0].n, 5, 'a draft sends and saves nothing')
+
+      // A long conversation: the newest emails, without one that never arrived.
+      db(`${[...Array(105)].map((_, i) => `INSERT INTO messages (enquiry_id, kind, author, body, created_at) VALUES (${RID}, 'in', 'Amina', 'LINE${i}.', '2026-12-06T08:${String(Math.floor(i / 60)).padStart(2, '0')}:${String(i % 60).padStart(2, '0')}Z');`).join(' ')}
+        INSERT INTO messages (enquiry_id, kind, author, body, delivery, created_at) VALUES (${RID}, 'out', ${q(`Ann (${company})`)}, 'NEVERARRIVED', 'failed', '2026-12-07T08:00:00Z')`)
+      await theirs()
+      sent = JSON.stringify(seen.at(-1).body)
+      assert.ok(sent.includes('LINE104.') && !sent.includes('LINE10.') && !sent.includes('NEVERARRIVED'))
+      assert.equal((await call(base, s.client))[1].conversation.at(-1).body, 'NEVERARRIVED', 'the sender still sees it')
+
+      // The notice names the backup too.
+      await set('', { backup: 'claude' })
+      assert.equal((await call(base, s.client))[1].draftBy, 'OpenAI (or Claude if that fails)')
+      await set('', { backup: '' })
+
+      // Our team's rules for this company.
+      await rule('ai.ownTone', false); await rule('ai.tone', 'formal')
+      await theirs({ tone: 'brief' })
+      assert.ok(JSON.stringify(seen.at(-1).body).includes('Formal and courteous'))
+      replies = { openai: 500 }
+      ;[st, d] = await theirs()
+      assert.deepEqual([st, /OpenAI|key/.test(d.error)], [502, false])
+      const count = seen.length
+      await rule('ai.tasks.reply', 'off')
+      assert.equal((await theirs())[0], 403)
+      await rule('ai.tasks.reply', null)
+      db(`UPDATE portal_accounts SET client_role = 'viewer' WHERE kind = 'client' AND company_id = ${s.companyId}`)
+      assert.equal((await theirs())[0], 403, 'viewers only look')
+      db(people.map((p) => `UPDATE portal_accounts SET client_role = ${q(p.client_role)} WHERE id = ${p.id}`).join('; '))
+      db(`UPDATE companies SET plan_features = '{"fullAccess":true,"messages":false}' WHERE id = ${s.companyId}`)
+      assert.ok((await theirs())[0] >= 400, 'not in the plan')
+      // Nothing to answer, and nothing said about what to write.
+      db(`DELETE FROM messages WHERE enquiry_id = ${RID}`)
+      assert.equal((await draft())[0], 400)
+      assert.equal(seen.length, count, 'none of these reached the service')
+    } finally {
+      db(`${wipe} ${people.map((p) => `UPDATE portal_accounts SET client_role = ${q(p.client_role)} WHERE id = ${p.id};`).join(' ')}
+        UPDATE companies SET portal_access = ${q(was.portal_access)}, plan = ${q(was.plan)}, plan_until = ${q(was.plan_until)}, plan_features = ${q(was.plan_features)}, portal_policy = ${q(was.portal_policy)} WHERE id = ${s.companyId}`)
+    }
+  })
+
   test('the daily limit stops requests, and the page shows what was used', async () => {
     const [, d] = await set('', { dailyLimit: 50 })
     assert.ok(d.usedToday >= 6, 'tests of a connection are not counted, tasks are')

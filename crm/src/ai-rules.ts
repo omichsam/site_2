@@ -11,9 +11,9 @@ interface ServiceInfo {
   keyLooks: RegExp
   keyHint: string
   defaultModel: string
-  /** May it read candidates' CVs before anyone has chosen? */
+  /** May it read candidates' CVs and emails before anyone has chosen? */
   candidates: boolean
-  /** Shown before candidates' CVs are switched on. */
+  /** Shown before candidates' CVs and emails are switched on. */
   privacy: string
   /** [model, US$ per million tokens in, out]: list prices, December 2026. */
   models: [string, number, number][]
@@ -23,13 +23,13 @@ export const INFO: Record<ServiceId, ServiceInfo> = {
   claude: {
     name: 'Claude', company: 'Anthropic', keyUrl: 'https://platform.claude.com/settings/keys', keyLooks: /^sk-ant-[\w-]{20,}$/, keyHint: 'sk-ant-…',
     defaultModel: 'claude-opus-5-5', candidates: true,
-    privacy: 'CVs are sent to Anthropic to be read. Say so in your privacy notice.',
+    privacy: 'CVs, and candidates’ emails when AI drafts replies, are sent to Anthropic to be read. Say so in your privacy notice.',
     models: [['claude-opus-5-6', 4, 20], ['claude-opus-5-5', 4, 20], ['claude-sonnet-5-6', 2, 10], ['claude-haiku-5-5', 0.1, 0.5]],
   },
   openai: {
     name: 'OpenAI', company: 'OpenAI', keyUrl: 'https://platform.openai.com/api-keys', keyLooks: /^sk-(?!ant-)[\w-]{20,}$/, keyHint: 'sk-…',
     defaultModel: 'gpt-6.3-astra', candidates: false,
-    privacy: 'CVs are sent to OpenAI to be read. Say so in your privacy notice.',
+    privacy: 'CVs, and candidates’ emails when AI drafts replies, are sent to OpenAI to be read. Say so in your privacy notice.',
     models: [['gpt-6.3-astra', 8, 40], ['gpt-6.2-sol', 2, 10], ['gpt-6.1-terra', 1, 5], ['gpt-6-luna', 0.1, 0.5]],
   },
   gemini: {
@@ -40,11 +40,16 @@ export const INFO: Record<ServiceId, ServiceInfo> = {
   },
 }
 
-/** What AI does in the portal. personal: it reads candidates' details, so only services allowed to may do it. */
+/**
+ * What AI does in the portal. personal: it reads candidates' details, so only services allowed to may do it.
+ * start: before anyone chooses. 'none' for a task that sends something new: it waits until someone switches it on.
+ * builtIn: the portal has a tool of its own for when no service does it.
+ */
 export const TASKS = {
-  vacancy: { label: 'Write vacancies', hint: 'Job details, descriptions and application questions.', personal: false },
-  advert: { label: 'Read job adverts', hint: 'Fills in a vacancy from a pasted advert, a Word file or a PDF, for the team and for employers.', personal: false },
-  cv: { label: 'Read CVs', hint: 'Fills in the candidate’s profile. Only services allowed to read candidates’ CVs are used.', personal: true },
+  vacancy: { label: 'Write vacancies', hint: 'Job details, descriptions and application questions.', personal: false, start: 'auto', builtIn: true },
+  advert: { label: 'Read job adverts', hint: 'Fills in a vacancy from a pasted advert, a Word file or a PDF, for the team and for employers.', personal: false, start: 'auto', builtIn: true },
+  cv: { label: 'Read CVs', hint: 'Fills in the candidate’s profile. Only services allowed to read candidates’ CVs are used.', personal: true, start: 'auto', builtIn: true },
+  reply: { label: 'Draft replies to candidates', hint: 'For the team, and for employers who may message candidates. The candidate’s emails, first name, vacancy and booked interview are sent. A person always checks the draft and sends it.', personal: true, start: 'none', builtIn: false },
 } as const
 export type Task = keyof typeof TASKS
 export const TASK_KEYS = Object.keys(TASKS) as Task[]
@@ -65,7 +70,7 @@ export function readConfig(raw: unknown): AiConfig {
   const services: AiConfig['services'] = {}
   for (const id of SERVICES) if (o.services?.[id]) services[id] = o.services[id]
   const tasks: AiConfig['tasks'] = {}
-  for (const t of TASK_KEYS) tasks[t] = isChoice(o.tasks?.[t]) ? o.tasks[t] : 'auto'
+  for (const t of TASK_KEYS) tasks[t] = isChoice(o.tasks?.[t]) ? o.tasks[t] : TASKS[t].start
   return { services, tasks, backup: isService(o.backup) ? o.backup : '', dailyLimit: DAILY_LIMITS.includes(Number(o.dailyLimit)) ? Number(o.dailyLimit) : 200 }
 }
 
@@ -75,7 +80,7 @@ export const readsCandidates = (c: AiConfig, id: ServiceId) => c.services[id]?.c
 
 /** The services to try for a task, in order. hasKey: the services that are connected. */
 export function servicesFor(c: AiConfig, task: Task, hasKey: readonly ServiceId[]): ServiceId[] {
-  const choice = c.tasks[task] ?? 'auto'
+  const choice = c.tasks[task] ?? TASKS[task].start
   if (choice === 'none') return []
   const usable = SERVICES.filter((id) => hasKey.includes(id) && isOn(c, id) && (!TASKS[task].personal || readsCandidates(c, id)))
   const first = choice === 'auto' ? usable.find((id) => id !== c.backup) ?? usable[0] : choice

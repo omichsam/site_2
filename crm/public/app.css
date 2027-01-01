@@ -3471,3 +3471,9 @@ b.pv-title { font-size: 14.5px; }
   .ec-facts { grid-template-columns: 1fr; gap: 2px; }
   .ec-facts dd { margin-bottom: 8px; }
 }
+
+/* A draft by AI in the email composer. */
+.ai-draft select { min-height: 32px; padding: 4px 8px; border: 1px solid var(--lineStrong); border-radius: 8px; font: inherit; font-size: 13px; }
+.ai-draft .fine { flex: 1 1 100%; }
+.ai-draft-note { padding: 8px 10px; border-bottom: 1px solid var(--line); }
+.ai-draft-note ul { margin: 4px 0 0; padding-left: 18px; }

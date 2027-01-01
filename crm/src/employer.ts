@@ -19,7 +19,10 @@ import { sendMail } from './mail'
 import { INBOX_DEFAULTS, MAIL_EVENTS, type CompanySettings, type MailPrefs } from './employer-mail'
 import { notify } from './notify'
 import { imageData, meSettings, servePicture, type Account } from './portals'
+import { aiError, aiFor } from './ai'
 import { extractJob } from './assist'
+import { draftReply } from './reply-draft'
+import { isTone } from './reply-rules'
 import { planInterviews, readPlan } from './ats'
 import { dueReports, readSchedule } from './scheduling'
 import { JOB_LABELS, nextRef, readJob, slugify } from './recruitment'
@@ -338,6 +341,8 @@ async function dashboard(c: Ctx) {
     drafts: (await env.DB.prepare('SELECT id, author, title, data, updated_at FROM client_job_drafts WHERE company_id = ? ORDER BY updated_at DESC LIMIT 50').bind(company.id)
       .all<{ id: number; author: string; title: string | null; data: string; updated_at: string }>()).results.map((d) => ({ id: d.id, author: d.author, title: d.title, at: d.updated_at, data: parse<Record<string, string>>(d.data, {}) })),
     workModes: s.recruitment.workModes ?? [], employmentTypes: s.recruitment.employmentTypes ?? [], aiAssist: !!s.recruitment.aiAssist,
+    /** The service that drafts messages for this person, when they may ask for it. */
+    draftBy: draftsOn(c) ? (await aiFor(env, s, 'reply'))?.sentTo ?? null : null,
     team: team.map((t) => ({ id: t.id, name: t.name, email: t.email, role: t.client_role, status: t.status, lastSeen: t.last_seen_at, me: t.id === a.id, title: t.job_title, photo: t.photo_at ? `/api/p/photo/${t.id}?v=${Date.parse(t.photo_at)}` : null })),
     fields: (await env.DB.prepare(`SELECT DISTINCT field FROM jobs WHERE field IS NOT NULL AND field <> '' ORDER BY field LIMIT 60`).all<{ field: string }>()).results.map((r) => r.field),
     password: { set: !!a.password_hash, at: a.password_set_at, username: a.username },
@@ -464,6 +469,26 @@ export async function employerData(env: Env, s: Settings, a: Account) {
   return c ? dashboard(c) : null
 }
 
+/** May this person ask for AI drafts? The service itself is chosen by our team (Settings → AI services). */
+const draftsOn = (c: Ctx) => c.manager && c.plan.features.messages && c.policy.messages.on && c.policy.ai.on && c.policy.ai.tasks.reply !== 'off'
+
+/**
+ * The conversation with a candidate, for plans with messaging: what the company's people sent from this
+ * portal, and the candidate's replies since the company first wrote. Our team's own emails and anything the
+ * candidate wrote before then stay with our team. `arrived` leaves out emails that couldn't be delivered.
+ */
+async function conversationWith(c: Ctx, row: { id: number; name: string }, arrived = false): Promise<{ from: 'us' | 'them'; author: string; body: string; at: string }[]> {
+  if (!c.plan.features.messages) return []
+  const { env } = c
+  // Compared exactly, not with LIKE: a company name may contain % or _.
+  const ours = ` (${c.company.name})`
+  const first = await env.DB.prepare(`SELECT MIN(created_at) AS at FROM messages WHERE enquiry_id = ? AND kind = 'out' AND substr(author, -length(?)) = ?`).bind(row.id, ours, ours).first<{ at: string | null }>()
+  if (!first?.at) return []
+  const rows = (await env.DB.prepare(`SELECT kind, author, body, created_at FROM messages WHERE enquiry_id = ? AND created_at >= ? AND ((kind = 'out' AND substr(author, -length(?)) = ?) OR kind = 'in')${arrived ? " AND COALESCE(delivery, '') != 'failed'" : ''}
+      ORDER BY created_at DESC, id DESC LIMIT 100`).bind(row.id, first.at, ours, ours).all<{ kind: string; author: string | null; body: string; created_at: string }>()).results.reverse()
+  return rows.map((m) => ({ from: m.kind === 'in' ? 'them' : 'us', author: m.kind === 'in' ? row.name : String(m.author ?? '').replace(/ \([^)]*\)$/, ''), body: m.body.slice(0, 6000), at: m.created_at }))
+}
+
 /** Returns a response for the employer's recruiting routes, or null when the path isn't one of them. */
 export async function employerRoute(req: Request, env: Env, s: Settings, sub: string, a: Account, body: () => Promise<Record<string, unknown>>): Promise<Response | null> {
   const c = await context(env, s, a)
@@ -546,7 +571,7 @@ export async function employerRoute(req: Request, env: Env, s: Settings, sub: st
   }
 
   // ---------- candidates ----------
-  const cand = sub.match(/^\/candidate\/([A-Z0-9-]{3,24})(?:\/(stage|note|interview|message))?$/)
+  const cand = sub.match(/^\/candidate\/([A-Z0-9-]{3,24})(?:\/(stage|note|interview|message|draft))?$/)
   if (cand) {
     const [row] = await candidates(c, { ref: cand[1], limit: 1 })
     if (!row) return fail('This candidate isn’t available to you.', 404)
@@ -560,29 +585,17 @@ export async function employerRoute(req: Request, env: Env, s: Settings, sub: st
           WHERE i.enquiry_id = ? ORDER BY s.starts_on DESC, s.starts_at DESC LIMIT 40`).bind(row.id).all<{ starts_on: string; starts_at: string; minutes: number; format: string | null; location: string | null; meeting_link: string | null; enquiry_id: number | null }>()).results
       const d = parse<Record<string, string>>(e.details, {})
       const answers = c.full ? Object.entries(d).filter(([k, v]) => v && !/consent|privacy|talent ?pool|^cv$/i.test(k)).slice(0, 30) : []
-      // The conversation with the candidate, for plans with messaging: what the company's people sent from this
-      // portal, and the candidate's replies since the company first wrote. Our team's own emails and anything the
-      // candidate wrote before then stay with our team.
-      let conversation: { from: 'us' | 'them'; author: string; body: string; at: string }[] = []
-      if (c.plan.features.messages) {
-        // Compared exactly, not with LIKE: a company name may contain % or _.
-        const ours = ` (${company.name})`
-        const first = await env.DB.prepare(`SELECT MIN(created_at) AS at FROM messages WHERE enquiry_id = ? AND kind = 'out' AND substr(author, -length(?)) = ?`).bind(row.id, ours, ours).first<{ at: string | null }>()
-        if (first?.at) {
-          const rows = (await env.DB.prepare(`SELECT kind, author, body, created_at FROM messages WHERE enquiry_id = ? AND created_at >= ? AND ((kind = 'out' AND substr(author, -length(?)) = ?) OR kind = 'in')
-              ORDER BY created_at LIMIT 100`).bind(row.id, first.at, ours, ours).all<{ kind: string; author: string | null; body: string; created_at: string }>()).results
-          conversation = rows.map((m) => ({ from: m.kind === 'in' ? 'them' : 'us', author: m.kind === 'in' ? row.name : String(m.author ?? '').replace(/ \([^)]*\)$/, ''), body: m.body.slice(0, 6000), at: m.created_at }))
-        }
-      }
+      const conversation = await conversationWith(c, row)
+      const draft = draftsOn(c) ? await aiFor(env, s, 'reply') : null
       return json({
-        ok: true, candidate: row, answers, message: c.full ? e.message : null, conversation,
+        ok: true, candidate: row, answers, message: c.full ? e.message : null, conversation, draftBy: draft?.sentTo ?? null,
         notes: [...notes.map((n) => ({ author: n.author, note: n.note, rating: n.rating, at: n.created_at })),
           ...old.map((f) => ({ author: f.author, note: [{ interview: 'Would like to interview', maybe: 'Maybe', decline: 'Not for us' }[f.decision] ?? f.decision, f.note].filter(Boolean).join(': '), rating: null, at: f.created_at }))]
           .sort((x, y) => y.at.localeCompare(x.at)),
         slots: slots.filter((x) => !x.enquiry_id || x.enquiry_id === row.id).map((x) => ({ date: x.starts_on, time: x.starts_at, minutes: x.minutes, format: x.format, location: x.location, link: x.meeting_link, booked: x.enquiry_id === row.id })),
       })
     }
-    const need: Record<string, [PlanFeature, string]> = { stage: ['pipeline', 'Moving candidates through your pipeline'], note: ['notes', 'Notes and ratings'], interview: ['interviews', 'Proposing interview times'], message: ['messages', 'Messaging candidates'] }
+    const need: Record<string, [PlanFeature, string]> = { stage: ['pipeline', 'Moving candidates through your pipeline'], note: ['notes', 'Notes and ratings'], interview: ['interviews', 'Proposing interview times'], message: ['messages', 'Messaging candidates'], draft: ['messages', 'Messaging candidates'] }
     if (cand[2] && !c.plan.features[need[cand[2]][0]]) return UPGRADE(c, need[cand[2]][1])
     if (cand[2] === 'message' && req.method === 'POST') {
       if (!c.policy.messages.on) return fail(`Messaging candidates from the portal is switched off by ${s.senderName}. Please contact us to pass on a message.`, 403)
@@ -601,6 +614,24 @@ ${sign}
 (sent through ${s.senderName})`, `${a.name || a.email} (${company.name})`, { cc })
       await logEvent(env, row.id, `${c.who} emailed the candidate from the employer portal`, c.who)
       return respond(c)
+    }
+    // A draft for the message box, written by AI. Nothing is sent or saved.
+    if (cand[2] === 'draft' && req.method === 'POST') {
+      if (!draftsOn(c)) return fail(`Drafting messages with AI is switched off by ${s.senderName}.`, 403)
+      const ai = await aiFor(env, s, 'reply')
+      if (!ai) return fail('Drafting isn’t available at the moment. Please write the message yourself.')
+      const b = await body()
+      if (await overLimit(env, `aidraft:p:${a.id}`, 60, 3600)) return fail('That’s a lot of drafts in one hour. Please wait a little.', 429)
+      if (await overLimit(env, `aidraft:co:${company.id}`, c.policy.ai.dailyLimit, 86400)) return fail('Your company has used all its AI drafts for today. Please write this one yourself.', 429)
+      const tone = c.policy.ai.ownTone && isTone(b.tone) ? b.tone : c.policy.ai.tone
+      try {
+        const d = await draftReply(env, ai, { enquiryId: row.id, jobId: row.jobId, name: row.name, conversation: await conversationWith(c, row, true), sender: company.name, who: c.who, tone, hint: clean(b.hint, 600, true) })
+        return d instanceof Response ? d : json({ ok: true, ...d })
+      } catch (err) {
+        // The team sees why under Settings → AI services; an employer can't act on it.
+        console.error('employer draft', aiError(err))
+        return fail('The draft couldn’t be written. Please try again, or write the message yourself.', 502)
+      }
     }
     if (cand[2] === 'stage' && req.method === 'POST') {
       const b = await body()
