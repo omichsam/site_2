@@ -458,7 +458,8 @@ Signed out, `/` shows one sign-in form for everyone: email or username, and pass
 - **Settings → Portals** (also *Portals → Portal settings* in the menu): the settings employers and job seekers have under Settings in their own portal, managed for any of them from one place.
   - *Employer control centre:* pick a company and see the same menu its people have under Settings. *Overview* shows its plan, what isn't in its menu, and which rules are only for this company. Company details, the hiring inbox, reports, each person's email choices, sign-in links, pausing and portal pages are all here, with who last changed them.
     - Each rule shows the standard, this company's own value if it has one, and who set it and when. Changing a rule here is for this company only; *Use the standard* takes it back.
-    - A rule marked *Not working yet* is saved, but nothing in the portal acts on it (daily summary, phone alerts, quiet hours, the AI assistant's limits).
+    - *Notifications* also lists when each person's alert emails arrive, whether that is their own choice, and how many alerts are waiting.
+    - A rule marked *Not working yet* is saved, but nothing in the portal acts on it (phone alerts, the AI assistant's limits).
   - *Job seekers:* find someone and change their job alerts.
   - *Standard for all employers:* messages to candidates, WhatsApp/SMS alerts, the daily summary, quiet hours and previews. AI has its own page (Settings → AI services → For employers), and the WhatsApp / SMS connection is under Email & phone. A company with its own value for a rule keeps it when the standard changes; the page names those companies.
   - What is switched off for an employer isn't in their Settings menu at all.
@@ -544,6 +545,15 @@ no longer read or written (moves made before this change are not copied over).
 
 **What they see** (company page → Client portal): only the candidates the team shares
 (default), or every applicant with contact details and CVs.
+
+**When alert emails arrive** (their Settings → Notifications): each person gets their alerts as
+they happen, or in one daily or weekly summary (weekly goes out on Mondays), and can set quiet
+hours. Alerts that wait are kept in `employer_mail_queue`, and the every-minute job sends them
+(`sendHeld` in `src/employer-mail.ts`; the time rules are in `src/mail-timing.ts`).
+- The time is worked out from the person's settings as they are now, so a change applies to alerts already waiting.
+- Before sending, it checks again that they still want the alert and may still see the candidate. With nothing left to say, no email goes out.
+- The hiring inbox always hears straight away, and so does everyone about an interview that starts before their summary or the end of their quiet hours.
+- An email that fails is tried again every 15 minutes, 5 times in all, and then logged on the company.
 
 **Plans** (Settings → Employer plans, admins only): each plan lists its tools and how many
 people it includes. On the company page an admin chooses the plan, the date it's paid until

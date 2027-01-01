@@ -193,7 +193,7 @@ const SORT: Record<string, string> = {
 }
 
 /** Withdrawn by the applicant, or put at Withdrawn by our team: either way the employer no longer sees them. */
-const GONE = `e.withdrawn_at IS NULL AND COALESCE(e.stage, '') <> 'withdrawn'`
+export const GONE = `e.withdrawn_at IS NULL AND COALESCE(e.stage, '') <> 'withdrawn'`
 /** The WHERE clause for the applications this company may see, narrowed by the filter. */
 function scope(c: Ctx, f: CandFilter = {}) {
   const w = ['j.client_company_id = ?', `e.form = 'cv'`, GONE, `COALESCE(e.mail_folder, '') NOT IN ('spam', 'trash')`]

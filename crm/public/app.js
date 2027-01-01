@@ -5800,7 +5800,7 @@ async function renderEmployerControl(box) {
     draw()
     return row
   }
-  const rulesPanel = (title, section, note) => setPanel(title, null, h('div', { class: 'pad ec-rules' }, note ? h('p', { class: 'fine', text: note }) : null, ...rulesIn(section).map((r) => ruleRow(r.key))))
+  const rulesPanel = (title, section, note, after) => setPanel(title, null, h('div', { class: 'pad ec-rules' }, note ? h('p', { class: 'fine', text: note }) : null, ...rulesIn(section).map((r) => ruleRow(r.key, after))))
 
   // ---- the same sections, in the same order, as the employer's own Settings ----
   const YOU = 'Each person', CO = 'Company', TOOLS = 'Hiring tools', MORE = 'More'
@@ -5814,7 +5814,7 @@ async function renderEmployerControl(box) {
         h('td', { text: p.job_title || '–' }), h('td', { text: p.phone || '–' }), h('td', {}, roleTag(p)), h('td', { class: 'r' }, openAsBtn(p, 'btn btn-quiet btn-small'))))))) : noPeople(),
     h('p', { class: 'fine', text: 'Each person changes their own photo, name, job title and phone. To help someone, open the portal as them. Roles are changed on the company page.' })]],
     [YOU, 'email', 'Email & calendar', 'mail', () => [rulesPanel('Messages to candidates', 'email', co.messages ? '' : `Messaging isn’t in the ${co.plan} plan, so it stays off for them whatever is chosen here.`), ...employerPeople(d, noPeople)]],
-    [YOU, 'notifications', 'Notifications', 'clock', () => [rulesPanel('Summary, phone alerts and quiet hours', 'notifications', 'None of these works yet: what you choose is kept for when they do. Until then, employers get one email for each alert they chose under Email & calendar.')]],
+    [YOU, 'notifications', 'Notifications', 'clock', () => alertTiming()],
     [YOU, 'display', 'Display', 'gear', () => [setPanel('Display', null, h('p', { class: 'pad fine', text: 'How dense the portal looks, the side menu and the candidate list are each person’s own choice. There is nothing to manage here.' }))]],
     [YOU, 'security', 'Sign-in & security', 'lock', () => [security()]],
     [CO, 'company', 'Company', 'briefcase', () => companyPanels(co, d, redraw)],
@@ -5844,6 +5844,24 @@ async function renderEmployerControl(box) {
         d.hidden.includes(key) ? h('span', { class: 'tag', title: 'Not in their Settings menu', text: 'Hidden' }) : null)]
     }))
     if (focused) nav.querySelector(`[data-sec="${focused}"]`)?.focus()
+  }
+
+  // When each person's alert emails arrive. A rule changed above can change it, so it is read again.
+  function alertTiming() {
+    const box = h('div', { class: 'stack' })
+    const draw = () => fill(box, active.length ? h('div', { class: 'panel table-wrap' }, h('table', { class: 'table portal-accounts' },
+      h('thead', {}, h('tr', {}, ...['Person', 'Alert emails', 'Quiet hours', ''].map((t) => h('th', { text: t })))),
+      h('tbody', {}, ...d.people.filter((p) => p.status === 'active').map((p) => {
+        const t = p.timing, who = (own) => h('span', { class: 'fine block', text: own ? 'Their own choice' : 'As you set it' })
+        return h('tr', {}, h('td', {}, h('b', { text: p.name || p.email }), p.name ? h('span', { class: 'fine block', text: p.email }) : null),
+          h('td', {}, t.freq === 'instant' ? 'As they happen' : `${t.freq === 'daily' ? 'Every day' : 'Mondays'} at ${t.at}`, who(t.ownSummary), p.waiting ? h('span', { class: 'fine block', text: `${p.waiting} waiting` }) : null),
+          h('td', {}, t.quiet.on ? `${t.quiet.from} to ${t.quiet.to}${t.quiet.weekends ? ', and weekends' : ''}` : 'Off', who(t.ownQuiet)),
+          h('td', { class: 'r' }, openAsBtn(p, 'btn btn-quiet btn-small')))
+      })))) : noPeople(),
+    h('p', { class: 'fine', text: 'Times are Nairobi time. To change one person’s own choice, open the portal as them (Settings → Notifications). The hiring inbox always hears straight away.' }))
+    const again = async () => { try { d.people = (await call(`/api/clients/company/${co.id}/settings`)).people; draw() } catch (x) { toast(x.message, true) } }
+    draw()
+    return [rulesPanel('Summary, phone alerts and quiet hours', 'notifications', 'These apply to alert emails, until someone chooses for themselves where you allow it. A change also applies to alerts already waiting. Phone alerts don’t work yet.', again), box]
   }
 
   function overview() {
@@ -6128,13 +6146,13 @@ async function renderEmployerFeatures(box, part = 'messaging') {
   const messages = panel2('Messages and alerts', null, h('div', { class: 'stack' },
     check(pol.messages, 'on', 'Employers can message candidates', 'From a candidate’s page; sent from your address with their name. Their plan must include messaging too.'),
     check(pol.phone, 'on', 'WhatsApp and SMS alerts to employers', '', () => { phoneBody.hidden = !pol.phone.on }, true), phoneBody,
-    check(pol.summary, 'on', 'Daily summary email', 'One email with everything new, instead of one per thing.', null, true),
+    check(pol.summary, 'on', 'Daily or weekly summary', 'Each person may choose one email with everything new, instead of one per alert. Off: everyone gets each alert as it happens.'),
     h('div', { class: 'ps-grid' },
-      fieldBox('Summary: default for new employers', pickSel(pol.summary, 'freq', [['instant', 'Each alert as it happens'], ['daily', 'Once a day'], ['weekly', 'Once a week']], 'Default')),
+      fieldBox('For people who haven’t chosen', pickSel(pol.summary, 'freq', [['instant', 'Each alert as it happens'], ['daily', 'Once a day'], ['weekly', 'Once a week']], 'Default')),
       fieldBox('Sent at (Nairobi time)', pickSel(pol.summary, 'at', hours.slice(5, 20), 'Time'))),
-    check(pol.quiet, 'on', 'Quiet hours by default', 'No alerts at night; they wait until the morning.', null, true), quietBody,
-    check(pol.quiet, 'ownHours', 'Employers can set their own quiet hours', '', null, true),
-    h('p', { class: 'fine', text: '“Not working yet”: your choice is kept, but nothing is sent or held back because of it. Employers see a preview, or nothing where you switch it off.' })))
+    check(pol.quiet, 'on', 'Quiet hours for people who haven’t set their own', 'Alert emails wait until they end, Nairobi time.'), quietBody,
+    check(pol.quiet, 'ownHours', 'Employers can set their own quiet hours', 'Off: everyone keeps the hours above.'),
+    h('p', { class: 'fine', text: 'A change also applies to alerts already waiting. A weekly summary goes out on Mondays, and the hiring inbox always hears straight away. Phone alerts are “Not working yet”: your choice is kept, but nothing is sent.' })))
 
   // ---- Previews ----
   const previews = panel2('Sections still being built', null, h('div', { class: 'stack' },

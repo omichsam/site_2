@@ -84,18 +84,18 @@ const preview = (k: keyof EmployerPortal['previews'], label: string): Rule => ({
 
 export const RULES: Rule[] = [
   { key: 'messages.on', section: 'email', label: 'Message candidates', hint: 'From a candidate’s page; sent from our address with their name. Their plan must include messaging too.', works: true },
-  { key: 'summary.on', section: 'notifications', label: 'Daily summary email', hint: 'One email with everything new, instead of one per thing.', works: false },
-  { key: 'summary.freq', section: 'notifications', label: 'Summary: how often to start with', options: [['instant', 'Each alert as it happens'], ['daily', 'Once a day'], ['weekly', 'Once a week']], works: false },
-  { key: 'summary.at', section: 'notifications', label: 'Summary: sent at', hint: 'Nairobi time.', options: HOURS.slice(5, 20), works: false },
+  { key: 'summary.on', section: 'notifications', label: 'Daily or weekly summary', hint: 'Each person may choose one email with everything new, instead of one per alert. Off: everyone gets each alert as it happens.', works: true },
+  { key: 'summary.freq', section: 'notifications', label: 'How they get alerts to start with', hint: 'For people who haven’t chosen for themselves.', options: [['instant', 'Each alert as it happens'], ['daily', 'Once a day'], ['weekly', 'Once a week']], works: true },
+  { key: 'summary.at', section: 'notifications', label: 'Summary: sent at', hint: 'Nairobi time; a weekly summary goes out on Mondays. For people who haven’t chosen for themselves.', options: HOURS.slice(5, 20), works: true },
   { key: 'phone.on', section: 'notifications', label: 'WhatsApp and SMS alerts', works: false },
   { key: 'phone.whatsapp', section: 'notifications', label: 'Phone alerts by WhatsApp', works: false },
   { key: 'phone.sms', section: 'notifications', label: 'Phone alerts by SMS', works: false },
   event('shared', 'a candidate shared with them'), event('booking', 'an interview booked'), event('reply', 'a candidate’s reply'), event('offer', 'an offer accepted or declined'),
-  { key: 'quiet.on', section: 'notifications', label: 'Quiet hours to start with', hint: 'No alerts at night; they wait until the morning.', works: false },
-  { key: 'quiet.from', section: 'notifications', label: 'Quiet hours: from', options: HOURS, works: false },
-  { key: 'quiet.to', section: 'notifications', label: 'Quiet hours: until', options: HOURS, works: false },
-  { key: 'quiet.weekends', section: 'notifications', label: 'Quiet hours: weekends too', works: false },
-  { key: 'quiet.ownHours', section: 'notifications', label: 'They can set their own quiet hours', works: false },
+  { key: 'quiet.on', section: 'notifications', label: 'Quiet hours to start with', hint: 'Alert emails wait until quiet hours end. For people who haven’t set their own.', works: true },
+  { key: 'quiet.from', section: 'notifications', label: 'Quiet hours: from', options: HOURS, works: true },
+  { key: 'quiet.to', section: 'notifications', label: 'Quiet hours: until', options: HOURS, works: true },
+  { key: 'quiet.weekends', section: 'notifications', label: 'Quiet hours: weekends too', works: true },
+  { key: 'quiet.ownHours', section: 'notifications', label: 'They can set their own quiet hours', hint: 'Off: everyone keeps the hours set here.', works: true },
   preview('careers', 'Careers page'), preview('scorecards', 'Scorecards'), preview('offers', 'Offer letters'),
   { key: 'ai.on', section: 'ai', label: 'AI for this employer', hint: 'Off: adverts aren’t read with AI, and the assistant’s preview leaves their Settings.', works: true },
   { key: 'ai.readAdverts', section: 'ai', label: 'Read job adverts', hint: 'Fills the vacancy form from a pasted advert, Word file or PDF.', works: true },
@@ -151,7 +151,8 @@ export function hiddenSettings(p: EmployerPortal): string[] {
   const tabs = [
     !p.summary.on && 'notifications/summary',
     (!p.phone.on || (!p.phone.whatsapp && !p.phone.sms)) && 'notifications/phone',
-    !p.quiet.ownHours && 'notifications/quiet',
+    // Hours the team set for everyone still show, so people know why an alert came later.
+    !p.quiet.ownHours && !p.quiet.on && 'notifications/quiet',
   ].filter((x): x is string => !!x)
   return [...tabs, ...(tabs.length === 3 ? ['notifications'] : []), ...(p.ai.on ? [] : ['ai']),
     ...(['careers', 'scorecards', 'offers', 'integrations'] as const).filter((k) => !p.previews[k])]
