@@ -166,6 +166,19 @@ describe('AI services', { skip: why || false }, () => {
       for (const no of ['FIRSTCONTACT', 'FROMOURTEAM', 'PRIVATENOTE']) assert.ok(!sent.includes(no), `${no} must not be sent for an employer`)
       assert.equal(db(`SELECT count(*) AS n FROM messages WHERE enquiry_id = ${RID}`)[0].n, 5, 'a draft sends and saves nothing')
 
+      // A long conversation: the newest emails, without one that never arrived.
+      db(`${[...Array(105)].map((_, i) => `INSERT INTO messages (enquiry_id, kind, author, body, created_at) VALUES (${RID}, 'in', 'Amina', 'LINE${i}.', '2026-12-06T08:${String(Math.floor(i / 60)).padStart(2, '0')}:${String(i % 60).padStart(2, '0')}Z');`).join(' ')}
+        INSERT INTO messages (enquiry_id, kind, author, body, delivery, created_at) VALUES (${RID}, 'out', ${q(`Ann (${company})`)}, 'NEVERARRIVED', 'failed', '2026-12-07T08:00:00Z')`)
+      await theirs()
+      sent = JSON.stringify(seen.at(-1).body)
+      assert.ok(sent.includes('LINE104.') && !sent.includes('LINE10.') && !sent.includes('NEVERARRIVED'))
+      assert.equal((await call(base, s.client))[1].conversation.at(-1).body, 'NEVERARRIVED', 'the sender still sees it')
+
+      // The notice names the backup too.
+      await set('', { backup: 'claude' })
+      assert.equal((await call(base, s.client))[1].draftBy, 'OpenAI (or Claude if that fails)')
+      await set('', { backup: '' })
+
       // Our team's rules for this company.
       await rule('ai.ownTone', false); await rule('ai.tone', 'formal')
       await theirs({ tone: 'brief' })

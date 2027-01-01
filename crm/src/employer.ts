@@ -342,7 +342,7 @@ async function dashboard(c: Ctx) {
       .all<{ id: number; author: string; title: string | null; data: string; updated_at: string }>()).results.map((d) => ({ id: d.id, author: d.author, title: d.title, at: d.updated_at, data: parse<Record<string, string>>(d.data, {}) })),
     workModes: s.recruitment.workModes ?? [], employmentTypes: s.recruitment.employmentTypes ?? [], aiAssist: !!s.recruitment.aiAssist,
     /** The service that drafts messages for this person, when they may ask for it. */
-    draftBy: draftsOn(c) ? (await aiFor(env, s, 'reply'))?.name ?? null : null,
+    draftBy: draftsOn(c) ? (await aiFor(env, s, 'reply'))?.sentTo ?? null : null,
     team: team.map((t) => ({ id: t.id, name: t.name, email: t.email, role: t.client_role, status: t.status, lastSeen: t.last_seen_at, me: t.id === a.id, title: t.job_title, photo: t.photo_at ? `/api/p/photo/${t.id}?v=${Date.parse(t.photo_at)}` : null })),
     fields: (await env.DB.prepare(`SELECT DISTINCT field FROM jobs WHERE field IS NOT NULL AND field <> '' ORDER BY field LIMIT 60`).all<{ field: string }>()).results.map((r) => r.field),
     password: { set: !!a.password_hash, at: a.password_set_at, username: a.username },
@@ -475,17 +475,17 @@ const draftsOn = (c: Ctx) => c.manager && c.plan.features.messages && c.policy.m
 /**
  * The conversation with a candidate, for plans with messaging: what the company's people sent from this
  * portal, and the candidate's replies since the company first wrote. Our team's own emails and anything the
- * candidate wrote before then stay with our team.
+ * candidate wrote before then stay with our team. `arrived` leaves out emails that couldn't be delivered.
  */
-async function conversationWith(c: Ctx, row: { id: number; name: string }): Promise<{ from: 'us' | 'them'; author: string; body: string; at: string }[]> {
+async function conversationWith(c: Ctx, row: { id: number; name: string }, arrived = false): Promise<{ from: 'us' | 'them'; author: string; body: string; at: string }[]> {
   if (!c.plan.features.messages) return []
   const { env } = c
   // Compared exactly, not with LIKE: a company name may contain % or _.
   const ours = ` (${c.company.name})`
   const first = await env.DB.prepare(`SELECT MIN(created_at) AS at FROM messages WHERE enquiry_id = ? AND kind = 'out' AND substr(author, -length(?)) = ?`).bind(row.id, ours, ours).first<{ at: string | null }>()
   if (!first?.at) return []
-  const rows = (await env.DB.prepare(`SELECT kind, author, body, created_at FROM messages WHERE enquiry_id = ? AND created_at >= ? AND ((kind = 'out' AND substr(author, -length(?)) = ?) OR kind = 'in')
-      ORDER BY created_at LIMIT 100`).bind(row.id, first.at, ours, ours).all<{ kind: string; author: string | null; body: string; created_at: string }>()).results
+  const rows = (await env.DB.prepare(`SELECT kind, author, body, created_at FROM messages WHERE enquiry_id = ? AND created_at >= ? AND ((kind = 'out' AND substr(author, -length(?)) = ?) OR kind = 'in')${arrived ? " AND COALESCE(delivery, '') != 'failed'" : ''}
+      ORDER BY created_at DESC, id DESC LIMIT 100`).bind(row.id, first.at, ours, ours).all<{ kind: string; author: string | null; body: string; created_at: string }>()).results.reverse()
   return rows.map((m) => ({ from: m.kind === 'in' ? 'them' : 'us', author: m.kind === 'in' ? row.name : String(m.author ?? '').replace(/ \([^)]*\)$/, ''), body: m.body.slice(0, 6000), at: m.created_at }))
 }
 
@@ -588,7 +588,7 @@ export async function employerRoute(req: Request, env: Env, s: Settings, sub: st
       const conversation = await conversationWith(c, row)
       const draft = draftsOn(c) ? await aiFor(env, s, 'reply') : null
       return json({
-        ok: true, candidate: row, answers, message: c.full ? e.message : null, conversation, draftBy: draft?.name ?? null,
+        ok: true, candidate: row, answers, message: c.full ? e.message : null, conversation, draftBy: draft?.sentTo ?? null,
         notes: [...notes.map((n) => ({ author: n.author, note: n.note, rating: n.rating, at: n.created_at })),
           ...old.map((f) => ({ author: f.author, note: [{ interview: 'Would like to interview', maybe: 'Maybe', decline: 'Not for us' }[f.decision] ?? f.decision, f.note].filter(Boolean).join(': '), rating: null, at: f.created_at }))]
           .sort((x, y) => y.at.localeCompare(x.at)),
@@ -621,10 +621,11 @@ ${sign}
       const ai = await aiFor(env, s, 'reply')
       if (!ai) return fail('Drafting isn’t available at the moment. Please write the message yourself.')
       const b = await body()
+      if (await overLimit(env, `aidraft:p:${a.id}`, 60, 3600)) return fail('That’s a lot of drafts in one hour. Please wait a little.', 429)
       if (await overLimit(env, `aidraft:co:${company.id}`, c.policy.ai.dailyLimit, 86400)) return fail('Your company has used all its AI drafts for today. Please write this one yourself.', 429)
       const tone = c.policy.ai.ownTone && isTone(b.tone) ? b.tone : c.policy.ai.tone
       try {
-        const d = await draftReply(env, ai, { enquiryId: row.id, jobId: row.jobId, name: row.name, conversation: await conversationWith(c, row), sender: company.name, who: c.who, tone, hint: clean(b.hint, 600, true) })
+        const d = await draftReply(env, ai, { enquiryId: row.id, jobId: row.jobId, name: row.name, conversation: await conversationWith(c, row, true), sender: company.name, who: c.who, tone, hint: clean(b.hint, 600, true) })
         return d instanceof Response ? d : json({ ok: true, ...d })
       } catch (err) {
         // The team sees why under Settings → AI services; an employer can't act on it.

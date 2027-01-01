@@ -463,7 +463,7 @@ async function api(req: Request, env: Env, url: URL, ctx: ExecutionContext): Pro
     // Opening a conversation marks it read (for everyone: the inbox is shared).
     if (e.unread && url.searchParams.get('peek') !== '1') await env.DB.prepare('UPDATE enquiries SET unread = 0 WHERE id = ?').bind(e.id).run()
     const msgs = messages.results.map((x) => { const { track_token: _t, ...rest } = x as Record<string, unknown>; return rest })
-    return json({ ok: true, enquiry: { ...publicEnquiry(e), unread: 0, stage: stageOf(s, e), job, offer, request: stageRequest(s, e), draft_by: e.form === 'cv' && can(me, 'inbox.reply') ? (await aiFor(env, s, 'reply'))?.name ?? null : null }, messages: msgs, others: others.results, stages: s.recruitment.stages, candidate, related: await relatedPeople(env, e, me), mail: await conversationExtras(env, e) })
+    return json({ ok: true, enquiry: { ...publicEnquiry(e), unread: 0, stage: stageOf(s, e), job, offer, request: stageRequest(s, e), draft_by: e.form === 'cv' && can(me, 'inbox.reply') ? (await aiFor(env, s, 'reply'))?.sentTo ?? null : null }, messages: msgs, others: others.results, stages: s.recruitment.stages, candidate, related: await relatedPeople(env, e, me), mail: await conversationExtras(env, e) })
   }
   if (m[2] === '/cv' && req.method === 'GET') return can(me, 'inbox.cv_download') ? downloadCv(env, e, author) : denied('CV files')
   if (m[2]?.startsWith('/file/') && req.method === 'GET') return can(me, 'inbox.cv_download') ? downloadAttachment(env, e, Number(m[2].slice(6)), author) : denied('documents')

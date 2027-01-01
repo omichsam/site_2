@@ -10829,6 +10829,7 @@ function mailComposer(opts) {
 
   // ---- a draft by AI, for a job application (Settings → AI services → Draft replies to candidates) ----
   const aiBy = e?.form === 'cv' && state.detail?.enquiry?.ref === e.ref ? state.detail.enquiry.draft_by : null
+  let turn = 0 // goes up with every new email in this box, so a late draft can't land in the next one
   const aiHint = h('input', { type: 'text', maxlength: 600, 'aria-label': 'What should it say?', placeholder: 'What should it say? Empty: answer their latest email' })
   const aiTone = h('select', { 'aria-label': 'Tone' }, ...options([['warm', 'Warm'], ['formal', 'Formal'], ['brief', 'Brief']], localStorage.getItem('avg-tone') || 'warm'))
   const aiGo = h('button', { class: 'btn btn-quiet btn-small', type: 'submit' }, 'Write a draft')
@@ -10838,16 +10839,16 @@ function mailComposer(opts) {
     if (aiGo.disabled) return
     aiGo.disabled = true; aiNote.hidden = false; aiNote.textContent = 'Writing… this takes a few seconds.'
     localStorage.setItem('avg-tone', aiTone.value)
-    const into = st.id
+    const into = turn
     try {
       const r = await call(`/api/enquiries/${e.ref}/draft`, { method: 'POST', body: JSON.stringify({ tone: aiTone.value, hint: aiHint.value }) })
-      if (st.id !== into && into) { aiNote.hidden = true; return } // another email was started meanwhile
+      if (turn !== into) return // another email was started meanwhile
       const before = plainOf(editor.innerHTML) ? editor.innerHTML : ''
       editor.replaceChildren(); write(r.reply)
       fill(aiNote, h('div', {}, h('b', { text: `Draft by ${r.by}. ` }), 'Check it before you send. ',
         before ? h('button', { class: 'link-btn', type: 'button', onclick: () => { setRich(editor, before); aiNote.hidden = true; touch() } }, 'Put back what I wrote') : null),
       r.check.length ? h('ul', {}, ...r.check.map((x) => h('li', { text: x }))) : null)
-    } catch (x) { aiNote.textContent = x.message } finally { aiGo.disabled = false }
+    } catch (x) { if (turn === into) aiNote.textContent = x.message } finally { aiGo.disabled = false }
   } }, aiHint, aiTone, aiGo, h('span', { class: 'fine', text: `${aiBy} is sent the emails in this conversation, their first name, the vacancy and any booked interview. Never your notes.` }))
   const aiBtn = aiBy ? h('button', { class: 'btn btn-quiet btn-small', type: 'button', 'aria-expanded': 'false', onclick: () => { aiRow.hidden = !aiRow.hidden; aiBtn.setAttribute('aria-expanded', String(!aiRow.hidden)); if (!aiRow.hidden) aiHint.focus() } }, icon('spark'), 'Draft with AI') : null
 
@@ -10943,6 +10944,7 @@ function mailComposer(opts) {
 
   /** Back to an empty reply, as after sending. */
   function reset() {
+    turn++
     st.id = null; st.files = []; st.quote = null; st.kind = e ? 'reply' : 'new'; st.dirty = false
     to.value = defaults.to; cc.value = ''; bcc.value = ''; subject.value = defaults.subject
     ccRow.hidden = true; bccRow.hidden = true; showCc.hidden = false; showBcc.hidden = false
@@ -10952,6 +10954,7 @@ function mailComposer(opts) {
   }
   /** Fill in from a saved draft (after Undo, or when a draft is reopened). */
   function load(d) {
+    turn++; aiNote.hidden = true
     st.id = d.id; st.kind = d.kind; st.quote = d.quote_id; st.files = [...(d.files || [])]
     to.value = d.to_addrs; cc.value = d.cc; bcc.value = d.bcc; subject.value = d.subject
     ccRow.hidden = !d.cc; bccRow.hidden = !d.bcc; showCc.hidden = !!d.cc; showBcc.hidden = !!d.bcc
@@ -10965,6 +10968,7 @@ function mailComposer(opts) {
     const mine = (state.team || []).map((t) => t.email.toLowerCase())
     const from = state.detail?.mail?.from?.toLowerCase()
     const others = (list) => splitAddrs(list).filter((x) => x.toLowerCase() !== from && !mine.includes(x.toLowerCase()) && !x.startsWith('reply+'))
+    turn++; aiNote.hidden = true
     st.id = null; st.files = []; st.kind = kind; st.quote = m?.id || null
     const base = (m?.subject || defaults.subject || '').replace(/^((re|fwd?):\s*)+/i, '')
     if (kind === 'forward') { to.value = ''; cc.value = ''; subject.value = `Fwd: ${base}` }
@@ -11012,7 +11016,7 @@ function mailComposer(opts) {
     if (!splitAddrs(to.value).length) { toast('Add at least one recipient in To.', true); to.focus(); return }
     if (!subject.value.trim()) { toast('Add a subject.', true); subject.focus(); return }
     if (!plainOf(editor.innerHTML) && st.kind !== 'forward') { toast('Write something first.', true); editor.focus(); return }
-    const gap = aiBy && plainOf(editor.innerHTML).match(/\[[^\]\n]{2,80}\]/)
+    const gap = plainOf(editor.innerHTML).match(/\[[^\]\n]{2,}\]/)
     if (gap && !confirm(`The email still has ${gap[0]} in it. Send it anyway?`)) return
     if (!(await save(true))) return
     st.sending = true; sendBtn.disabled = true; laterBtn.disabled = true

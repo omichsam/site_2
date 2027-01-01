@@ -21,7 +21,7 @@ export async function draftReply(env: Env, ai: AiRoute, x: For) {
   const job = x.jobId ? await env.DB.prepare(`SELECT title, location, work_mode, employment_type, closing_date, summary, description, responsibilities, qualifications, benefits,
       salary, currency, salary_min, salary_max, salary_period, show_salary, published_at FROM jobs WHERE id = ?`).bind(x.jobId).first<Record<string, string | null> & Parameters<typeof salaryText>[0]>() : null
   // Only what the candidate can already see: the advert, and an interview they have booked.
-  const advert: [string, string | null][] = !job ? [] : !job.published_at ? [['Job', job.title]] : [
+  const advert: [string, string | null][] = !job ? [] : !job.published_at ? [] : [
     ['Job', job.title], ['Location', job.location], ['Work arrangement', job.work_mode], ['Employment type', job.employment_type], ['Salary', salaryText(job)], ['Closing date', job.closing_date],
     ['Summary', job.summary], ['About the role', job.description], ['Responsibilities', job.responsibilities], ['Qualifications', job.qualifications], ['Benefits', job.benefits]]
   const now = new Date(Date.now() + 3 * 3600e3).toISOString()

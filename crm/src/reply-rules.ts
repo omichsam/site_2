@@ -41,7 +41,9 @@ export function draftPrompt(x: { name: string; conversation: Line[]; advert: [st
     x.interview ? `Interview the candidate has booked: ${inert(x.interview)}` : '',
     mails.length ? `<conversation>\n${mails.map((m) => `<email from="${m.from === 'them' ? 'candidate' : 'us'}" date="${m.at.slice(0, 10)}">\n${inert(m.body)}\n</email>`).join('\n')}\n</conversation>` : 'There are no earlier emails.',
     x.hint ? `<instructions>\n${inert(x.hint)}\n</instructions>` : '',
-    mails.some((m) => m.from === 'them') ? 'Draft the reply to the candidate’s latest email.' : 'Draft the email the instructions describe.',
+    mails.at(-1)?.from === 'them' ? 'Draft the reply to the candidate’s latest email.'
+      : x.hint ? 'Draft the email the instructions describe.'
+        : 'The latest email is already from us. Draft a short follow-up that doesn’t repeat what we answered.',
   ].filter(Boolean).join('\n\n')
 }
 

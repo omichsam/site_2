@@ -1235,7 +1235,7 @@ function messageBox(c, d, p) {
   if (drafter) form.prepend(drafter)
   form.addEventListener('submit', async (e) => {
     e.preventDefault()
-    const gap = text.value.match(/\[[^\]\n]{2,80}\]/)
+    const gap = text.value.match(/\[[^\]\n]{2,}\]/)
     if (gap && !(await ask({ title: 'Send it with a gap?', text: `The message still has ${gap[0]} in it.`, ok: 'Send anyway', cancel: 'Go back' }))) return
     const r = await busy(send, () => api(`/client/candidate/${c.ref}/message`, { method: 'POST', body: { body: text.value } }))
     if (r) {

@@ -42,7 +42,7 @@ async function keyOf(env: Env, c: AiConfig, id: ServiceId) {
 
 interface Ready { id: ServiceId; key: string; model: string }
 /** The services that will do a task, in the order they are tried. */
-export interface AiRoute { task: Task | 'test'; name: string; services: Ready[]; dailyLimit: number }
+export interface AiRoute { task: Task | 'test'; name: string; /** Everyone it may be sent to, for the notice beside the button. */ sentTo?: string; services: Ready[]; dailyLimit: number }
 
 /** Who does this task, or null when it is left to the portal's built-in tools. */
 export async function aiFor(env: Env, s: Settings, task: Task): Promise<AiRoute | null> {
@@ -52,7 +52,7 @@ export async function aiFor(env: Env, s: Settings, task: Task): Promise<AiRoute 
   const keys = new Map<ServiceId, string>()
   for (const id of SERVICES) { const key = await keyOf(env, c, id); if (key) keys.set(id, key) }
   const services = servicesFor(c, task, [...keys.keys()]).map((id) => ({ id, key: keys.get(id)!, model: modelOf(c, id) }))
-  return services.length ? { task, name: INFO[services[0].id].name, services, dailyLimit: c.dailyLimit } : null
+  return services.length ? { task, name: INFO[services[0].id].name, sentTo: services.map((x, i) => (i ? ` (or ${INFO[x.id].name} if that fails)` : INFO[x.id].name)).join(''), services, dailyLimit: c.dailyLimit } : null
 }
 
 // ---------- asking ----------
