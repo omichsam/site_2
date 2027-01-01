@@ -3477,3 +3477,12 @@ b.pv-title { font-size: 14.5px; }
 .ai-draft .fine { flex: 1 1 100%; }
 .ai-draft-note { padding: 8px 10px; border-bottom: 1px solid var(--line); }
 .ai-draft-note ul { margin: 4px 0 0; padding-left: 18px; }
+
+/* AI approvals: the candidate's email beside the agent's draft. */
+.ap-h { margin: 8px 0 0; font-size: 15px; }
+.ap-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); gap: 20px; }
+.ap-mail { margin-top: 6px; max-height: 340px; overflow: auto; padding: 10px 12px; border-left: 3px solid var(--lineStrong); white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; }
+.ap-body textarea { width: 100%; padding: 10px 12px; border: 1px solid var(--lineStrong); border-radius: 10px; font: inherit; line-height: 1.55; resize: vertical; }
+.ap-check { margin: 0; padding-left: 18px; font-size: 13px; }
+.ap-card .panel-h { flex-wrap: wrap; }
+@media (max-width: 800px) { .ap-body { grid-template-columns: 1fr; } }

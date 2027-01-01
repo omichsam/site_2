@@ -180,6 +180,7 @@ function navModel(item = navItem) {
       // One link: folders and labels are picked from the list's title (Inbox ▾), and the everyday views are buttons above the list.
       anyInbox ? item('inbox', '#/inbox', 'inbox', 'Inbox') : null,
       item('tasks', '#/tasks', 'check', 'Tasks'),
+      can('inbox.cv') && can('inbox.reply') ? item('approvals', '#/approvals', 'spark', 'AI approvals') : null,
       // People and their companies: one link; the Contacts page opens Companies.
       can('contacts.view') ? item('contacts', '#/contacts', 'users', 'Contacts') : null]],
     // Four items: the pipeline (with the stage worklists folded under it), vacancies, candidates and the talent pool.
@@ -672,7 +673,7 @@ function parseHash() {
   const cand = path.match(/^candidates\/(\d+)$/)
   if (cand) return { page: 'candidate', id: cand[1] }
   if (path === 'recruit-reports') return { page: path, job: params.get('job') || '' }
-  if (path === 'pool' || path === 'reports') return { page: path }
+  if (path === 'pool' || path === 'reports' || path === 'approvals') return { page: path }
   const an = path.match(/^analytics(?:\/(website|enquiries|team))?$/)
   if (an) return { page: 'analytics', tab: an[1] || 'overview' }
   if (path === 'security') return { page: 'activity', security: true }
@@ -759,6 +760,7 @@ async function route() {
     state.settingsTab = r.group; updateNav(); await renderSettings(); return
   }
   if (r.page === 'tasks') { state.taskKind = r.kind; updateNav(); await renderTasks(); return }
+  if (r.page === 'approvals') { await renderApprovals(); return }
   if (r.page === 'talent') { await renderTalent('talent'); return }
   if (r.page === 'pool') { await renderTalent('pool'); return }
   if (r.page === 'recruit') { await renderRecruitOverview(); return }
@@ -795,7 +797,7 @@ window.addEventListener('hashchange', () => {
 const inboxHash = (form = state.form, scoped = !!(state.box || state.label)) => (form === 'cv' ? '#/cvs' : form === 'enquiry' ? (scoped ? '#/contact' : '#/inbox') : (scoped ? '#/inbox' : '#/all'))
 
 // ---------- frame: side menu, top bar, phone tabs ----------
-const PAGE_TITLES = { overview: 'Overview', users: 'Users', user: 'Users', roles: 'Roles and access', account: 'My account', settings: 'Settings', roadmap: 'Coming next', system: 'System', billing: 'Billing', jobs: 'Vacancies', job: 'Vacancies', analytics: 'Analytics', tasks: 'Tasks', talent: 'Candidates', setup: 'Setup guide',
+const PAGE_TITLES = { overview: 'Overview', users: 'Users', user: 'Users', roles: 'Roles and access', account: 'My account', settings: 'Settings', roadmap: 'Coming next', system: 'System', billing: 'Billing', jobs: 'Vacancies', job: 'Vacancies', analytics: 'Analytics', tasks: 'Tasks', approvals: 'AI approvals', talent: 'Candidates', setup: 'Setup guide',
   recruit: 'Recruitment overview', screening: 'Screening and shortlisting', interviews: 'Interviews and assessments', offers: 'Offers and selection', pool: 'Talent pool', candidate: 'Candidates', 'recruit-reports': 'Recruitment analytics', reports: 'Reports and exports',
   website: 'Website', doc: 'Website', media: 'Images', publishing: 'Publishing', archive: 'Archive', contacts: 'Contacts', contact: 'Contacts', companies: 'Companies', company: 'Companies', demo: 'Demo accounts and portal access', plans: 'Employer plans', 'portal-accounts': 'Portal accounts', 'portal-pages': 'Portal pages', activity: 'Activity log' }
 const NAV_PARENT = { user: 'users', job: 'jobs', doc: 'website', contact: 'contacts', company: 'contacts', candidate: 'talent' }
@@ -2935,7 +2937,7 @@ function updateNav() {
   const mc = state.mail?.counts || {}
   // The Inbox badge counts what the plain Inbox shows: enquiries and email (applications have their own counts).
   const ib = can('inbox.contact') ? s.forms.enquiry : s
-  const counts = { inbox: ib.needs_reply, 'inbox-reply': ib.needs_reply, 'inbox-due': ib.due, enquiry: s.forms.enquiry.needs_reply, cv: s.forms.cv.needs_reply,
+  const counts = { inbox: ib.needs_reply, 'inbox-reply': ib.needs_reply, 'inbox-due': ib.due, enquiry: s.forms.enquiry.needs_reply, cv: s.forms.cv.needs_reply, approvals: s.approvals,
     'box-inbox': mc.inbox_unread, 'box-drafts': mc.drafts, 'box-scheduled': mc.scheduled, 'box-spam': mc.spam }
   const titles = { 'box-inbox': 'unread', 'box-drafts': 'drafts', 'box-scheduled': 'waiting to be sent', 'box-spam': 'in Spam' }
   document.querySelectorAll('[data-count]').forEach((el) => {
@@ -2945,7 +2947,7 @@ function updateNav() {
     // Mail folder counts are information; only things waiting for a reply are highlighted.
     el.classList.toggle('hot', !!n && !titles[el.dataset.count])
     el.classList.toggle('soft', !!n && !!titles[el.dataset.count])
-    el.title = n ? `${n} ${titles[el.dataset.count] || 'waiting for a reply'}` : ''
+    el.title = n ? `${n} ${titles[el.dataset.count] || (el.dataset.count === 'approvals' ? 'waiting for your approval' : 'waiting for a reply')}` : ''
   })
 }
 
@@ -6626,6 +6628,118 @@ async function renderTasks() {
   ))
 }
 
+// ---------- Waiting for your approval: the follow-up agent ----------
+/** Replies the agent has prepared for candidates who are waiting. Nothing is sent until someone presses Send. */
+async function renderApprovals() {
+  const box = document.getElementById('content')
+  let d
+  try { d = await call('/api/followup') } catch (e) { if (e.message !== 'signed out') fill(box, emptyCard(e.message)); return }
+  if (state.page !== 'approvals') return
+  const mayUse = can('inbox.cv') && can('inbox.reply')
+  const changed = new Set()
+  state.leaveGuard = () => !changed.size || confirm('Leave without sending? Your changes to the drafts will be lost.')
+  const hour = (n) => `${String(n).padStart(2, '0')}:00`
+  const say = h('span', { class: 'fine', role: 'status' })
+  const redraw = () => renderApprovals()
+  const set = async (data, message) => {
+    if (changed.size && !confirm('Your changes to the drafts below will be lost. Go on?')) return redraw()
+    try { await call('/api/followup', { method: 'PUT', body: JSON.stringify(data) }); toast(message || 'Saved') } catch (x) { toast(x.message, true) }
+    redraw()
+  }
+  const turn = async (on) => {
+    if (on && !await confirmDialog({ title: 'Switch the follow-up agent on?', points: [
+      `On ${d.config.weekends ? 'every day' : 'weekdays'} from ${hour(d.config.at)} (Nairobi time), it finds applicants whose email has had no answer, and prepares a reply to each.`,
+      `To do that, their emails are sent to ${d.sentTo} without anyone asking each time. Say so in your privacy notice.`,
+      'It never sends an email. Each one waits here until someone approves it.'], ok: 'Switch on' })) return redraw()
+    set({ on }, on ? 'The follow-up agent is on.' : 'The follow-up agent is off.')
+  }
+  const look = h('button', { class: 'btn btn-quiet', type: 'button', onclick: async () => {
+    if (changed.size && !confirm('Your changes to the drafts below will be lost. Go on?')) return
+    look.disabled = true
+    let made = 0, r = { end: 'more' }
+    try {
+      for (let i = 0; i < 25 && r.end === 'more' && state.page === 'approvals'; i++) {
+        say.textContent = made ? `Looking… ${made} so far.` : 'Looking for candidates who are waiting…'
+        r = await call('/api/followup/run', { method: 'POST', body: '{}' })
+        made += r.made
+      }
+      if (state.page !== 'approvals') return
+      toast(r.end === 'paused' ? 'The AI service didn’t answer. See the note on this page.' : r.end === 'off' ? 'No AI service is set for replies.' : r.end === 'limit' ? `Today’s most of ${d.config.perDay} has been reached.` : made ? `${made} ${made === 1 ? 'email' : 'emails'} looked at.` : 'No one is waiting for an answer.', r.end === 'paused' || r.end === 'off')
+    } catch (x) { toast(x.message, true) }
+    redraw()
+  } }, 'Look now')
+
+  const pick = (key, label, pairs) => fieldBox(label, h('select', { onchange: (e) => set({ [key]: Number(e.target.value) }) }, ...options(pairs, d.config[key])))
+  const c = d.config
+  const settings = h('section', { class: 'panel' }, h('div', { class: 'panel-h' }, h('h3', { text: 'Follow-up agent' }), h('span', { class: `tag ${c.on ? 'tag-st-won' : ''}`, text: c.on ? 'On' : 'Off' })),
+    h('div', { class: 'pad stack' },
+      d.maySet ? switchRow('Prepare replies to candidates who are waiting', d.sentTo ? `It reads the emails in the conversation, the first name, the vacancy and any booked interview, using ${d.sentTo}. Never notes or scores. It never sends anything by itself.` : 'First choose a service for “Draft replies to candidates” in Settings → AI services.', c.on, turn, !d.sentTo && !c.on)
+        : h('p', { class: 'fine', text: c.on ? 'It prepares replies to candidates who are waiting. It never sends anything by itself.' : 'It is off. Someone who manages the portal’s settings can switch it on here.' }),
+      d.maySet && !d.sentTo ? h('a', { class: 'btn btn-quiet btn-small', href: '#/settings/ai/ai', text: 'Open AI services' }) : null,
+      d.maySet && c.on ? h('div', { class: 'grid-form' },
+        pick('at', 'Starts at (Nairobi time)', d.options.at.map((n) => [n, hour(n)])),
+        pick('waitHours', 'Candidates who have waited', d.options.waitHours.map((n) => [n, `${n} hours or more`])),
+        pick('perDay', 'Most emails a day', d.options.perDay.map((n) => [n, String(n)]))) : null,
+      d.maySet && c.on ? switchRow('Weekends too', '', c.weekends, (v) => set({ weekends: v })) : null,
+      c.on && !d.sentTo ? h('p', { class: 'status-line', text: 'It can’t work at the moment: no AI service is set for “Draft replies to candidates”.' }) : null,
+      d.problem ? h('p', { class: 'status-line', text: `It stopped for today: ${d.problem} It tries again tomorrow, or press Look now.` }) : null,
+      c.on && mayUse ? h('div', { class: 'btn-row' }, look, say) : null))
+
+  /** The number in the menu. */
+  const count = () => call('/api/stats').then((x) => { state.stats = x; updateNav() }).catch(() => {})
+  count()
+  const done = (card, item) => {
+    changed.delete(item.id)
+    card.remove()
+    d.items = d.items.filter((x) => x !== item)
+    if (!d.items.length) redraw()
+    else heads()
+    count()
+  }
+  const skip = (item, word) => h('button', { class: 'btn btn-quiet btn-small', type: 'button', onclick: async (ev) => {
+    const b = ev.currentTarget, card = b.closest('.ap-card')
+    if (changed.has(item.id) && !confirm('Remove it? Your changes will be lost.')) return
+    b.disabled = true
+    try { await call(`/api/followup/${item.id}/skip`, { method: 'POST', body: '{}' }); toast('Taken off the list. Nothing was sent.'); done(card, item) } catch (x) { toast(x.message, true); b.disabled = false }
+  } }, word)
+  const open = (item, primary) => h('a', { class: `btn ${primary ? 'btn-primary' : 'btn-quiet'} btn-small`, href: `#/${item.ref}`, text: 'Open conversation' })
+  const card = (item) => {
+    const text = item.kind === 'reply' ? h('textarea', { rows: Math.min(16, Math.max(6, item.reply.split('\n').length + 2)), maxlength: 20000, 'aria-label': `Reply to ${item.name}`, oninput: () => { if (text.value === item.reply) changed.delete(item.id); else changed.add(item.id) } }) : null
+    if (text) text.value = item.reply
+    const send = text ? h('button', { class: 'btn btn-primary btn-small', type: 'button', onclick: async (ev) => {
+      const el = ev.currentTarget.closest('.ap-card')
+      if (!text.value.trim()) { text.focus(); return toast('Write something first.', true) }
+      const gap = text.value.match(/\[[^\]\n]{2,}\]/)
+      if (gap && !confirm(`The email still has ${gap[0]} in it. Send it anyway?`)) return text.focus()
+      send.disabled = true; text.readOnly = true
+      try {
+        await call(`/api/followup/${item.id}/approve`, { method: 'POST', body: JSON.stringify({ text: text.value, gaps: !!gap }) })
+        toast(`Sent to ${item.name}.`); done(el, item)
+      } catch (x) { toast(x.message, true); send.disabled = false; text.readOnly = false }
+    } }, 'Approve and send') : null
+    return h('article', { class: 'panel ap-card' },
+      h('div', { class: 'panel-h' }, h('h3', {}, h('a', { href: `#/${item.ref}`, text: item.name })), h('span', { class: 'fine', text: [item.job, item.ref].filter(Boolean).join(' · ') }), item.stage ? stageTag(item.stage) : null),
+      h('div', { class: 'pad ap-body' },
+        h('div', {}, h('p', { class: 'fine', text: `They wrote ${agoLong(item.email_at)}` }), h('div', { class: 'ap-mail', text: item.email })),
+        h('div', { class: 'stack-sm' },
+          item.kind === 'reply' ? h('p', { class: 'fine', text: `Draft by ${item.service}. Your signature is added when you send it.` }) : h('p', {}, h('b', { text: item.kind === 'person' ? 'A person should answer: ' : 'Probably needs no answer: ' }), item.why),
+          text, item.checks.length ? h('ul', { class: 'ap-check' }, ...item.checks.map((x) => h('li', { text: x }))) : null,
+          h('div', { class: 'btn-row' }, send, open(item, item.kind === 'person'), skip(item, item.kind === 'reply' ? 'Don’t send' : 'Remove from list')))))
+  }
+  const lists = h('div', { class: 'stack' })
+  const KINDS = [['reply', 'Ready to check'], ['person', 'A person should answer'], ['nothing', 'Probably no answer needed']]
+  const groups = Object.fromEntries(KINDS.map(([k, t]) => [k, h('section', { class: 'stack', 'data-k': k }, h('h3', { class: 'ap-h', text: t }), ...d.items.filter((x) => x.kind === k).map(card))]))
+  const heads = () => { for (const [k, t] of KINDS) { const n = d.items.filter((x) => x.kind === k).length; groups[k].hidden = !n; groups[k].firstChild.textContent = `${t} (${n})` } }
+  heads()
+  if (d.items.length) lists.append(...Object.values(groups))
+  else if (c.on) lists.append(h('div', { class: 'card empty' }, icon('check'), h('b', { text: 'Nothing is waiting for you.' }), h('span', { class: 'fine', text: `The agent looks again ${c.weekends ? 'every day' : 'on weekdays'} from ${hour(c.at)}. New applications aren’t included until the candidate writes an email.` })))
+  const p = d.past, all = p.sent + p.edited + p.skipped
+  fill(box, h('div', { class: 'page' },
+    pageHead('Waiting for your approval', 'Replies the follow-up agent has prepared. Nothing is sent until you approve it.'),
+    ...(d.items.length ? [lists, settings] : [settings, lists]),
+    all ? h('p', { class: 'fine', text: `Last 30 days: ${p.sent} sent as written, ${p.edited} changed first, ${p.skipped} not sent.${all >= 10 ? ` ${Math.round(p.sent / all * 100)}% of its drafts were good as they were.` : ''}` }) : null))
+}
+
 // ---------- Candidates: the talent pool ----------
 async function renderTalent(mode = 'talent') {
   const box = document.getElementById('content')
@@ -8676,6 +8790,7 @@ function aiPanel(r, touch) {
               `${t.hint} Now: ${t.used.length ? t.used.map(name).join(', then ') : t.builtIn ? 'built-in tools' : t.choice === 'none' ? 'off' : 'off, as no connected service may read candidates’ emails'}.`)),
             fieldBox('Backup', h('select', { onchange: (e) => route({ backup: e.target.value }) }, ...options([['', 'None'], ...st.services.map((x) => [x.id, x.connected ? x.name : `${x.name} (not connected)`])], st.backup)),
               'Tried when the first service fails. After that, the portal’s built-in tools take over.'),
+            can('inbox.cv') && can('inbox.reply') ? h('div', { class: 'field' }, 'Follow-up agent', h('a', { class: 'btn btn-quiet btn-small', href: '#/approvals', text: 'Open AI approvals' }), h('span', { class: 'fine', text: 'Prepares replies to candidates who are waiting. Each one waits for approval.' })) : null,
             fieldBox('Most requests a day', h('select', { onchange: (e) => route({ dailyLimit: Number(e.target.value) }) }, ...options(st.limits.map((n) => [n, String(n)]), st.dailyLimit)),
               `For the whole portal, from midnight in Nairobi. Used today: ${st.usedToday}.`)))),
       h('section', { class: 'panel' }, h('div', { class: 'panel-h' }, h('h3', { text: 'Use in the last 30 days' })),

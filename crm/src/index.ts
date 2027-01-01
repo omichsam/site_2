@@ -16,7 +16,8 @@ import { notify } from './notify'
 import { funnel, publicEvent } from './features'
 import { evaluationRoute, jobsRoute, liveForm, openJobBySlug, publicJobs, readAnswers, talentPool, templatesRoute } from './recruitment'
 import { aiError, aiFor, aiSettingsRoute, pruneAiUsage } from './ai'
-import { draftReply } from './reply-draft'
+import { draftReply, teamConversation } from './reply-draft'
+import { followUpCount, followUpDue, followUpRoute, pruneFollowUp } from './followup'
 import { isTone } from './reply-rules'
 import { assistRoute, extractRoute } from './assist'
 import { notificationsRoute, pruneNotifications } from './notify'
@@ -49,13 +50,15 @@ export default {
     await withContext({ source: 'system', ip: '' }, () => handleEmail(message, env))
   },
   async scheduled(event: ScheduledController, env: Env) {
-    // Every minute: scheduled emails, employers' summaries and the end of snoozes. Once a day: the digest and clean-ups.
+    // Every minute: scheduled emails, employers' summaries, the end of snoozes and, in the morning, the follow-up agent. Once a day: the digest and clean-ups.
     if (event.cron === '* * * * *') await withContext({ source: 'system', ip: '' }, async () => {
       await sendDue(env)
       // Job alerts go out in small batches each minute from 05:00 UTC, until everyone has had theirs today.
       await jobAlerts(env).catch((err) => console.error('job alerts', err))
       await sendHeld(env).catch((err) => console.error('employer summaries', err))
       await jobsRebuild(env).catch((err) => console.error('jobs rebuild', err))
+      // Last: it waits for the AI service.
+      await followUpDue(env).catch((err) => console.error('follow-up agent', err))
     })
     else await withContext({ source: 'system', ip: '' }, () => daily(env))
   },
@@ -130,6 +133,7 @@ async function daily(env: Env) {
     await candidateRetention(env).catch((err) => console.error('candidate retention', err))
     await applicationRetention(env).catch((err) => console.error('application retention', err))
     await pruneAiUsage(env).catch((err) => console.error('ai usage', err))
+    await pruneFollowUp(env).catch((err) => console.error('follow-up agent', err))
     await prunePortal(env).catch((err) => console.error('portal sessions', err))
     await sendScheduledReports(env)
     await sendEmployerReports(env).catch((err) => console.error('employer reports', err))
@@ -393,6 +397,7 @@ async function api(req: Request, env: Env, url: URL, ctx: ExecutionContext): Pro
   if (path.startsWith('/api/integrations')) return integrationsRoute(req, env, path, me)
   if (path.startsWith('/api/settings/ai')) return aiSettingsRoute(req, env, path, me)
   if (path.startsWith('/api/settings')) return settingsRoute(req, env, path, me)
+  if (path === '/api/followup' || path.startsWith('/api/followup/')) return followUpRoute(req, env, path, me)
   if (path === '/api/portal/jobs/assist') return assistRoute(req, env, me)
   if (path === '/api/portal/jobs/extract') return extractRoute(req, env, me)
   if (path.startsWith('/api/portal/job-templates')) return can(me, 'jobs.view') || can(me, 'jobs.manage') ? templatesRoute(req, env, path, me) : denied('templates')
@@ -478,11 +483,8 @@ async function api(req: Request, env: Env, url: URL, ctx: ExecutionContext): Pro
     const ai = await aiFor(env, s, 'reply')
     if (!ai) return fail('No AI service drafts replies yet. Choose one in Settings → AI services.')
     if (await overLimit(env, `aidraft:${me.id}`, 60, 3600)) return fail('That’s a lot of drafts in one hour. Please wait a little.', 429)
-    // The newest emails; notes and the log stay here.
-    const mails = (await env.DB.prepare(`SELECT kind, body, created_at FROM messages WHERE enquiry_id = ? AND kind IN ('in', 'out') AND COALESCE(delivery, '') != 'failed' ORDER BY created_at DESC, id DESC LIMIT 12`).bind(e.id)
-      .all<{ kind: string; body: string; created_at: string }>()).results.reverse()
     try {
-      const d = await draftReply(env, ai, { enquiryId: e.id, jobId: e.job_id, name: e.name, conversation: mails.map((x) => ({ from: x.kind === 'in' ? 'them' : 'us', body: x.body ?? '', at: x.created_at })),
+      const d = await draftReply(env, ai, { enquiryId: e.id, jobId: e.job_id, name: e.name, conversation: await teamConversation(env, e.id),
         sender: s.senderName, who: me.name, tone: isTone(b.tone) ? b.tone : 'warm', hint: clean(b.hint, 600, true) })
       return d instanceof Response ? d : json({ ok: true, ...d })
     } catch (err) { return fail(aiError(err), 502) }
@@ -657,7 +659,7 @@ async function stats(env: Env, me: User) {
     return [f, { total: sum(rows), open: sum(rows.filter((r) => !DONE.includes(r.status))), needs_reply: nr.results.find((r) => r.form === f)?.n ?? 0, due: due.find((r) => r.form === f)?.n ?? 0, unassigned: total('unassigned', f), urgent: total('urgent', f), overdue: total('overdue', f) }]
   }))
   return {
-    byStatus, forms,
+    byStatus, forms, approvals: await followUpCount(env, me),
     needs_reply: sum(nr.results), due: sum(due), unassigned: total('unassigned'), urgent: total('urgent'), overdue: total('overdue'),
     open: STATUSES.filter((s) => !DONE.includes(s)).reduce((a, s) => a + byStatus[s], 0),
     done: DONE.reduce((a, s) => a + byStatus[s], 0),
