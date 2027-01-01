@@ -408,16 +408,16 @@ async function readyToSend(env: Env, d: DraftRow) {
 
 /**
  * Sends a draft that is due. It is claimed first (scheduled → sending), so it is sent once
- * even if the minute job and a browser ask at the same time.
+ * even if the minute job and a browser ask at the same time. quiet: whoever calls tells the person if it fails.
  */
-export async function sendDraft(env: Env, id: number, force = false): Promise<{ ok: boolean; error?: string; ref?: string; delivery?: string; followUp?: string | null }> {
+export async function sendDraft(env: Env, id: number, force = false, quiet = false): Promise<{ ok: boolean; error?: string; ref?: string; delivery?: string; followUp?: string | null }> {
   const now = nowIso()
   const d = await env.DB.prepare(`UPDATE mail_drafts SET status = 'sending', updated_at = ? WHERE id = ? AND status = 'scheduled' AND (? OR send_at <= ?) RETURNING *`)
     .bind(now, id, force ? 1 : 0, now).first<DraftRow>()
   if (!d) return { ok: false, error: 'This email is not waiting to be sent.' }
   const failWith = async (error: string) => {
     await env.DB.prepare(`UPDATE mail_drafts SET status = 'failed', error = ?, undo_window = 0, updated_at = ? WHERE id = ?`).bind(error, nowIso(), d.id).run()
-    await notify(env, { names: [d.author] }, { kind: 'mail', title: 'An email could not be sent', body: `${d.subject} · ${error}`.slice(0, 200), link: '#/inbox?box=drafts' })
+    if (!quiet) await notify(env, { names: [d.author] }, { kind: 'mail', title: 'An email could not be sent', body: `${d.subject} · ${error}`.slice(0, 200), link: '#/inbox?box=drafts' })
     return { ok: false, error }
   }
   try {
