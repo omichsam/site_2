@@ -13,6 +13,12 @@ test('nothing saved: automatic, no backup, and only Claude may read CVs', () => 
   assert.deepEqual(servicesFor(cfg(), 'cv', ['openai', 'gemini']), [])
 })
 
+test('drafting replies waits until someone chooses it, and then needs permission to read candidates’ emails', () => {
+  assert.deepEqual(servicesFor(cfg(), 'reply', ALL), [])
+  assert.deepEqual(servicesFor(cfg({ tasks: { reply: 'auto' } }), 'reply', ALL), ['claude'])
+  assert.deepEqual(servicesFor(cfg({ tasks: { reply: 'openai' }, backup: 'gemini' }), 'reply', ALL), [])
+})
+
 test('the chosen service goes first, then the backup, each once', () => {
   assert.deepEqual(servicesFor(cfg({ tasks: { advert: 'gemini' }, backup: 'openai' }), 'advert', ALL), ['gemini', 'openai'])
   assert.deepEqual(servicesFor(cfg({ tasks: { advert: 'openai' }, backup: 'openai' }), 'advert', ALL), ['openai'])

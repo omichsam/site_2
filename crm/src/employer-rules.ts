@@ -78,7 +78,7 @@ export interface Rule {
 }
 const HOURS: [string, string][] = [...Array(24)].map((_, i) => { const t = `${String(i).padStart(2, '0')}:00`; return [t, t] })
 const MODE_NAMES: [AiMode, string][] = [['off', 'Off'], ['suggest', 'Suggest only'], ['approve', 'Act with their OK'], ['auto', 'Act on its own']]
-const task = (k: AiTask, label: string): Rule => ({ key: `ai.tasks.${k}`, section: 'ai', label, hint: 'The furthest they may let the assistant go.', options: MODE_NAMES, works: false })
+const task = (k: AiTask, label: string, hint = 'The furthest they may let the assistant go.', works = false): Rule => ({ key: `ai.tasks.${k}`, section: 'ai', label, hint, options: MODE_NAMES, works })
 const event = (k: PhoneEvent, label: string): Rule => ({ key: `phone.events.${k}`, section: 'notifications', label: `Phone alert: ${label}`, works: false })
 const preview = (k: keyof EmployerPortal['previews'], label: string): Rule => ({ key: `previews.${k}`, section: k, label: `Show “${label}”`, hint: 'A preview: they can look around, but nothing is saved there. Off removes it from their Settings.', works: true })
 
@@ -97,14 +97,14 @@ export const RULES: Rule[] = [
   { key: 'quiet.weekends', section: 'notifications', label: 'Quiet hours: weekends too', works: true },
   { key: 'quiet.ownHours', section: 'notifications', label: 'They can set their own quiet hours', hint: 'Off: everyone keeps the hours set here.', works: true },
   preview('careers', 'Careers page'), preview('scorecards', 'Scorecards'), preview('offers', 'Offer letters'),
-  { key: 'ai.on', section: 'ai', label: 'AI for this employer', hint: 'Off: adverts aren’t read with AI, and the assistant’s preview leaves their Settings.', works: true },
+  { key: 'ai.on', section: 'ai', label: 'AI for this employer', hint: 'Off: adverts aren’t read with AI, replies aren’t drafted, and the assistant’s preview leaves their Settings.', works: true },
   { key: 'ai.readAdverts', section: 'ai', label: 'Read job adverts', hint: 'Fills the vacancy form from a pasted advert, Word file or PDF.', works: true },
-  task('screen', 'Assistant: screen new applicants'), task('reply', 'Assistant: draft replies to candidates'), task('schedule', 'Assistant: arrange interviews'),
+  task('screen', 'Assistant: screen new applicants'), task('reply', 'Draft replies to candidates', 'Off: no AI drafts. Any other choice: they can ask for a draft in a candidate’s Messages, and always check and send it themselves. Needs a service for it in Settings → AI services.', true), task('schedule', 'Assistant: arrange interviews'),
   task('chase', 'Assistant: follow up'), task('brief', 'Assistant: weekly hiring brief'),
   { key: 'ai.approveEmails', section: 'ai', label: 'Assistant: always ask before emailing candidates', works: false },
-  { key: 'ai.dailyLimit', section: 'ai', label: 'Assistant: most actions a day', options: AI_LIMITS.map((n) => [n, String(n)]), works: false },
-  { key: 'ai.tone', section: 'ai', label: 'Assistant: tone of messages', options: [['warm', 'Warm'], ['formal', 'Formal'], ['brief', 'Brief']], works: false },
-  { key: 'ai.ownTone', section: 'ai', label: 'Assistant: they can choose their own tone', works: false },
+  { key: 'ai.dailyLimit', section: 'ai', label: 'Most AI drafts a day', hint: 'For the whole company.', options: AI_LIMITS.map((n) => [n, String(n)]), works: true },
+  { key: 'ai.tone', section: 'ai', label: 'Tone of AI drafts', options: [['warm', 'Warm'], ['formal', 'Formal'], ['brief', 'Brief']], works: true },
+  { key: 'ai.ownTone', section: 'ai', label: 'They can choose their own tone', hint: 'Off: drafts always use the tone above.', works: true },
   preview('integrations', 'Integrations'),
 ]
 

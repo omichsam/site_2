@@ -1231,8 +1231,12 @@ function messageBox(c, d, p) {
   const text = h('textarea', { rows: 4, maxlength: 5000, placeholder: `Write to ${c.name.split(/\s+/)[0]}…`, 'aria-label': 'Message' })
   const send = h('button', { class: 'btn primary small', type: 'submit', text: 'Send email' })
   const form = h('form', { class: 'note-form' }, text, h('div', { class: 'nf-foot' }, h('span', { class: 'fine', text: `Sent from ${data.agency}’s address, signed with your name. Their replies show here.` }), send))
+  const drafter = d.draftBy ? draftTool(c, d, text) : null
+  if (drafter) form.prepend(drafter)
   form.addEventListener('submit', async (e) => {
     e.preventDefault()
+    const gap = text.value.match(/\[[^\]\n]{2,80}\]/)
+    if (gap && !(await ask({ title: 'Send it with a gap?', text: `The message still has ${gap[0]} in it.`, ok: 'Send anyway', cancel: 'Go back' }))) return
     const r = await busy(send, () => api(`/client/candidate/${c.ref}/message`, { method: 'POST', body: { body: text.value } }))
     if (r) {
       flash(`Your message to ${c.name} is on its way.`)
@@ -1245,6 +1249,38 @@ function messageBox(c, d, p) {
     h('div', { class: 'msg-meta' }, h('b', { text: m.from === 'them' ? m.author : `${m.author} (your company)` }), h('span', { class: 'fine', text: ` · ${ago(m.at)}` })),
     h('p', { class: 'pre', text: m.body })))
   return h('div', { class: 'stack' }, list.length ? h('ul', { class: 'msg-list' }, ...list) : null, form)
+}
+
+/** “Draft with AI” above the message box: how it should sound, what it should say, then the draft to check. */
+function draftTool(c, d, text) {
+  const own = data.policy?.ai?.ownTone !== false
+  let tone = own ? localStorage.getItem('avg-tone') || data.policy?.ai?.tone || 'warm' : data.policy.ai.tone
+  const wrote = (d.conversation || []).some((m) => m.from === 'them')
+  const hint = h('input', { type: 'text', maxlength: 600, 'aria-label': 'What should it say?', placeholder: wrote ? 'What should it say? (optional)' : 'What should it say?' })
+  const go = h('button', { class: 'btn quiet small', type: 'button' }, svg(ICON.spark, 15), 'Write a draft')
+  const out = h('div', { class: 'draft-note', 'aria-live': 'polite' })
+  const box = h('div', { class: 'draft-box', hidden: true },
+    h('div', { class: 'draft-row' }, hint, own ? choice(tone, [['warm', 'Warm'], ['formal', 'Formal'], ['brief', 'Brief']], 'Tone', (v) => { tone = v; localStorage.setItem('avg-tone', v); return true }) : null, go),
+    h('p', { class: 'fine', text: `${d.draftBy} is sent ${wrote ? 'this conversation, ' : ''}the candidate’s first name, the vacancy and any booked interview. Nothing goes to the candidate until you press Send.` }), out)
+  const open = h('button', { class: 'btn quiet small draft-open', type: 'button', 'aria-expanded': 'false', onclick: () => { box.hidden = !box.hidden; open.setAttribute('aria-expanded', String(!box.hidden)); if (!box.hidden) hint.focus() } }, svg(ICON.spark, 15), 'Draft with AI')
+  const write = async () => {
+    if (!wrote && !hint.value.trim()) { hint.focus(); out.replaceChildren(h('p', { class: 'fine', text: 'Say in a few words what the message should be about.' })); return }
+    const before = text.value
+    out.replaceChildren(h('p', { class: 'fine', text: 'Writing… this takes a few seconds.' }))
+    const r = await busy(go, () => api(`/client/candidate/${c.ref}/draft`, { method: 'POST', body: { tone, hint: hint.value } }))
+    out.replaceChildren()
+    if (!r) return
+    // Typed while it was being written: keep that too.
+    const mine = text.value
+    text.value = r.reply; text.rows = 12
+    out.replaceChildren(h('p', { class: 'fine' }, h('b', { text: `Draft by ${r.by}. ` }), 'Check it before you send. ',
+      mine.trim() || before.trim() ? h('button', { class: 'link-btn', type: 'button', text: 'Put back what I wrote', onclick: () => { text.value = mine.trim() ? mine : before; out.replaceChildren() } }) : null),
+    r.check.length ? h('ul', { class: 'draft-check' }, ...r.check.map((x) => h('li', { text: x }))) : null)
+    text.focus(); text.setSelectionRange(0, 0); text.scrollTop = 0
+  }
+  go.addEventListener('click', write)
+  hint.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); if (!go.disabled) write() } })
+  return h('div', { class: 'draft-tool' }, open, box)
 }
 
 // ---------------- reports and export ----------------

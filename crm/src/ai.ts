@@ -184,7 +184,7 @@ async function overview(env: Env) {
   }
   return {
     services, backup: c.backup, dailyLimit: c.dailyLimit, limits: DAILY_LIMITS, usedToday: today, month: month.results, recent: recent.results,
-    tasks: TASK_KEYS.map((key) => ({ key, label: TASKS[key].label, hint: TASKS[key].hint, choice: c.tasks[key], used: servicesFor(c, key, connected) })),
+    tasks: TASK_KEYS.map((key) => ({ key, label: TASKS[key].label, hint: TASKS[key].hint, builtIn: TASKS[key].builtIn, choice: c.tasks[key], used: servicesFor(c, key, connected) })),
     ...(testUrl(env) ? { testing: true } : {}),
   }
 }
@@ -212,8 +212,8 @@ export async function aiSettingsRoute(req: Request, env: Env, path: string, me: 
     const tasks = (b.tasks ?? {}) as Record<string, Choice>
     const next = readConfig({ ...c, tasks: { ...c.tasks, ...tasks }, backup: b.backup === undefined ? c.backup : b.backup, dailyLimit: b.dailyLimit === undefined ? c.dailyLimit : b.dailyLimit })
     await save(env, next)
-    const word = (v: Choice | '' | undefined) => (isService(v) ? INFO[v].name : v === 'none' ? 'built-in tools' : v === 'auto' ? 'automatic' : 'none')
-    return done(`Changed which AI does what: ${TASK_KEYS.map((t) => `${TASKS[t].label.toLowerCase()}: ${word(next.tasks[t])}`).join(', ')}; backup: ${word(next.backup)}; ${next.dailyLimit} requests a day`)
+    const word = (v: Choice | '' | undefined, t?: Task) => (isService(v) ? INFO[v].name : v === 'none' ? (t && !TASKS[t].builtIn ? 'off' : 'built-in tools') : v === 'auto' ? 'automatic' : 'none')
+    return done(`Changed which AI does what: ${TASK_KEYS.map((t) => `${TASKS[t].label.toLowerCase()}: ${word(next.tasks[t], t)}`).join(', ')}; backup: ${word(next.backup)}; ${next.dailyLimit} requests a day`)
   }
 
   const m = path.match(/^\/api\/settings\/ai\/services\/([a-z]+)(\/test)?$/)
@@ -258,7 +258,7 @@ export async function aiSettingsRoute(req: Request, env: Env, path: string, me: 
     changed.push(`model ${model}`)
   }
   if (typeof b.on === 'boolean') { patch.on = b.on; changed.push(b.on ? 'switched on' : 'switched off') }
-  if (typeof b.candidates === 'boolean') { patch.candidates = b.candidates; changed.push(b.candidates ? 'may read candidates’ CVs' : 'may not read candidates’ CVs') }
+  if (typeof b.candidates === 'boolean') { patch.candidates = b.candidates; changed.push(b.candidates ? 'may read candidates’ CVs and emails' : 'may not read candidates’ CVs and emails') }
   if (!changed.length) return fail('Nothing to change.')
   const c = await config(env)
   c.services[id] = { ...c.services[id], ...patch }
