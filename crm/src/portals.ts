@@ -32,6 +32,7 @@ import { MAIL_EVENTS, PERSON_DEFAULTS, tellEmployer, type MailPrefs } from './em
 import { clientBilling } from './payments'
 import { draftFirstJob, firstJobInput, postFirstJob, companyPlan, companySettings, saveCompanySettings, demoCandidate, demoEmployer, demoEmployerList, employerData, employerRoute } from './employer'
 import { sendMail } from './mail'
+import { readQuiet, readSummary, timingFor, type TimingPrefs } from './mail-timing'
 import { phoneRoute, phoneStatus } from './phone'
 import { notify } from './notify'
 import { can, denied } from './permissions'
@@ -947,11 +948,14 @@ export async function clientsStaffRoute(req: Request, env: Env, path: string, me
       .all<{ id: number; name: string | null; email: string; job_title: string | null; client_role: string | null; status: string; prefs: string | null; last_seen_at: string | null }>()).results
     // Read after the save, so the names on what just changed are right.
     const changes = (await env.DB.prepare('SELECT portal_changes FROM companies WHERE id = ?').bind(co.id).first<{ portal_changes: string | null }>())?.portal_changes ?? null
+    const pol = companyPolicy(s.employerPortal, co.portal_policy)
+    const waiting = (await env.DB.prepare('SELECT account_id AS id, COUNT(*) AS n FROM employer_mail_queue WHERE company_id = ? GROUP BY account_id').bind(co.id).all<{ id: number; n: number }>()).results
     const std = await env.DB.prepare(`SELECT updated_at AS at, updated_by AS by FROM settings WHERE key = 'employerPortal'`).first<{ at: string; by: string | null }>()
     return json({ ok: true, company: { id: co.id, name: co.name, logo: co.logo_at, plan: plan.name, reports: plan.features.reports, messages: plan.features.messages, access: co.portal_access === 'full' ? 'full' : 'shortlist' },
       settings: companySettings(co), changes: parse<Record<string, unknown>>(changes, {}), events: MAIL_EVENTS,
       ...rulesFor(s, co.portal_policy), standardChanged: std ?? null,
-      people: people.map(({ prefs, ...p }) => { const x = parse<Prefs>(prefs, {}); return { ...p, phone: x.profile?.phone ?? '', mail: personMail(prefs), mailChanged: x.mailChanged ?? null } }) })
+      people: people.map(({ prefs, ...p }) => { const x = parse<Prefs>(prefs, {}); return { ...p, phone: x.profile?.phone ?? '', mail: personMail(prefs), mailChanged: x.mailChanged ?? null,
+        timing: { ...timingFor(pol, x), ownSummary: pol.summary.on && !!x.summary, ownQuiet: pol.quiet.ownHours && !!x.quiet }, waiting: waiting.find((q) => q.id === p.id)?.n ?? 0 } }) })
   }
   if (path === '/api/clients/portal-companies' && req.method === 'GET') {
     if (me.role !== 'admin') return denied('employer portal settings')
@@ -1339,7 +1343,7 @@ export async function demoStaffRoute(req: Request, env: Env, path: string, me: U
 // ---------------- settings shared by both portals: photo, profile, display and email ----------------
 
 type Display = { density?: 'comfortable' | 'compact'; side?: 'full' | 'mini'; layout?: 'list' | 'board'; size?: number; confirm?: 'all' | 'risky' }
-type Prefs = Record<string, unknown> & { display?: Display; mail?: MailPrefs; profile?: { phone?: string } }
+type Prefs = Record<string, unknown> & { display?: Display; mail?: MailPrefs; profile?: { phone?: string } } & TimingPrefs
 const photoUrl = (a: Pick<Account, 'id' | 'photo_at'>) => (a.photo_at ? `/api/p/photo/${a.id}?v=${Date.parse(a.photo_at)}` : null)
 
 /** What the pages need to know about the person's own settings. */
@@ -1349,6 +1353,8 @@ export function meSettings(a: Account) {
     photo: photoUrl(a), title: a.job_title ?? '', phone: p.profile?.phone ?? '',
     display: { density: 'comfortable', side: 'full', layout: 'list', size: 25, confirm: 'all', ...(p.display ?? {}) },
     mail: { to: p.mail?.to ?? '', copyMe: !!p.mail?.copyMe, notify: Object.fromEntries(MAIL_EVENTS.map((k) => [k, p.mail?.notify?.[k] ?? PERSON_DEFAULTS[k]])) },
+    // What they chose themselves; null: what the team set (policy).
+    summary: p.summary ?? null, quiet: p.quiet ?? null,
   }
 }
 
@@ -1422,6 +1428,23 @@ async function settingsRoute(req: Request, env: Env, path: string, a: Account, b
       const notify = (m.notify && typeof m.notify === 'object' ? m.notify : {}) as Record<string, unknown>
       p.mail = { to, copyMe: m.copyMe === true, notify: Object.fromEntries(MAIL_EVENTS.map((k) => [k, typeof notify[k] === 'boolean' ? notify[k] : (p.mail?.notify?.[k] ?? PERSON_DEFAULTS[k])])) }
       p.mailChanged = { by: a.staff_name || a.name || a.email, at: nowIso(), team: !!a.staff_name }
+    }
+    // Settings → Notifications: a summary, and quiet hours, where our team allows them.
+    if ((b.summary || b.quiet) && a.kind === 'client' && a.company_id) {
+      const own = await env.DB.prepare('SELECT portal_policy FROM companies WHERE id = ?').bind(a.company_id).first<{ portal_policy: string | null }>()
+      const pol = companyPolicy((await settings(env)).employerPortal, own?.portal_policy)
+      if (b.summary) {
+        if (!pol.summary.on) return fail('Summaries are switched off for your company. Please contact us if you need them.', 403)
+        const v = readSummary(b.summary)
+        if (typeof v === 'string') return fail(v)
+        p.summary = v
+      }
+      if (b.quiet) {
+        if (!pol.quiet.ownHours) return fail('Quiet hours are set by our team for your company.', 403)
+        const v = readQuiet(b.quiet)
+        if (typeof v === 'string') return fail(v)
+        p.quiet = v
+      }
     }
     await env.DB.prepare('UPDATE portal_accounts SET prefs = ? WHERE id = ?').bind(JSON.stringify(p), a.id).run()
     return done()

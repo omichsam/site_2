@@ -1,4 +1,4 @@
-// Employer settings that are still being built: notifications, the careers page, scorecards, offer
+// Employer settings that are still being built: phone alerts, the careers page, scorecards, offer
 // letters, the AI assistant and integrations. Each section works on the page (choices, live previews),
 // but nothing is saved yet: the section says so (devNote) and its save button is switched off (devSave).
 // When a feature is built, swap its devSave for a real save and drop devNote; the layout stays.
@@ -25,8 +25,7 @@ Yours sincerely,
 
 /** The choices made on these pages, kept while the portal is open (nothing is saved yet). */
 const P = {
-  digest: 'instant', digestAt: '08:00', include: { application: true, shared: true, interviews: true, offers: true, team: false },
-  phone: '', channel: 'whatsapp', phoneEvents: { shared: true, booking: true, reply: false, offer: true }, quiet: false, quietFrom: '19:00', quietTo: '07:00', weekends: true,
+  phone: '', channel: 'whatsapp', phoneEvents: { shared: true, booking: true, reply: false, offer: true },
   careers: { on: false, which: 'live', salary: true, apply: 'site', color: '#271E60', layout: 'list', heading: 'Join our team', search: true },
   criteria: [['Relevant experience', 2], ['Technical skills', 2], ['Communication', 1], ['Culture and values', 1], ['Motivation', 1]],
   byJob: {}, scale: '5', blind: true, required: false, verdicts: ['Strong yes', 'Yes', 'Not sure', 'No'],
@@ -56,11 +55,11 @@ const sel = (value, options, set, label) => {
 }
 const iconBtn = (icon, label, on, disabled, turn = 0) => h('button', { type: 'button', class: 'icon-btn', 'aria-label': label, title: label, disabled, onclick: on },
   h('span', { style: `display:grid;transform:rotate(${turn}deg)` }, svg(ICON[icon] || ICON.more, 15)))
-const hours = [...Array(24)].map((_, i) => { const t = `${String(i).padStart(2, '0')}:00`; return [t, t] })
 
 /**
- * The sections, for client.js settingsPage. ctx: { data, href(section, tab) }.
- * Each has group, key, label, icon, dev or soon, and body(tab).
+ * The sections, for client.js settingsPage. ctx: { data, href(section, tab), summaryTab, quietTab }: the last
+ * two are the tabs of Notifications that work (client.js); they share the section with the phone preview.
+ * Each has key, label, icon, dev or soon (none: it works), and body(tab).
  */
 export function previewSections(ctx) {
   const { data } = ctx
@@ -70,8 +69,6 @@ export function previewSections(ctx) {
   // Start from the team's defaults, once per visit.
   if (POL && !polSeen) {
     polSeen = true
-    P.digest = POL.summary.freq; P.digestAt = POL.summary.at
-    P.quiet = POL.quiet.on; P.quietFrom = POL.quiet.from; P.quietTo = POL.quiet.to; P.weekends = POL.quiet.weekends
     P.ai.tone = POL.ai.tone; P.ai.approve = true; P.ai.limit = String(Math.min(Number(P.ai.limit), POL.ai.dailyLimit))
     P.channel = POL.phone.whatsapp ? 'whatsapp' : 'sms'
   }
@@ -81,13 +78,13 @@ export function previewSections(ctx) {
   // A section with tabs (subTabs), shown above its content.
   const section = (key, label, icon, flag, hint, all) => {
     const sub = all.filter((x) => !OFF.includes(`${key}/${x.key}`))
-    return { key, label, icon, [flag]: true, hint, ownTabs: true, items: sub.map((x) => [x.key, x.label, x.count]), body: (t) => tabs(key, sub, t) }
+    return { key, label, icon, ...(flag ? { [flag]: true } : {}), hint, ownTabs: true, items: sub.map((x) => [x.key, x.label, x.count]), body: (t) => tabs(key, sub, t) }
   }
   return {
-    notifications: section('notifications', 'Notifications', 'bell', 'dev', 'How and when we tell you about new things.', [
-      { key: 'summary', label: 'Daily summary', body: () => summaryTab(data) },
+    notifications: section('notifications', 'Notifications', 'bell', '', 'How and when we tell you about new things.', [
+      { key: 'summary', label: 'Daily summary', body: ctx.summaryTab },
       { key: 'phone', label: 'Phone & WhatsApp', body: phoneTab },
-      { key: 'quiet', label: 'Quiet hours', body: quietTab },
+      { key: 'quiet', label: 'Quiet hours', body: ctx.quietTab },
     ]),
     careers: section('careers', 'Careers page', 'employer', 'dev', 'Your vacancies on your own website.', [
       { key: 'setup', label: 'Set up', body: () => careersSetup(jobs) },
@@ -120,38 +117,6 @@ export function previewSections(ctx) {
 
 // ---------- notifications ----------
 
-function summaryTab(data) {
-  const box = h('div', { class: 'preview-box' })
-  const draw = () => {
-    const rows = [
-      P.include.application && ['New applications', '12 people applied to 2 vacancies'],
-      P.include.shared && ['Shared with you', '3 candidates shortlisted by our team'],
-      P.include.interviews && ['Interviews today', '2 booked: 10:00 and 14:30'],
-      P.include.offers && ['Offers', '1 waiting for the candidate’s answer'],
-      P.include.team && ['Your team', 'Two colleagues added 5 notes'],
-    ].filter(Boolean)
-    box.replaceChildren(h('span', { class: 'fine', text: 'The email, as it would look' }),
-      h('div', { class: 'letter', style: 'font-family: inherit; white-space: normal' },
-        h('div', { class: 'letter-head' }, `Your hiring summary · ${fmt(new Date())}`),
-        P.digest === 'instant' ? h('p', { class: 'muted', text: 'You get one email each time something happens. Choose “Once a day” to get one summary instead.' })
-          : rows.length ? h('div', {}, ...rows.map(([t, d]) => h('div', { class: 'score-row' }, h('span', {}, h('b', { text: t }), h('br'), h('small', { text: d })), h('span', { class: 'pill xs', text: 'Open' }))))
-            : h('p', { class: 'muted', text: 'Nothing chosen to include.' }),
-        h('p', { class: 'fine', style: 'margin-top:12px', text: `Sent to ${data.me.mail?.to || data.me.email}${P.digest === 'daily' ? ` every day at ${P.digestAt}` : P.digest === 'weekly' ? ` on Mondays at ${P.digestAt}` : ''}.` })))
-  }
-  draw()
-  const inc = (k, label, hint) => setRow(label, hint, sw(P.include[k], label, (v) => { P.include[k] = v; draw() }))
-  return h('div', { class: 'stack' }, devNote('One email a day with everything new, instead of an email for each thing. You can try the options; they are not saved yet.'),
-    setCard('How often', 'For the alerts you chose under Email & calendar.',
-      setRow('Send me', 'Each alert as it happens, or one summary.', pick(P.digest, [['instant', 'As it happens'], ['daily', 'Once a day'], ['weekly', 'Once a week']], 'How often', (v) => { P.digest = v; draw() })),
-      setRow('At', 'Nairobi time.', sel(P.digestAt, hours.slice(5, 20), (v) => { P.digestAt = v; draw() }, 'Time'))),
-    h('div', { class: 'set-split' },
-      setCard('What to include', '',
-        inc('application', 'New applications', 'Only if you see every applicant.'), inc('shared', 'Candidates shared with you', ''),
-        inc('interviews', 'Today’s interviews', ''), inc('offers', 'Offers and answers', ''), inc('team', 'What your team did', 'Notes, ratings and stage moves.')),
-      box),
-    devSave('Save summary'))
-}
-
 function phoneTab() {
   const ev = (k, label) => POL && !POL.phone.events[k] ? null : setRow(label, '', sw(P.phoneEvents[k], label, (v) => { P.phoneEvents[k] = v }))
   const channels = [['whatsapp', 'WhatsApp'], ['sms', 'SMS']].filter(([k]) => !POL || POL.phone[k])
@@ -163,16 +128,6 @@ function phoneTab() {
       setRow('Check it works', 'One message to the number above.', h('button', { class: 'btn quiet small', type: 'button', disabled: true }, svg(ICON.phone, 15), 'Send a test'))),
     setCard('Alert me about', '', ev('shared', 'A candidate shared with you'), ev('booking', 'An interview booked'), ev('reply', 'A candidate’s reply'), ev('offer', 'An offer accepted or declined')),
     devSave('Save phone alerts'))
-}
-
-function quietTab() {
-  return h('div', { class: 'stack' }, devNote('No emails or phone alerts in the hours you choose; they wait until the morning.'),
-    setCard('Quiet hours', 'Applies to emails and phone alerts. Reports and calendar invitations still arrive.',
-      setRow('Pause alerts at night', '', sw(P.quiet, 'Quiet hours', (v) => { P.quiet = v })),
-      setRow('From', '', sel(P.quietFrom, hours, (v) => { P.quietFrom = v }, 'From')),
-      setRow('Until', '', sel(P.quietTo, hours, (v) => { P.quietTo = v }, 'Until')),
-      setRow('Weekends too', 'Hold alerts on Saturdays and Sundays.', sw(P.weekends, 'Weekends', (v) => { P.weekends = v }))),
-    devSave('Save quiet hours'))
 }
 
 // ---------- careers page ----------
@@ -417,7 +372,6 @@ function soonTab(ctx) {
     ['file', 'Offer letters', 'Prepare, send and track offer letters from the portal.', 'offers'],
     ['employer', 'Careers page for your website', 'Show your live vacancies on your own site.', 'careers'],
     ['phone', 'WhatsApp and SMS alerts', 'Hear about new candidates on your phone.', 'notifications/phone'],
-    ['bell', 'Daily summary', 'One email a day with everything new.', 'notifications/summary'],
     ['plug', 'API and integrations', 'Connect your HR system, Gmail or Outlook.', 'integrations'],
   ]
   const off = (k) => OFF.includes(k)

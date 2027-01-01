@@ -986,7 +986,7 @@ const eventName = (k) => [EVENT_NAMES[k][0], EVENT_NAMES[k][1].replace('{agency}
 /** Saves the person's own settings and keeps the answer. */
 async function saveMe(path, body, btn = null, msg = 'Saved.') {
   const r = await busy(btn, () => api(path, { method: 'POST', body }))
-  if (r) { Object.assign(data.me, { photo: r.photo, title: r.title, phone: r.phone, display: r.display, mail: r.mail, name: r.name ?? data.me.name }); if (msg) flash(msg) }
+  if (r) { Object.assign(data.me, { photo: r.photo, title: r.title, phone: r.phone, display: r.display, mail: r.mail, summary: r.summary, quiet: r.quiet, name: r.name ?? data.me.name }); if (msg) flash(msg) }
   return r || false
 }
 
@@ -1006,7 +1006,7 @@ const switchedOff = (part) => (data.hiddenSettings || []).includes(part)
 function settingsPage(arg) {
   settingsDefaults()
   // Sections marked dev are still being built (settings-preview.js): they can be looked around, not saved yet.
-  const pre = previewSections({ data, href: (section, tab) => `#settings/${section}${tab ? `/${tab}` : ''}` })
+  const pre = previewSections({ data, href: (section, tab) => `#settings/${section}${tab ? `/${tab}` : ''}`, summaryTab, quietTab })
   const you = 'Your account', co = 'Company', tools = 'Hiring tools', more = 'More'
   const tabs = [
     // items: the parts of a section, listed in the menu when it is open (#settings/<section>/<part>).
@@ -1100,7 +1100,6 @@ function hiringInbox(edit) {
 
 /** Previews listed under Email & calendar → More ways, without those switched off. */
 const moreWays = () => [
-  ['notifications/summary', 'Daily summary', 'One email a day with everything new.', 'notifications/summary'],
   ['integrations', 'Send from your own mailbox', 'Connect Gmail or Outlook.', 'integrations/mail'],
 ].filter(([part]) => !switchedOff(part))
 
@@ -1121,7 +1120,9 @@ function emailTab() {
       setRow('Send my emails to', `Empty: your sign-in address, ${data.me.email}.`, to, saveTo),
       setRow('Check it works', 'We send one email to the address above.', test))),
     part('alerts', setCard('What to email me about', 'Each person chooses for themselves. Nothing here changes what candidates receive.',
-      ...Object.keys(EVENT_NAMES).map((k) => setRow(...eventName(k), toggle(m.notify[k], eventName(k)[0], setEvent(k)))))),
+      ...Object.keys(EVENT_NAMES).map((k) => setRow(...eventName(k), toggle(m.notify[k], eventName(k)[0], setEvent(k)))),
+      switchedOff('notifications') || (switchedOff('notifications/summary') && switchedOff('notifications/quiet')) ? null
+        : setRow('When they arrive', arrivalText(), h('a', { class: 'btn quiet small', href: `#settings/notifications/${switchedOff('notifications/summary') ? 'quiet' : 'summary'}`, text: 'Change' })))),
     part('candidates', setCard('Messages to candidates', `You write in the portal; candidates get it from ${data.agency}’s address with your name and signature, and their replies come back to the portal (and to you, if “Candidates’ replies” is on).`,
       setRow('Send me a copy', 'A copy of each message you send, to your email.', toggle(m.copyMe, 'Send me a copy', async (on) => !!(await saveMe('/me/prefs', { mail: { to: m.to, copyMe: on, notify: m.notify } })))),
       setRow('Signature', 'Set by a hiring manager under Company.', h('a', { class: 'btn quiet small', href: '#settings/company/details', text: 'Edit signature' })))),
@@ -1130,6 +1131,88 @@ function emailTab() {
         toast: (t, bad) => flash(t, bad), confirm: (t) => ask({ title: t, ok: 'Yes, continue', risky: false }) }))),
     moreWays().length ? part('more', setCard('More ways', 'Previews of what’s coming.',
       ...moreWays().map(([, name, hint, to]) => setRow(name, hint, h('a', { class: 'btn quiet small', href: `#settings/${to}`, text: 'Preview' }))))) : null)
+}
+
+// ---------- Settings → Notifications: when alert emails arrive (the server's rules: src/mail-timing.ts) ----------
+
+const HOURS = [...Array(24)].map((_, i) => `${String(i).padStart(2, '0')}:00`)
+/** What applies to this person: their own choice, or what our team set to start with. */
+const mySummary = () => (data.policy.summary.on ? data.me.summary ?? { freq: data.policy.summary.freq, at: data.policy.summary.at, interviews: true } : { freq: 'instant', at: data.policy.summary.at, interviews: false })
+const myQuiet = () => { const q = (data.policy.quiet.ownHours && data.me.quiet) || data.policy.quiet; return { on: q.on, from: q.from, to: q.to, weekends: q.weekends } }
+const inQuiet = (q, t) => q.on && (q.from < q.to ? t >= q.from && t < q.to : t >= q.from || t < q.to)
+const quietText = (q) => `${q.from} to ${q.to}${q.weekends ? ', and all weekend' : ''}`
+function arrivalText() {
+  const s = mySummary(), q = myQuiet()
+  return `${s.freq === 'instant' ? 'As they happen' : `In one summary, ${s.freq === 'daily' ? 'every day' : 'on Mondays'} at ${s.at}`}${q.on ? `. Quiet hours: ${quietText(q)}` : ''}.`
+}
+const timeSelect = (value, options, label, onChange) => {
+  const el = h('select', { 'aria-label': label }, ...options.map((t) => h('option', { value: t, text: t })))
+  el.value = value
+  el.addEventListener('change', async () => { const was = value; if (await onChange(el.value)) value = el.value; else el.value = was })
+  return el
+}
+
+function summaryTab() {
+  let now = mySummary()
+  const save = async (change) => {
+    const was = now
+    now = { ...now, ...change }
+    const r = await saveMe('/me/prefs', { summary: now })
+    if (!r) now = was
+    draw()
+    return !!r
+  }
+  const at = timeSelect(now.at, HOURS.slice(5, 20), 'Summary time', (v) => save({ at: v }))
+  const interviews = toggle(now.interviews, 'Interviews coming up', (on) => save({ interviews: on }))
+  const note = h('p', { class: 'fine', style: 'margin-top:12px', 'aria-live': 'polite' })
+  const draw = () => {
+    const off = now.freq === 'instant', q = myQuiet(), to = data.me.mail.to || data.me.email
+    at.disabled = interviews.disabled = off
+    note.textContent = off ? `Each alert goes to ${to} as it happens${q.on ? ', or when your quiet hours end' : ''}.`
+      : `Sent to ${to} ${now.freq === 'daily' ? 'every day' : 'on Mondays'} at ${now.at}, when there is something new. On a day with nothing new, no email is sent.${
+        inQuiet(q, now.at) ? ` ${now.at} is in your quiet hours, so it arrives when they end, at ${q.to}.` : ''}${q.on && q.weekends && now.freq === 'daily' ? ' Nothing is sent at the weekend; it waits until Monday.' : ''}`
+  }
+  draw()
+  return h('div', { class: 'stack' },
+    setCard('How often', 'For the alerts you chose under Email & calendar.',
+      setRow('Send me', 'Each alert as it happens, or one email with everything new.', choice(now.freq, [['instant', 'As it happens'], ['daily', 'Once a day'], ['weekly', 'Once a week']], 'How often', (v) => save({ freq: v }))),
+      setRow('At', 'Nairobi time.', at),
+      setRow('Interviews coming up', 'Lists today’s interviews in the daily summary, and the next 7 days’ in the weekly one.', interviews),
+      note),
+    setCard('What’s in it', '',
+      setRow('Your alerts', 'The summary has the alerts you switched on: new candidates, replies, bookings, offers and so on.', h('a', { class: 'btn quiet small', href: '#settings/email/alerts', text: 'Choose alerts' })),
+      setRow('What can’t wait', `An interview that starts before the summary is due is emailed straight away. ${data.company.settings.inbox ? 'So is everything sent to your company’s hiring inbox.' : 'A shared hiring inbox, if your company adds one, always hears straight away.'}`)))
+}
+
+function quietTab() {
+  const still = setRow('What still arrives', 'Sign-in codes, hiring reports, copies of messages you send, and an interview that starts before quiet hours end. The hiring inbox, if your company has one, hears straight away.')
+  if (!data.policy.quiet.ownHours) {
+    const q = myQuiet()
+    return h('div', { class: 'stack' }, setCard('Quiet hours', `Set by ${data.agency} for your company. Alert emails wait until they end.`,
+      setRow('Quiet hours', q.on ? `${quietText(q)}, Nairobi time.` : 'Off.', h('span', { class: 'pill', text: q.on ? 'On' : 'Off' })), still))
+  }
+  let now = myQuiet()
+  const save = async (change) => {
+    const was = now
+    now = { ...now, ...change }
+    const r = await saveMe('/me/prefs', { quiet: now })
+    if (!r) now = was
+    draw()
+    return !!r
+  }
+  const from = timeSelect(now.from, HOURS, 'Quiet hours from', (v) => save({ from: v }))
+  const to = timeSelect(now.to, HOURS, 'Quiet hours until', (v) => save({ to: v }))
+  const weekends = toggle(now.weekends, 'Weekends too', (on) => save({ weekends: on }))
+  const note = h('p', { class: 'fine', style: 'margin-top:12px', 'aria-live': 'polite' })
+  const draw = () => {
+    from.disabled = to.disabled = weekends.disabled = !now.on
+    note.textContent = now.on ? `No alert emails from ${quietText(now)}. What happens in those hours comes in one email when they end.` : 'Off: alerts can arrive at any hour.'
+  }
+  draw()
+  return h('div', { class: 'stack' }, setCard('Quiet hours', 'Alert emails wait until the hours you choose have ended.',
+    setRow('Pause my alerts', 'Every day, between the times below.', toggle(now.on, 'Quiet hours', (on) => save({ on }))),
+    setRow('From', 'Nairobi time.', from), setRow('Until', '', to),
+    setRow('Weekends too', 'All of Saturday and Sunday.', weekends), note), setCard('Good to know', '', still))
 }
 
 function reportsTab() {

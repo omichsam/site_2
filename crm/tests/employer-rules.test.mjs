@@ -42,6 +42,7 @@ test('what is switched off leaves the employer’s Settings menu', () => {
   assert.deepEqual(hidden({ 'phone.on': true, 'phone.whatsapp': false, 'phone.sms': false }), ['notifications/phone'])
   assert.deepEqual(hidden({ 'phone.on': true, 'ai.on': false, 'previews.offers': false }), ['ai', 'offers'])
   assert.ok(hidden({ 'summary.on': false, 'quiet.ownHours': false }).includes('notifications'), 'no tab left: the section goes too')
+  assert.ok(!hidden({ 'quiet.on': true, 'quiet.ownHours': false }).includes('notifications/quiet'), 'hours our team set still show')
 })
 
 // These settings were out of reach once: the group asked for a permission called "admin", which doesn't exist.

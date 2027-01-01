@@ -191,7 +191,7 @@ export async function applicantRoute(req: Request, env: Env, url: URL, ctx: Exec
       if (!taken.meta.changes) return fail('Someone has just taken that time. Please choose another.', 409)
       const taskId = await bookInterview(env, s, slot, e, ctx)
       await env.DB.prepare('UPDATE interview_slots SET task_id = ? WHERE id = ?').bind(taskId, slot.id).run()
-      ctx.waitUntil(tellEmployer(env, e.id, 'booking', { when: `${slot.starts_on} at ${slot.starts_at}` }))
+      ctx.waitUntil(tellEmployer(env, e.id, 'booking', { when: `${slot.starts_on} at ${slot.starts_at}`, starts: `${slot.starts_on}T${slot.starts_at}` }))
       return json({ ok: true, ...(await applicantView(env, s, (await getEnquiry(env, e.ref)) ?? e)) })
     }
     case 'cancel-booking': {
@@ -201,7 +201,7 @@ export async function applicantRoute(req: Request, env: Env, url: URL, ctx: Exec
       if (slot.task_id) await cancelInterview(env, slot.task_id, who)
       else await env.DB.prepare('UPDATE interview_slots SET enquiry_id = NULL, booked_at = NULL WHERE id = ?').bind(slot.id).run()
       await logEvent(env, e.id, `The applicant cancelled their ${roundLabel(s, slot.round, slot.kind).toLowerCase()} on ${slot.starts_on} at ${slot.starts_at}`, who)
-      ctx.waitUntil(tellEmployer(env, e.id, 'booking', { when: `${slot.starts_on} at ${slot.starts_at}`, cancelled: true }))
+      ctx.waitUntil(tellEmployer(env, e.id, 'booking', { when: `${slot.starts_on} at ${slot.starts_at}`, starts: `${slot.starts_on}T${slot.starts_at}`, cancelled: true }))
       return json({ ok: true, ...(await applicantView(env, s, e)) })
     }
     case 'offer': {

@@ -1,4 +1,5 @@
 import { calendarFeed } from './scheduling'
+import { sendHeld } from './employer-mail'
 import { declineStageRequest, sendEmployerReports, stageRequest } from './employer'
 import { accountRoute, publicAccountRoute } from './accounts'
 import { activityRoute, logActivity, pruneActivity, setActor, settingsDiff, withContext } from './activity'
@@ -46,11 +47,12 @@ export default {
     await withContext({ source: 'system', ip: '' }, () => handleEmail(message, env))
   },
   async scheduled(event: ScheduledController, env: Env) {
-    // Every minute: scheduled emails and the end of snoozes. Once a day: the digest and clean-ups.
+    // Every minute: scheduled emails, employers' summaries and the end of snoozes. Once a day: the digest and clean-ups.
     if (event.cron === '* * * * *') await withContext({ source: 'system', ip: '' }, async () => {
       await sendDue(env)
       // Job alerts go out in small batches each minute from 05:00 UTC, until everyone has had theirs today.
       await jobAlerts(env).catch((err) => console.error('job alerts', err))
+      await sendHeld(env).catch((err) => console.error('employer summaries', err))
       await jobsRebuild(env).catch((err) => console.error('jobs rebuild', err))
     })
     else await withContext({ source: 'system', ip: '' }, () => daily(env))
